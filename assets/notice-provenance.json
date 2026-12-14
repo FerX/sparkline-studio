@@ -2,14 +2,14 @@
   "asset_manifests": {
     "assets/fonts/text/provenance.json": "3469be9d83b5be2bd34fb0b280b5696253b5edadf79fa461de215bfa22934db4",
     "assets/fonts/ui/provenance.json": "47960d11353a72ffaed3f2b46a93b3496e318811dfbb88b6e8d9fcfec28c45fc",
-    "assets/icons/PROVENANCE.json": "0bde58fcf0bf0882a170b4a094d56b15cda726d9037fc1077dd92b5507020777",
+    "assets/icons/PROVENANCE.json": "e2f0fc690631a1578d962b7f5ce75f708d4cf762c03fbe494efa0ee633d7ffcb",
     "assets/icons/freecad/PROVENANCE.json": "9dde244ada63d66162a8f1181edf6b364d61758e404128b73d8a04811c277c90",
-    "assets/symbols/provenance.json": "7e5743a8ff38f5c9563fca191f8af61c750637b7c3b4c49b2583d65f6a3a58ff",
+    "assets/symbols/provenance.json": "a5ac4bab9f2de6bf7ff1080b8be9e91fae33be01f782b4cff1ab886b7bb384c8",
     "src/text/fonts/manifest.json": "74345a8f28dc539c17e7abdff0648b18dfaa6a6f72cfa51127a62756a874bd61"
   },
   "files": {
     "LICENSE": "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0",
-    "assets/fonts/text/README.md": "dc4e96be6ec30bede1ee6017770b7ac76935a444924aa80f2be6329bd361137d",
+    "assets/fonts/text/README.md": "465d78da237f9743b0be08fed7b119f5921f2e9fdd6e1a31c7d4aec35fcace9b",
     "assets/fonts/ui/README.md": "044e386124c37bde5f095861d8794fe2fdec6653af003b6a8730685da7b23614",
     "assets/licenses/GPL-3.0-only.txt": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
     "assets/licenses/kurbo/LICENSE-MIT": "23c23145f6eac25c28cdcc03d38506a5712a9a8cffb5bd5301457f6173ea696e",

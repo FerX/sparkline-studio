@@ -1,28 +1,27 @@
-# Fixture dei formati `.lbrn` e `.lbrn2`
+# Import fixtures for `.lbrn` and `.lbrn2`
 
-Esempi XML sintetici originali di SparkLine. Contengono solo disegni e dati
-creati per i test del lettore. Si applica la licenza del progetto.
+English · [Italiano](README.it.md)
 
-- `compact.lbrn2` contiene un gruppo affine annidato asimmetrico, geometria
-  condivisa definita dopo il primo utilizzo, una cubica aperta e impostazioni
-  separate per immagine e vettore dello stesso colore.
-- `legacy.lbrn` usa record V/P espliciti per un contorno composto chiuso con foro.
-- `smooth.lbrn2` contiene due cubiche con giunzione morbida in (10, 5) e
-  ingombro di 20 × 5 mm. È un esempio sintetico del 12 dicembre 2026.
-- `interface.lbrn2` contiene un rettangolo di 30 × 10 mm, un’ellisse di
-  20 × 10 mm, una cubica aperta e un PNG rosso/blu di 2 × 2 pixel su
-  20 × 20 mm. L’ingombro sorgente è x = 5…90 e y = 15…60 mm. Il
-  test attende una pagina di 85 × 45 mm con x′ = x − 5 e y′ = 60 − y.
-- `composition.lbrn2` è un esempio della 766. Pagina di 92 × 52 mm con
-  rettangolo raccordato di raggio 9 mm, cerchio a sinistra e contorno
-  a L a destra, raggruppati su un livello ordinario.
-- [recovery.lbrn2](recovery.lbrn2) aggiunge allo stesso gruppo il tracciato
-  di `smooth.lbrn2` e un PNG di 3 × 2 pixel ruotato, con due pixel ad
-  alfa 128. Il recupero fra versioni
-  verifica che sopravvivano tutti e cinque gli oggetti, senza lavorazioni.
+These synthetic XML files contain original SparkLine test drawings and data
+under the project license.
 
-Le [prove del lettore](../../src/lbrn_import/tests.rs) controllano le coordinate.
-Le [provenienze dei campioni](../../docs/audits/lightburn-766.md) sono disponibili a parte.
+- `compact.lbrn2` includes an asymmetric nested affine group, shared geometry
+  defined after first use, an open cubic and separate image and vector settings
+  for the same color.
+- `legacy.lbrn` uses explicit V/P records for a closed compound path with a hole.
+- `smooth.lbrn2` has two cubic curves meeting smoothly at (10, 5), with bounds
+  of 20 × 5 mm. The sample dates from December 12, 2026.
+- `interface.lbrn2` includes a 30 × 10 mm rectangle, a 20 × 10 mm ellipse, an open
+  cubic and a 2 × 2 red and blue PNG spanning 20 × 20 mm. Source bounds are
+  x = 5…90 and y = 15…60 mm. Expect an 85 × 45 mm page with x′ = x − 5 and y′ = 60 − y.
+- `composition.lbrn2` uses a 92 × 52 mm page with a rounded rectangle of radius
+  9 mm, a circle on the left and an L-shaped contour on the right, grouped on one layer.
+- [recovery.lbrn2](recovery.lbrn2) adds the path from `smooth.lbrn2` and a rotated
+  3 × 2 PNG with two pixels at alpha 128. Recovery should preserve all five
+  objects without processing operations.
+
+See the [reader tests](../../src/lbrn_import/tests.rs) and
+[external sample sources](../../docs/audits/lightburn-766.md).
 
 | Fixture | SHA-256 |
 | --- | --- |

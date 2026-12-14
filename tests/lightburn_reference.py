@@ -142,8 +142,9 @@ def check_rejection(status, code, output):
 
 
 def audit(samples, probe):
+    # The original Italian table preserves the status values used in baseline reports.
     rows = [line.strip('| ').split(' | ') for line in
-            (ROOT/'docs/audits/lightburn-766.md').read_text(encoding='utf-8').splitlines()
+            (ROOT/'docs/audits/lightburn-766.it.md').read_text(encoding='utf-8').splitlines()
             if line.startswith('| [') and '](https://github.com/' in line]
     pins = (ROOT/'tests/fixtures/lbrn-766.sha256').read_text(encoding='ascii').splitlines()
     if Counter(row[2] for row in rows) != COUNTS or len(set(pins)) != 31:

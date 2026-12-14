@@ -1,6 +1,8 @@
-# Campioni SVG dei centri analitici
+# Analytical SVG center fixtures
 
-Piccoli disegni SVG sintetici e coordinate fisiche dei centri dichiarate
-separatamente. Il confronto usa le impronte SHA-256 e i percorsi di questa
-cartella. I disegni e gli attesi sono dati di prova originali del progetto.
-[Licenza del progetto](../../LICENSE) · [Test dei centri](../../src/svg_io.rs).
+English · [Italiano](README.it.md)
+
+These small synthetic drawings have independently recorded physical center
+coordinates. Tests use the file paths and SHA-256 digests in this directory.
+The drawings and expected results are original project fixtures.
+[Project license](../../LICENSE) · [Center tests](../../src/svg_io.rs).

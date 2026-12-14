@@ -1,14 +1,15 @@
-# Processo Python di SparkLine
+# SparkLine Python worker
 
-La chat esegue gli script interni in un processo locale separato per ogni
-richiesta. Il processo usa Monty 1.4.0 (MIT) e la stessa toolchain Rust
-1.96.0 di Studio. Il workspace principale non lo compila automaticamente.
+English · [Italiano](README.it.md)
 
-## Compilazione e verifiche locali
+Chat runs each script request in a separate local process. The worker uses
+Monty 1.4.0 (MIT) and the same Rust 1.96.0 toolchain as Studio. Build it
+separately from the main workspace.
 
-Dalla radice del progetto, su macOS o Linux, esegui le prove del processo
-e poi l’integrazione con Studio. Se usi `CARGO_TARGET_DIR` o un bersaglio
-esplicito, adegua il percorso all’eseguibile generato.
+## Build and test
+
+Run these commands from the project root on macOS or Linux. Adjust the binary
+path for a custom `CARGO_TARGET_DIR` or an explicit compilation target.
 
 ```sh
 cargo +1.96.0 build --locked --manifest-path scripting-runtime/Cargo.toml
@@ -17,40 +18,33 @@ SPARKLINE_PYTHON_WORKER_TEST="$PWD/scripting-runtime/target/debug/sparkline-pyth
   cargo test --locked --bin sparkline-studio assistant::python:: -- --ignored
 ```
 
-Usa un percorso assoluto e un eseguibile locale verificato. Su Windows
-il nome termina in `.exe`. Le prove usano richieste sintetiche senza
-interrogare un modello. La prova del limite
-copre anche il rifiuto della chiamata successiva all’ultima consentita.
+Use an absolute path to a verified local executable. Windows uses the `.exe`
+suffix. The tests use synthetic requests without contacting a model and check
+that the first call above the limit fails.
 
-## Protocollo 1
+## Protocol 1
 
-Ogni messaggio è un oggetto JSON su una riga terminata da LF. Studio
-invia `{"version":1,"source":"app.read_scene()"}`. Il processo risponde
-con messaggi `call` che contengono `sequence` e la richiesta SDK.
-Per ogni chiamata Studio risponde con lo stesso numero e un campo
-`result`, ad esempio `{"sequence":0,"result":{"active_page_id":42}}`.
-Il processo distingue un risultato esplicito `null` dalla sua assenza.
-Una risposta con il solo campo `error` oltre alla sequenza interrompe
-lo script e ne riporta il motivo.
+Send one JSON object per LF-terminated line. Studio sends
+`{"version":1,"source":"app.read_scene()"}`. The worker sends `call` messages
+with a `sequence` number and an SDK request. Studio replies with the matching
+number and a result, for example `{"sequence":0,"result":{"active_page_id":42}}`.
+An explicit `null` result differs from a missing field. A reply with only a
+sequence and an error stops the script and reports the reason.
 
-Sono ammesse al massimo 1.024 chiamate, numerate da 0 a 1.023. Il
-messaggio conclusivo è `complete` oppure `error`. Il processo rifiuta
-sequenze errate, risposte contraddittorie e richieste oltre il limite.
-Le chiamate SDK e i passi di una proposta sono conteggi distinti.
+A script may make 1,024 calls numbered 0 through 1,023. The final message is
+`complete` or `error`. Invalid sequences, conflicting replies and excess calls
+fail. The SDK call count is independent of the number of proposed steps.
 
-## Bozza privata e isolamento
+## Private draft and isolation
 
-Studio valida metodi e parametri. `app.apply(steps)` chiede di preparare
-i passi applicativi sulla bozza privata. Studio risolve gli alias su tutta
-la sequenza e assegna gli identificativi. Gli errori scartano la bozza.
-La pubblicazione passa dai controlli dell’app e forma una sola operazione
-annullabile. Il prefisso SDK precede il codice dello script e incide sui
-numeri di riga diagnostici. La chat ordinaria non mostra un editor del
-sorgente. La stampa dall’interprete è disabilitata.
+Studio validates methods and parameters. `app.apply(steps)` stages changes in
+a private draft. Studio resolves aliases across the sequence, assigns IDs and
+discards the draft on error. Accepted changes form a single undoable operation.
+The SDK prefix affects diagnostic line numbers. Standard chat hides the source
+editor and interpreter output is disabled.
 
-Studio svuota l’ambiente ereditato, limita le dimensioni dei messaggi e
-controlla scadenza e annullamento. Alla fine termina il processo e ne
-attende l’uscita. L’interprete non riceve accesso al filesystem o funzioni
-del sistema operativo. Questi limiti non garantiscono l’isolamento a
-livello di sistema operativo. Il conteggio della memoria dell’interprete
-non misura tutta la memoria residente del processo.
+Studio clears the inherited environment, limits message sizes, checks deadlines
+and cancellation, and terminates and reaps the worker. The interpreter receives
+no filesystem or operating system functions. These limits do not guarantee
+OS-level isolation. Interpreter memory accounting covers only part of the
+process’s resident memory.

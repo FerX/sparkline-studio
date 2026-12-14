@@ -1,17 +1,21 @@
-# Mappa dei sorgenti
+# Source map
 
-| Area | Punto di ingresso |
+English · [Italiano](README.it.md)
+
+[Run the app](../README.md) · [Contribute](../CONTRIBUTING.md) · [Build packages](../packaging/README.md)
+
+| Area | Start here |
 | --- | --- |
-| Applicazione e finestre | [src/app](../src/app) |
-| Modello e comandi annullabili | [src/document](../src/document) e [src/commands](../src/commands) |
-| Motore | [engine](../engine) |
-| Progettazione scatole e nesting | [Scatole](../extensions/box-design) e [nesting](../extensions/nesting) |
-| Assistente facoltativo | [src/assistant](../src/assistant) |
-| Processi separati | [PDF](../pdf-runtime) e [script](../scripting-runtime) |
-| Test del formato LightBurn | [Campioni](audits/lightburn-766.md) |
-| Distribuzione | [Pacchetti](../packaging/README.md) e [aggiornamenti](../src/updates) |
+| App and windows | [src/app](../src/app) |
+| Document and undoable commands | [Model](../src/document) and [commands](../src/commands) |
+| Engine | [engine](../engine) |
+| Design and layout | [Boxes](../extensions/box-design/README.md) and [nesting](../extensions/nesting/README.md) |
+| Optional assistant | [src/assistant](../src/assistant) |
+| Worker processes | [PDF](../pdf-runtime/README.md) and [Python](../scripting-runtime/README.md) |
+| Import compatibility | [Samples](audits/lightburn-766.md) and [fixtures](../fixtures/lbrn/README.md) |
+| Regression tests | [Compatibility](../tests/fixtures/README.md), [SVG centers](../fixtures/svg_centers/README.md) and [clipping](../fixtures/symbol-clipping/PROVENANCE.md) |
+| Updates | [src/updates](../src/updates) |
 
-I moduli di calcolo lavorano su copie immutabili. L’applicazione controlla
-la validità dei risultati prima di modificare il documento e raggruppa
-le modifiche in operazioni annullabili. Le coordinate del disegno sono in
-millimetri a doppia precisione. La visualizzazione non sostituisce la geometria.
+Computations use immutable inputs. The app checks results against the current
+document and applies related changes in one undoable operation. Source coordinates
+use double-precision millimeters. The renderer uses its own approximations for display.

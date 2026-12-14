@@ -1,5 +1,7 @@
 # Third-party inventory
 
+English · [Italiano](THIRD_PARTY.it.md)
+
 Direct pinned Rust dependencies are recorded in `Cargo.lock`:
 
 - `geo 0.29.3`, MIT OR Apache-2.0: independent f64 polygon verification.

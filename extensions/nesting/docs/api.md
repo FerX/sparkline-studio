@@ -1,5 +1,7 @@
 # API contract
 
+English · [Italiano](api.it.md)
+
 Schema version is `3`. Version 2 adds two independently verified stock facts and
 intentionally rejects version-1 requests/results instead of guessing missing metrics.
 Version 3 adds piece clearance (see below) and rejects version 2 for the same reason.
@@ -30,7 +32,7 @@ monetary cost, common-line saving or machining-time claim. The outcome contains 
 SHA-256 of the canonical serde JSON request used by the service. It contains no cloned
 document and performs no I/O or publication.
 
-Library entry point:
+## Single result
 
 ```rust
 NestService.solve(
@@ -40,7 +42,7 @@ NestService.solve(
 ) -> Result<NestOutcome, NestError>
 ```
 
-Portfolio entry point:
+## Multiple proposals
 
 ```rust
 NestService.solve_portfolio(
@@ -54,7 +56,7 @@ The portfolio tries one to four deterministic order/rotation strategies and retu
 at most three distinct independently verified proposals. `ProgressSink::verified_proposal`
 streams each immutable result only after independent verification, while later
 strategies continue. Ranking prefers complete, then placed count, allocated Page area, page count,
-required stock area, used envelope and candidate count (operator correction313).
+required stock area, used envelope and candidate count.
 `max_search_time_ms = 0` means no wall-clock limit, not no cancellation.
 `request_stop()` starts no new
 trial and returns already verified proposals; `request_cancel()` returns no portfolio.
@@ -71,21 +73,17 @@ publish page creation/copies and transforms in one rollback-safe transaction. It
 invalidate any processing plan after publication. The module never connects to a
 machine or modifies source artwork.
 
-## Zona di rispetto del pezzo (schema 3)
+## Piece clearance in schema 3
 
-`Piece.clearance` è un elenco facoltativo di regioni che si muovono
-rigidamente con il pezzo senza essere materiale: ciò che il pezzo porta
-fuori dal proprio contorno, per esempio una linea aperta raggruppata con
-esso. Il campo è omesso nella serializzazione quando è vuoto, quindi
-l’impronta di una richiesta senza rispetto dipende solo dalla versione.
+`Piece.clearance` lists optional regions that move rigidly with the piece.
+A region can reserve space for an open line grouped with the piece and
+extending beyond the material. Serialization omits an empty list.
 
-- Ricerca e verificatore indipendente trattano materiale e rispetto allo
-  stesso modo per collisioni, distanza fra pezzi, ostacoli e margini del
-  foglio (`Piece::footprint`).
-- Il rispetto non entra in `material_area_mm2` né in `shared_cut_mm`, e
-  disattiva le scorciatoie per rettangoli ripetuti e triangoli accoppiati.
-- Entra in `used_envelope_area_mm2` e `required_stock_area_mm2`.
-- Può sovrapporsi al materiale del proprio pezzo; ogni regione deve
-  comunque essere un anello valido.
-- `rigid::uncovered_clearance` restituisce le regioni di rispetto che
-  nessuna regione di materiale della stessa unità copre interamente.
+- Search and independent verification use `Piece::footprint` for collisions,
+  spacing, obstacles and sheet margins.
+- Clearance contributes to `used_envelope_area_mm2` and `required_stock_area_mm2`.
+  It contributes neither to `material_area_mm2` nor to `shared_cut_mm` and disables
+  shortcuts for repeated rectangles and paired triangles.
+- Clearance may overlap its own material. Every ring must be valid.
+- `rigid::uncovered_clearance` returns clearance regions that no single material
+  region of the same unit covers completely.

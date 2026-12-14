@@ -1,5 +1,7 @@
 # SparkLine nesting service
 
+English · [Italiano](README.it.md)
+
 This directory is an isolated Rust workspace for finite-sheet irregular nesting.
 It does not mutate a SparkLine document. The host captures immutable page-local
 millimetre geometry, calls the library or JSON CLI, checks freshness, and publishes
@@ -26,7 +28,7 @@ the returned rigid transforms in one host-owned transaction.
 - request fingerprinting and a freshness helper;
 - pure JSON `solve`, `portfolio` and `verify` CLI commands.
 
-The search is **not** bounding-box packing. Bounds only reject impossible pairs and
+Bounds only reject impossible pairs and
 generate candidate contacts. Every accepted candidate is checked against polygon
 material (including holes when enabled), then checked again by a different geometry
 implementation before it is returned.
@@ -41,12 +43,11 @@ CARGO_BUILD_JOBS=1 CARGO_TARGET_DIR="$PWD/target" cargo build --release --bin sp
 ./target/release/sparkline-nesting solve fixtures/concave-group-holes.json
 ```
 
-The CLI reads stdin when no path is supplied. Progress is NDJSON on stderr; the
+The CLI reads stdin when no path is supplied. Progress is NDJSON on stderr. The
 atomic result is JSON on stdout. `verify` accepts `{ "request": ..., "outcome": ... }`.
 
-## Limiti
+## Limits
 
-Il risultato è una disposizione valida entro i limiti di ricerca, senza
-garanzia di ottimalità globale. I contorni aperti non costituiscono materiale
-per le collisioni. Per le curve servono inviluppi conservativi certificati.
-Vedi il [protocollo](docs/api.md) e le [dipendenze](THIRD_PARTY.md).
+A verified layout satisfies the search constraints. The search cannot guarantee
+a global optimum. Open paths have no collision area. Curves require certified
+conservative envelopes. See the [API](docs/api.md) and [dependencies](THIRD_PARTY.md).

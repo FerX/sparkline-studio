@@ -1,9 +1,11 @@
-# Pacchetti per v0.2.0-beta.770
+# Packaging v0.2.0-beta.770
 
-Usa una copia Git pulita e Python 3.11 o successivo. Per un archivio estratto,
-inizializza prima un repository Git locale e registra il contenuto in un
-commit locale. Servono Rust 1.96.0 e gli strumenti della piattaforma. Esegui
-i comandi dalla radice. Per la prima compilazione serve accesso alla rete.
+English · [Italiano](README.it.md)
+
+Start with a clean Git checkout. If you extracted a source archive, initialize Git
+and commit its contents locally. Install Python 3.11 or later, Rust 1.96.0 and the
+platform tools. Run the commands from the repository root. The first build needs
+network access.
 
 ```sh
 # macOS Apple Silicon
@@ -16,31 +18,31 @@ python3 scripts/build-windows-app.py --output dist/SparkLine-Studio-Windows-x64-
 python3 scripts/build-linux-app.py
 ```
 
-Per Intel usa x86_64-apple-darwin, nomi separati e un Mac in grado di eseguire
-i binari Intel. La firma macOS è ad hoc. Windows richiede la destinazione GNU.
-L’archivio portatile macOS colloca portable.flag accanto al bundle.
+For Intel, use x86_64-apple-darwin, separate output names and a Mac that can run
+Intel binaries. macOS signing is ad hoc. Windows uses the GNU target. The portable
+macOS ZIP includes portable.flag next to the app bundle.
 
-## Contenitori di compilazione
+## Container builds
 
-Gli script shell di questa cartella sono destinati a contenitori usa e getta,
-con sorgenti Git puliti montati in sola lettura in /checkout, questa cartella
-in /work e una cartella vuota scrivibile in /out condivisa tra le fasi.
-Usa Bash e un contenitore nuovo per ogni esecuzione. Le ricette installano
-dipendenze nel contenitore e richiedono rete. Non lanciarle sulla macchina host.
+Use disposable containers with a clean Git checkout mounted read-only at
+`/checkout`, this directory at `/work`, and an initially empty writable
+`/out` shared between stages. Start each script with Bash in a fresh container.
+The scripts install system packages and require network access. Run them only
+inside containers.
 
-- Linux ARM64 o x86_64, immagine rust:1.96.0-bookworm della stessa architettura,
-  esegui linux.sh. Per la compilazione incrociata usa cross.sh in ARM64 e poi
-  package-x64.sh in x86_64 sullo stesso output.
-- Windows x64, esegui win.sh su rust:1.96.0-trixie ARM64. Per generare Setup
-  e la variante portatile esegui windows-pack.sh in un nuovo contenitore
-  Debian con Python 3, zip, unzip, file e NSIS.
-- Per DEB e AppImage usa Debian con dpkg, squashfs-tools, desktop-file-utils,
-  file, Python 3 e le librerie grafiche. Prepara una copia di /work con il runtime
-  dell’architettura scelta verificato contro runtime.json prima del montaggio.
-  Esegui linux-pack.sh con aarch64 o x86_64. Se la versione disponibile
-  del runtime non coincide, interrompi la procedura.
+- **Linux ARM64 or x86_64** — Run `linux.sh` in the matching
+  `rust:1.96.0-bookworm` image. To cross-compile, run `cross.sh` on ARM64 and
+  then `package-x64.sh` on x86_64 with the same output directory.
+- **Windows x64** — Run `win.sh` on ARM64 in `rust:1.96.0-trixie`. To create
+  the installer and portable ZIP, run `windows-pack.sh` in a fresh Debian
+  container with Python 3, zip, unzip, file and NSIS.
+- **DEB and AppImage** — Use Debian with dpkg, squashfs-tools, desktop-file-utils,
+  file, Python 3 and the graphics libraries. Before mounting a copy of `/work`,
+  add the matching runtime and verify it against [runtime.json](runtime.json).
+  Stop if the digest differs. Run `linux-pack.sh` with `aarch64` or `x86_64`.
 
-Per creare gli archivi di aggiornamento usa scripts/prepare_update.py prepare
-sulla cartella estratta o sul bundle macOS con il manifesto accanto.
-Le chiavi private di rilascio sono escluse. Le copie locali non possono
-produrre aggiornamenti accettati dalla distribuzione ufficiale.
+## Update archives
+
+Run `scripts/prepare_update.py prepare` on the extracted directory or macOS app
+bundle with its adjacent manifest. Official builds accept only updates signed by
+the project. This repository excludes private signing keys.

@@ -1,16 +1,17 @@
-# Scatole e cartotecnica
+# Box design and folding cartons
 
-Il modulo Rust genera pannelli, incastri e divisori, oltre a tracciati di
-taglio e piega per cartoni ricavati da un foglio. Riceve dimensioni interne
-e spessore in millimetri. L’applicazione verifica la proposta e la aggiunge
-al documento in una sola operazione annullabile. Prima di produrre una serie,
-verificare le tolleranze con un campione.
+English · [Italiano](README.it.md)
 
-Dalla radice del progetto eseguire:
+The Rust module generates panels, joints and dividers, as well as cut and fold
+paths for single-sheet cartons. Supply inside dimensions and material thickness
+in millimeters. The app checks the result and adds it to the document as one
+undoable operation.
+
+Run the tests from the repository root.
 
 ```sh
 cargo test --locked --manifest-path extensions/box-design/Cargo.toml
 ```
 
-La rappresentazione 3D serve per controllare la disposizione dei pannelli.
-Non certifica l’assemblaggio fisico.
+Use the 3D view to inspect panel placement. Check the fit with a physical sample
+before making a full batch.

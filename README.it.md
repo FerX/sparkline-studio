@@ -1,0 +1,63 @@
+# SparkLine Studio
+
+[English](README.md) · Italiano
+
+**v0.2.0-beta.770** · Applicazione CAD per taglio e incisione laser su macOS, Windows e Linux.
+
+Disegna o importa un progetto, genera scatole, disponi i pezzi sul foglio con il
+nesting e controlla l’anteprima. Le connessioni AI sono facoltative e il disegno
+funziona offline. La beta è in attesa di riscontri degli utenti. Conserva gli
+originali e verifica i livelli e le lavorazioni dopo ogni importazione.
+
+[Download](https://github.com/FerX/sparkline-studio/releases) · [Guida](https://ferx.github.io/sparkline-studio-site/) · [Mappa dei sorgenti](docs/README.it.md) · [Contributi](CONTRIBUTING.it.md) · [Sicurezza](SECURITY.it.md)
+
+## Prova la beta
+
+Scegli il DMG per macOS, Setup.exe per Windows x64 oppure DEB o AppImage per Linux.
+Per una copia portatile usa lo ZIP indicato come Portable su macOS e Windows
+o l’AppImage su Linux. Le [note di rilascio](https://github.com/FerX/sparkline-studio/releases)
+spiegano come scegliere l’architettura, controllare le firme e aggiornare.
+
+[Segnala un problema](https://github.com/FerX/sparkline-studio/issues) indicando build,
+sistema operativo e passi per riprodurlo. Usa un progetto di esempio senza dati personali.
+
+## Avvio dai sorgenti
+
+Installa Git, Rustup e un compilatore C. Su macOS servono gli strumenti da
+riga di comando di Xcode. Su Debian installa build-essential, pkg-config,
+libdbus-1-dev e libudev-dev. Al primo avvio Cargo scarica le dipendenze.
+
+### macOS e Linux
+
+```sh
+rustup toolchain install 1.96.0 --profile minimal
+cargo run --locked --bin sparkline-studio -- --version
+sparkline_demo_dir=$(mktemp -d "${TMPDIR:-/tmp}/sparkline-demo.XXXXXX") &&
+  cargo run --locked --bin sparkline-studio -- --demo \
+    --preferences-file "$sparkline_demo_dir/preferences.json"
+```
+
+### Windows x64 in PowerShell
+
+Su Windows x64 usa MinGW-w64 con `gcc`,
+`x86_64-w64-mingw32-gcc` e `x86_64-w64-mingw32-windres` nel `PATH`.
+Seleziona la toolchain GNU anche per gli strumenti eseguiti durante la compilazione.
+
+```powershell
+rustup toolchain install 1.96.0-x86_64-pc-windows-gnu --profile minimal
+$env:CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER = "x86_64-w64-mingw32-gcc"
+cargo +1.96.0-x86_64-pc-windows-gnu run --locked --target x86_64-pc-windows-gnu --bin sparkline-studio -- --version
+$sparklineDemoDir = Join-Path ([IO.Path]::GetTempPath()) ("SparkLine-demo-" + [guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Path $sparklineDemoDir -ErrorAction Stop | Out-Null
+cargo +1.96.0-x86_64-pc-windows-gnu run --locked --target x86_64-pc-windows-gnu --bin sparkline-studio -- --demo --preferences-file (Join-Path $sparklineDemoDir "preferences.json")
+```
+
+La demo utilizza preferenze temporanee. Per importare PDF, usare script o
+dettatura compila il [pacchetto completo](packaging/README.it.md) con i processi
+di supporto. I progetti nativi usano il formato .spark, contenitore 5 e schema
+documento 38.
+
+## Licenza
+
+SparkLine Studio è distribuito con licenza [AGPL-3.0-only](LICENSE), salvo
+diversa indicazione. Vedi le [licenze dei componenti](NOTICE.it.md).

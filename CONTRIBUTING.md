@@ -1,14 +1,15 @@
-# Contribuire a SparkLine Studio
+# Contributing to SparkLine Studio
 
-In una [segnalazione](https://github.com/FerX/sparkline-studio/issues) indica
-revisione, sistema, risultato atteso e passi per riprodurre il problema.
-Usa esempi sintetici. Per le vulnerabilità segui [SECURITY.md](SECURITY.md).
+English · [Italiano](CONTRIBUTING.it.md)
 
-Mantieni ogni intervento circoscritto. Conserva la compatibilità dei progetti,
-l’annullamento e la precisione numerica. Aggiungi prove di regressione e aggiorna
-entrambi i cataloghi per le modifiche all’interfaccia. Usa un profilo isolato.
-Non azionare macchine fisiche nei test automatici. Prima di proporre la modifica
-verifica le aree interessate.
+Report the build, operating system, expected result and minimal steps in an
+[issue](https://github.com/FerX/sparkline-studio/issues). Use synthetic samples.
+For vulnerabilities follow [SECURITY.md](SECURITY.md).
+
+Keep each change focused. Preserve project compatibility, undo and numerical
+precision. Add regression tests and update both language catalogs for interface
+changes. Use an isolated profile. Do not run physical machines in automated tests.
+Check the relevant workspace before submitting a pull request.
 
 ```sh
 cargo test --locked --workspace
@@ -17,4 +18,4 @@ cargo test --locked --manifest-path extensions/nesting/Cargo.toml
 python3 -B -m unittest discover -s scripts
 ```
 
-Consulta la [mappa dei sorgenti](docs/README.md) e le [licenze](NOTICE.md). Proponi solo contributi che hai il diritto di distribuire alle condizioni del componente.
+Check the [source map](docs/README.md) and [licenses](NOTICE.md). Submit only work you have permission to share under the applicable license.

@@ -1,4 +1,18 @@
-# Roboto Regular e Bold
+# Roboto Regular and Bold
+
+English · [Italiano](#italiano)
+
+SparkLine bundles both faces for the font catalog and interface. Regular is
+the default for text editing and composition tests. Documents preserve the
+font bytes used by editable text.
+
+The [provenance manifest](provenance.json) pins the original Google Fonts
+revision, URLs, sizes and SHA-256 digests. Both faces ship under
+[Apache 2.0](LICENSE.txt) with the [font copyright](COPYRIGHT.txt).
+
+## Italiano
+
+Roboto Regular e Bold
 
 SparkLine incorpora entrambe le facce nel catalogo tipografico e le usa
 nell’interfaccia. Regular è la faccia iniziale dell’editor di testo e

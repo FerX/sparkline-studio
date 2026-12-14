@@ -1,4 +1,33 @@
-# Provenienza del catalogo dei simboli
+# Symbol catalog sources
+
+English · [Italiano](#italiano)
+
+`collections.json` contains search metadata. External drawings download separately.
+The source is [Iconify icon-sets](https://github.com/iconify/icon-sets/tree/db4c0e1c75f933ae45c4484cd02ee3781a789363)
+at revision `db4c0e1c75f933ae45c4484cd02ee3781a789363`.
+
+Names, authors, declared totals, licenses and links come from the
+[original catalog](https://raw.githubusercontent.com/iconify/icon-sets/db4c0e1c75f933ae45c4484cd02ee3781a789363/collections.json)
+with SHA-256 `5ef3a037c5f06b5ecb734cbbb3f7de63df696713ae63d1e1fd7877c93971d337`.
+Sizes and Git blob IDs come from the [same revision](https://api.github.com/repos/iconify/icon-sets/git/trees/db4c0e1c75f933ae45c4484cd02ee3781a789363?recursive=1).
+Aliases and hidden symbols can change counts.
+
+The catalog includes 112 MIT entries, 31 Apache-2.0 entries and Lucide.
+Thirteen missing license links remain null. Lucide metadata lists ISC.
+Installation preserves the full ISC AND MIT attribution to Lucide and Feather.
+Tabler retains its MIT attribution and version 3.49.0.
+
+Each collection retains its license. Check redistribution rights and credits
+separately before sharing drawings. Geometry import requires its own checks.
+
+Checks on November 4 and December 13, 2026 covered 144 JSON files totaling
+348,352,055 bytes without installing the packages. The checks compared size,
+Git blob ID and SHA-256. The app verifies downloads by SHA-256.
+The [local manifest](provenance.json) identifies the embedded catalog and this note.
+
+## Italiano
+
+Provenienza del catalogo dei simboli
 
 `collections.json` contiene le schede di ricerca. I disegni delle
 raccolte esterne si scaricano separatamente. La fonte è la revisione

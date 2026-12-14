@@ -1,23 +1,22 @@
-# Licenze e attribuzioni
+# Licenses and credits
+
+English · [Italiano](NOTICE.it.md)
 
 SparkLine Studio · SparkLine contributors · v0.2.0-beta.770
 
-Il programma, il motore, i processi Python e PDF e il generatore di scatole
-usano [AGPL-3.0-only](LICENSE). Restano valide le licenze specifiche dei componenti.
+The desktop application, engine, Python and PDF workers, and box generator
+use [AGPL-3.0-only](LICENSE). Individual components retain their own licenses.
 
-- [Nesting](extensions/nesting/LICENSE) conserva la licenza MIT.
-- Le [icone](assets/icons/README.md), i [simboli](assets/symbols/README.md),
-  SparkLine Sans e gli altri [caratteri a tratto singolo](src/text/fonts/NOTICE.txt)
-  mantengono le rispettive licenze. Il testo GPLv3 è in
-  [questa copia](assets/licenses/GPL-3.0-only.txt).
-- Le librerie incluse, le risorse e i caratteri di terzi conservano autori,
-  testi di licenza e termini indicati nei file di provenienza e nella
-  [raccolta degli avvisi](assets/licenses). Le distribuzioni includono
-  l’inventario delle dipendenze in licenses/index.json.
-- Le AppImage usano il [runtime Type 2](https://github.com/AppImage/type2-runtime).
-  I relativi nomi e SHA-256 sono in [runtime.json](packaging/runtime.json).
+- [Nesting](extensions/nesting/LICENSE) uses MIT.
+- The [icons](assets/icons/README.md), [symbol catalog](assets/symbols/README.md),
+  SparkLine Sans and other [single-line fonts](src/text/fonts/NOTICE.txt) retain
+  their respective terms. See the [GPLv3 text](assets/licenses/GPL-3.0-only.txt).
+- Bundled libraries, artwork and fonts retain the authors and terms listed
+  in their provenance records and [license files](assets/licenses). Packages
+  include a dependency inventory in `licenses/index.json`.
+- AppImages use the [Type 2 runtime](https://github.com/AppImage/type2-runtime).
+  See [runtime.json](packaging/runtime.json) for filenames and SHA-256 digests.
 
-La beta 770 introduce AGPLv3 per l’applicazione. Le copie precedenti restano
-alle condizioni con cui sono state distribuite. La sezione 13 disciplina le
-versioni modificate utilizzate tramite rete. Conserva gli avvisi applicabili e
-indica chiaramente le modifiche ai file.
+Beta 770 introduces AGPLv3 for the application. Earlier releases keep their
+original terms. Section 13 covers modified versions used over a network.
+Keep applicable notices and identify changes to modified files.

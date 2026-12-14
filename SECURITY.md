@@ -1,43 +1,31 @@
-# Sicurezza di SparkLine Studio
+# SparkLine Studio security policy
 
-SparkLine Studio è in beta. Le correzioni riguardano il ramo di sviluppo
-corrente. Non sono ancora garantiti tempi di risposta o un periodo di
-supporto per una versione stabile. Le vecchie copie di prova non ricevono
-automaticamente correzioni di sicurezza.
+English · [Italiano](SECURITY.it.md)
 
-## Come segnalare una vulnerabilità
+SparkLine Studio is in beta. Security fixes target the current development branch.
+Older builds may miss fixes. We have no guaranteed response time or stable support period.
 
-1. Apri la scheda **Security and quality** del
-   [repository di distribuzione](https://github.com/FerX/sparkline-studio).
-   Se è disponibile **Report a vulnerability**, usa il
-   [modulo riservato](https://github.com/FerX/sparkline-studio/security/advisories/new).
-2. Se il modulo non è disponibile, apri una segnalazione pubblica per
-   chiedere soltanto un recapito privato. Attendi la risposta prima di
-   condividere dettagli. Non allegare file e non descrivere la vulnerabilità
-   in pubblico.
-3. Sul canale riservato indica revisione o commit, sistema operativo,
-   impatto osservato e un esempio minimo con dati sintetici. Escludi
-   credenziali, progetti personali, dati di clienti e registri della
-   macchina. Per un problema di aggiornamento indica la versione di
-   partenza, quella proposta, la piattaforma e la fase interessata.
+## Report a vulnerability
 
-Il 13 dicembre 2026 la lettura dell’impostazione di
-`FerX/sparkline-studio` ha restituito `enabled: false`. Questa pagina
-non attiva la funzione di GitHub. Prima di aprire i sorgenti occorre
-verificare un canale riservato e la sua effettiva disponibilità.
-Per la procedura aggiornata consulta la
-[guida di GitHub](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/report-privately).
+1. Open the [repository security tab](https://github.com/FerX/sparkline-studio/security).
+   If **Report a vulnerability** is available, use the
+   [private form](https://github.com/FerX/sparkline-studio/security/advisories/new).
+2. If the private form is unavailable, open an issue asking only for a private
+   contact channel. Wait for a reply. Keep details and attachments private.
+3. In the private report, include the build or commit, operating system, impact
+   and a minimal example with synthetic data. Omit credentials, customer files,
+   personal projects and machine logs. For updates, include the original and
+   proposed versions, platform and step that failed.
 
-Per gli altri difetti segui le [istruzioni per contribuire](CONTRIBUTING.md).
-Gli archivi ZIP di feedback non sono cifrati e possono contenere allegati
-scelti dall’utente. Controllali prima di condividerli. Per chiedere un
-recapito privato non servono né un archivio né la modalità di debug.
+See [GitHub’s private reporting guide](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/report-privately).
+For ordinary bugs, follow the [contribution guide](CONTRIBUTING.md).
+Feedback ZIP files are unencrypted and may include attachments. Inspect them
+before sharing. Asking for a contact requires neither a ZIP nor debug mode.
 
-## Aggiornamenti
+## Updates
 
-Le versioni beta possono ricevere aggiornamenti dal canale GitHub del progetto.
-La verifica usa una chiave pubblica Ed25519 incorporata e controlla piattaforma,
-versione, scadenza, dimensioni e impronte prima dell’attivazione. La chiave
-privata non è inclusa. Per le versioni portatili e i pacchetti DEB aggiorna
-manualmente mantenendo una copia dei dati. Non allegare mai chiavi, file
-privati o registri integrali alle segnalazioni pubbliche.
+Compatible builds check the project’s GitHub beta channel. The app uses an
+embedded Ed25519 public key and verifies the platform, version, expiry, sizes
+and file hashes before activation. The private key is excluded. Back up your
+data and update portable copies and DEB packages manually. Never post keys,
+private files or complete logs in public issues.

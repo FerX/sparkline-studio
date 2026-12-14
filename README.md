@@ -1,23 +1,33 @@
 # SparkLine Studio
 
-Italiano · [English](README.en.md)
+English · [Italiano](README.it.md)
 
-**v0.2.0-beta.770** · Applicazione CAD per taglio e incisione laser su macOS, Windows e Linux.
+**v0.2.0-beta.770** · Desktop CAD for laser cutting and engraving on macOS, Windows and Linux.
 
-Disegna o importa un progetto, genera scatole, disponi i pezzi sul foglio con il
-nesting e controlla l’anteprima. Le connessioni AI sono facoltative e il disegno
-funziona offline. La beta è in attesa di riscontri degli utenti. Conserva gli
-originali e verifica i livelli e le lavorazioni dopo ogni importazione.
+Draw or import artwork, design boxes, arrange parts with nesting and review the job
+preview. AI connections are optional. The drawing tools work offline.
+This beta needs user feedback. Keep original files and check imported layers and
+processing settings before use.
 
-[Download](https://github.com/FerX/sparkline-studio/releases) · [Guida](https://ferx.github.io/sparkline-studio-site/) · [Contributi](CONTRIBUTING.md) · [Sicurezza](SECURITY.md)
+[Downloads](https://github.com/FerX/sparkline-studio/releases) · [User guide](https://ferx.github.io/sparkline-studio-site/en/) · [Source map](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
-## Avvio dai sorgenti
+## Try the beta
 
-Installa Git, Rustup e un compilatore C. Su macOS servono gli strumenti da
-riga di comando di Xcode. Su Debian installa build-essential, pkg-config,
-libdbus-1-dev e libudev-dev. Al primo avvio Cargo scarica le dipendenze.
+Choose the DMG for macOS, Setup.exe for Windows x64, or a DEB or AppImage for Linux.
+For a portable copy, use the ZIP marked Portable on macOS and Windows or the
+AppImage on Linux. See the [release notes](https://github.com/FerX/sparkline-studio/releases)
+for architectures, signatures and update instructions.
 
-### macOS e Linux
+[Report a problem](https://github.com/FerX/sparkline-studio/issues) with the build number,
+operating system and steps to reproduce it. Use a sample project without personal data.
+
+## Run from source
+
+Install Git, Rustup and a C toolchain. On macOS, install the Xcode command line
+tools. On Debian, install build-essential, pkg-config, libdbus-1-dev and libudev-dev.
+Cargo downloads the locked dependencies on first use.
+
+### macOS and Linux
 
 ```sh
 rustup toolchain install 1.96.0 --profile minimal
@@ -29,9 +39,9 @@ sparkline_demo_dir=$(mktemp -d "${TMPDIR:-/tmp}/sparkline-demo.XXXXXX") &&
 
 ### Windows x64 in PowerShell
 
-Su Windows x64 usa MinGW-w64 con `gcc`,
-`x86_64-w64-mingw32-gcc` e `x86_64-w64-mingw32-windres` nel `PATH`.
-Seleziona la toolchain GNU anche per gli strumenti eseguiti durante la compilazione.
+On Windows x64 use MinGW-w64 with `gcc`, `x86_64-w64-mingw32-gcc` and
+`x86_64-w64-mingw32-windres` in the `PATH`. Select the GNU toolchain for the
+tools run during the build as well.
 
 ```powershell
 rustup toolchain install 1.96.0-x86_64-pc-windows-gnu --profile minimal
@@ -42,12 +52,11 @@ New-Item -ItemType Directory -Path $sparklineDemoDir -ErrorAction Stop | Out-Nul
 cargo +1.96.0-x86_64-pc-windows-gnu run --locked --target x86_64-pc-windows-gnu --bin sparkline-studio -- --demo --preferences-file (Join-Path $sparklineDemoDir "preferences.json")
 ```
 
-La demo utilizza preferenze temporanee. Per importare PDF, usare script o
-dettatura compila il [pacchetto completo](packaging/README.md) con i processi
-di supporto. I progetti nativi usano il formato .spark, contenitore 5 e schema
-documento 38.
+The demo uses a temporary preferences file. For PDF import, scripting or
+dictation, build a [complete package](packaging/README.md) with its workers.
+Native projects use the .spark format, container 5 and document schema 38.
 
-## Licenza
+## License
 
-SparkLine Studio è distribuito con licenza [AGPL-3.0-only](LICENSE), salvo
-diversa indicazione. Vedi le [licenze dei componenti](NOTICE.md).
+SparkLine Studio is distributed under [AGPL-3.0-only](LICENSE) except where
+otherwise indicated. See [component licenses](NOTICE.md).
