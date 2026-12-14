@@ -4188,26 +4188,7 @@ impl Studio {
 mod frame_tests;
 
 #[cfg(test)]
-mod jog_default_tests {
-    use super::*;
-
-    #[test]
-    fn unchanged_settings_keep_daily_jog_override_and_changed_default_never_connects() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut machine = MachineUi::load(directory.path().join("machines.json"));
-        machine.apply_jog_default(2400.123456);
-        assert_eq!(machine.jog_feed_mm_min, 2400.123456);
-        machine.jog_feed_mm_min = 700.;
-        machine.apply_changed_jog_default(2400.123456, 2400.123456);
-        assert_eq!(machine.jog_feed_mm_min, 700.);
-        machine.apply_changed_jog_default(2400.123456, 1800.765432);
-        assert_eq!(machine.jog_feed_mm_min, 1800.765432);
-        assert!(machine.runtime.is_none());
-        assert!(machine.start_job.is_none());
-        assert!(machine.operation_review.is_none());
-        assert!(machine.catalog.profiles.is_empty());
-    }
-}
+mod jog_default_tests;
 
 impl Studio {
     pub(super) fn daily_machine_connected(&self) -> bool {
@@ -4363,103 +4344,7 @@ impl Studio {
 }
 
 #[cfg(test)]
-mod coordinate_display_tests {
-    use super::*;
-    use crate::machine::*;
-
-    #[test]
-    fn page_display_rulers_and_inverse_edits_follow_all_four_corners_336() {
-        let ctx = egui::Context::default();
-        let mut app = Studio::initialize(&ctx, false, None);
-        app.doc.set_page_size([400., 300.]).unwrap();
-        app.machine_ui.catalog = ProfileCatalog {
-            profiles: vec![MachineProfile {
-                id: "origin-display".into(),
-                name: "Virtual".into(),
-                serial_port: "virtual://grbl".into(),
-                baud: 115200,
-                workspace_mm: [400., 300.],
-                s_max: 1000,
-                version_prefix: "1.1h".into(),
-                coordinate_mode: CoordinateMode::DeclaredBounds,
-                origin: OriginCorner::LowerLeft,
-                homing: HomingAssumption::Manual,
-                control_lines: Default::default(),
-            }],
-            active_profile: Some("origin-display".into()),
-            ..Default::default()
-        };
-        let original = app.doc.clone();
-        let page = app.doc.active_page;
-        for (corner, expected) in [
-            (OriginCorner::LowerLeft, [17., 269.]),
-            (OriginCorner::LowerRight, [383., 269.]),
-            (OriginCorner::UpperLeft, [17., 31.]),
-            (OriginCorner::UpperRight, [383., 31.]),
-        ] {
-            app.machine_ui.catalog.profiles[0].origin = corner;
-            assert_eq!(app.page_device_point(page, [17., 31.], false), expected);
-            assert_eq!(app.page_device_point(page, expected, true), [17., 31.]);
-            let changed = app.page_device_point(page, [expected[0] + 5., expected[1] + 7.], true);
-            let s = corner.signs();
-            assert_eq!(changed, [17. + 5. * s[0], 31. - 7. * s[1]]);
-            assert_eq!(app.doc, original);
-        }
-    }
-}
+mod coordinate_display_tests;
 
 #[cfg(test)]
-mod positioning_origin_337 {
-    use super::*;
-    #[test]
-    fn artwork_to_observed_head_preserves_selected_anchor_for_all_origins_337() {
-        let ctx = egui::Context::default();
-        for (corner, target) in [
-            (crate::machine::OriginCorner::LowerLeft, [17., 269.]),
-            (crate::machine::OriginCorner::LowerRight, [383., 269.]),
-            (crate::machine::OriginCorner::UpperLeft, [17., 31.]),
-            (crate::machine::OriginCorner::UpperRight, [383., 31.]),
-        ] {
-            for index in 0..9 {
-                let mut app = Studio::initialize(&ctx, false, None);
-                app.doc.set_page_size([400., 300.]).unwrap();
-                app.doc.pages[0].origin = [850., -350.];
-                app.machine_ui.catalog = ProfileCatalog {
-                    profiles: vec![MachineProfile {
-                        id: "toolbar-virtual".into(),
-                        name: "Virtual".into(),
-                        serial_port: "virtual://grbl".into(),
-                        baud: 115200,
-                        workspace_mm: [400., 300.],
-                        s_max: 1000,
-                        version_prefix: "1.1h".into(),
-                        coordinate_mode: crate::machine::CoordinateMode::DeclaredBounds,
-                        origin: corner,
-                        homing: HomingAssumption::Manual,
-                        control_lines: Default::default(),
-                    }],
-                    active_profile: Some("toolbar-virtual".into()),
-                    ..Default::default()
-                };
-                let id = app
-                    .doc
-                    .add("A", Geometry::Rectangle, [50., 60.], [20., 30.]);
-                app.select_single(Some(id));
-                app.place_selection_reference(index, Some(target));
-                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
-                while app.arrangement_job.is_some() {
-                    app.poll_arrangement(&ctx);
-                    assert!(std::time::Instant::now() < deadline);
-                    std::thread::sleep(std::time::Duration::from_millis(1));
-                }
-                let point = super::super::numeric_transforms::reference_point(
-                    app.numeric_selection().unwrap().bounds,
-                    index,
-                );
-                assert_eq!(point, [17., 31.]);
-                assert!(app.machine_ui.runtime.is_none());
-                assert_eq!(app.history.undo.len(), 1);
-            }
-        }
-    }
-}
+mod positioning_origin_337;
