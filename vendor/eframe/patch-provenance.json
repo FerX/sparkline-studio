@@ -1,0 +1,50 @@
+{
+  "archive": "https://static.crates.io/crates/eframe/eframe-0.31.1.crate",
+  "archive_sha256": "d0dfe0859f3fb1bc6424c57d41e10e9093fe938f426b691e42272c2f336d915c",
+  "license_files": {
+    "LICENSE-APACHE": "8173d5c29b4f956d532781d2b86e4e30f83e6b7878dce18c919451d6ba707c90",
+    "LICENSE-MIT": "95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c"
+  },
+  "name": "eframe",
+  "original_files": {
+    ".cargo_vcs_info.json": "b924707138623af7c17ee056e6570872657e6980a6d92adb670bd0d55c26c0ba",
+    "Cargo.toml": "e7a40e3ca2057038f8fb6f0f86dee10a5efa2c35fdb65d4b0892a788b397ad3d",
+    "Cargo.toml.orig": "736997f0a780b180490a4275d6ab3fc311e94560ca5aa37091b344d4ec9cf5b4",
+    "README.md": "b3a61d8e07a761e3bd47a5c3ff45edceff4e7d94cda2d1b35cd0407b7472b9ce",
+    "data/icon.png": "31bbc7de655ccdf16efb6adb9959b5c6b9318befa0cdae88499b072549a55e3f",
+    "src/epi.rs": "c4a6595fef8b50a622f1e47c34342aeafd280cdff614e13e889123880cf71545",
+    "src/icon_data.rs": "73f4e8c114c45e5da3906446a3018caad6bdf2fbc2a02b823f6df135eaf1f8e9",
+    "src/lib.rs": "883a2a7ce5e529cbfb8b2000529b509eb0d92787b2a43f9ebecfab6ef3ae3741",
+    "src/native/app_icon.rs": "908c01af800ee3d5e085ecb2ea0dac3a990a64806a8940c18cf6ee4a54272603",
+    "src/native/epi_integration.rs": "aaf0af5887c33ed9b19ea989f42a199dd7ac3c32de907ba90c3e56d6b798856d",
+    "src/native/event_loop_context.rs": "14e4240b49fb911d87e02d59c01ea205186840f4fdfcdfc18def90f5ce1e42d4",
+    "src/native/file_storage.rs": "6449595b4dff381d1f8d5cbd8f48f7e15c5df72bb8105a69b238e9d50d010b5c",
+    "src/native/glow_integration.rs": "ed17ed50b192e3bd1036efe634b4a195a751f1f79b90ec9251d1f85240e3804b",
+    "src/native/mod.rs": "270082e9ac8ccea36d062a76a7f73c812ca47ef65cc01f43790e7fc8d6593198",
+    "src/native/run.rs": "36f1280880c2c280e26f5c2c5feaec14e85854c06efac8123c05f55d7aa7ce65",
+    "src/native/wgpu_integration.rs": "c1678aa145aff7ef6fbc6391ff1d5f3c40560b6ea3d4b66fa3527294cc483036",
+    "src/native/winit_integration.rs": "7636441980b124ee96488c2c61547953eecf0917cd526672f2d7068026917166",
+    "src/stopwatch.rs": "5939ac911df9e19bca3d4354ec3195a3557c20fe17a5073cda28c90c9a9b4304",
+    "src/web/app_runner.rs": "4be076520b6ba7c50be2ee90437a84eaf3fd88e29fd1561023e22a3c6c0aa35b",
+    "src/web/backend.rs": "5518d887977a9ed0411a51aa8663dacc623e8db3b4d17d8ad0885c3de4f3c98b",
+    "src/web/events.rs": "b7c7ed4968ff17c80ba0de25a64d2f12eca4da1ee8b1bbbc55892ea4bf6ee873",
+    "src/web/input.rs": "e790673ac5c17c6a5cf7d197f12708adca5861dc963d5f02c85bfa0c27485ea4",
+    "src/web/mod.rs": "fbce359e6566114dacf75b5b68f82a2d0afd15b3e8cf89e339667f4cbb46232b",
+    "src/web/panic_handler.rs": "757c56a43c2cfd9fcc0231bc7452b2296e65266e6e0031efad08c92212c6429a",
+    "src/web/screen_reader.rs": "898d6110b4ddb1a72cbd13404257ee1788f577ffa2a3872ebb37ca660ad93946",
+    "src/web/storage.rs": "2e962bfbf50dd6d7434182a8401a6d84588541fd7f6448b5cca29764e90bc073",
+    "src/web/text_agent.rs": "0275b3742fc03f7da5147bbd91bfe1109efa274b0e3bc970430f8d8a3c25e0a2",
+    "src/web/web_logger.rs": "60371f86eeb340eabb5e3561ee40e4bbb4c4bf62cb9cedd984e85709e098f3d7",
+    "src/web/web_painter.rs": "9cabebd692dd3c8f39c27a451c6a32285b7f0819da3305fd96c99a7c1926c76b",
+    "src/web/web_painter_glow.rs": "ceee9caa397397d52e43d354199beeb253edf70dbc317ab59f8afbabfc56d189",
+    "src/web/web_painter_wgpu.rs": "fcd3a51ab2bd31f52f021c22ce54374e2bca1bbfd317b52f2da815e76b590a8d",
+    "src/web/web_runner.rs": "72a1e60bab65f36d942c684b63a69594799d38af50967d3bc9c91cce627735c5"
+  },
+  "patch_sha256": "f5a7fa9b537a1b40055814c29ad5416cb19135f6d4f164e661bc8b9f448bd5da",
+  "patched_files": {
+    "src/native/glow_integration.rs": "56971a7321ff6626bd3bb3f590b8b13f0a9d726b4d52d3a23f3dc9ccd81ff66b"
+  },
+  "repository": "https://github.com/emilk/egui",
+  "revision": "1669e52a7ccfc3489c1b0999b9ed48894a0b3887",
+  "version": "0.31.1"
+}

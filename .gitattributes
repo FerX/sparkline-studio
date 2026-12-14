@@ -1,0 +1,25 @@
+# Keep source and build input hashes stable across Git checkout settings.
+* text=auto eol=lf
+
+# Preserve vendor license/provenance bytes, including upstream CRLF and EOF spacing.
+assets/licenses/** -text
+assets/licenses/rust-upstream/canonical/MPL-2.0.txt -text -whitespace
+assets/licenses/windows-mesa/** -text -whitespace
+assets/windows-renderer.json -text
+assets/fonts/*/README.md -text
+LICENSE -text
+
+# Keep the exact bytes recorded by the bundled asset manifests.
+assets/fonts/text/*.txt -text
+assets/fonts/ui/*.txt -text
+assets/icons/*.svg -text
+assets/icons/README.md -text
+assets/icons/freecad/*.svg -text
+assets/icons/freecad/*.txt -text
+assets/symbols/collections.json -text
+assets/symbols/README.md -text
+src/text/fonts/*.svg -text
+src/text/fonts/*.txt -text
+
+# Keep LF terminators in the synthetic retry transcript.
+tests/fixtures/firmware/falcon-nonfinite-offsets.txt text eol=lf

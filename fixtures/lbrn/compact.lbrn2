@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<LightBurnProject FormatVersion="1" AppVersion="synthetic-test" MirrorX="False" MirrorY="False">
+  <CutSetting type="Cut"><index Value="2"/><name Value="Outline"/><speed Value="12.3456789"/><doOutput Value="0"/></CutSetting>
+  <CutSetting_Img type="Image"><index Value="2"/><name Value="Photo"/><speed Value="25"/></CutSetting_Img>
+  <Shape Type="Group"><XForm>0 2 -3 0 100 40</XForm><Children>
+    <Shape Type="Path" CutIndex="2" VertID="v" PrimID="p"><XForm>1 0 0 1 7 11</XForm></Shape>
+    <Shape Type="Path" CutIndex="2" VertID="v" PrimID="p">
+      <VertList>V0 0c0x1c0y2c1x1V4 0c0x1c1x3c1y2</VertList><PrimList>B0 1</PrimList>
+    </Shape>
+  </Children></Shape>
+  <Shape Type="Rect" CutIndex="2" W="6" H="4" Cr="1"><XForm>1 0 0 1 -8 5</XForm></Shape>
+  <Shape Type="Ellipse" CutIndex="31" Rx="3" Ry="2"><XForm>1 0 0 1 20 10</XForm></Shape>
+</LightBurnProject>

@@ -1,0 +1,39 @@
+{
+  "provenance": "Read-only capture from the pinned grblHAL simulator, private synthetic EEPROM with $32=1",
+  "source": "https://github.com/grblHAL/Simulator/tree/9c0a064f40112a917483671538de0479e510f517",
+  "release": "grblHAL 1.1f.20261107",
+  "stages": [
+    {
+      "query": "",
+      "reply": "\r\nGrblHAL 1.1f ['$' or '$HELP' for help]\r\n"
+    },
+    {
+      "query": "$I\n",
+      "reply": "[VER:1.1f.20261107:]\r\n[OPT:VNML+,100,1024,3,0]\r\n[AXS:3:XYZ]\r\n[NEWOPT:ENUMS,RT+,TC,SED]\r\n[FIRMWARE:grblHAL]\r\n[SIGNALS:D]\r\n[NVS STORAGE:*EEPROM]\r\n[DRIVER:Simulator]\r\n[DRIVER VERSION:261007]\r\nok\r\n"
+    },
+    {
+      "query": "$$\n",
+      "reply": "$0=5.0\r\n$1=25\r\n$2=0\r\n$3=0\r\n$4=7\r\n$5=0\r\n$6=0\r\n$9=1\r\n$10=511\r\n$11=0.010\r\n$12=0.002\r\n$13=0\r\n$14=0\r\n$15=0\r\n$17=0\r\n$18=0\r\n$19=0\r\n$20=0\r\n$21=0\r\n$22=0\r\n$23=0\r\n$24=25.0\r\n$25=500.0\r\n$26=250\r\n$27=1.000\r\n$28=0.100\r\n$29=0.0\r\n$30=1000.000\r\n$31=0.000\r\n$32=1\r\n$33=5000.0\r\n$34=0.0\r\n$35=0.0\r\n$36=100.0\r\n$37=0\r\n$39=1\r\n$40=0\r\n$41=0\r\n$42=2\r\n$43=1\r\n$44=4\r\n$45=3\r\n$46=0\r\n$56=5.0\r\n$57=100.0\r\n$58=-5.0\r\n$59=500.0\r\n$60=2\r\n$61=0\r\n$62=0\r\n$63=3\r\n$64=0\r\n$65=0\r\n$100=250.00000\r\n$101=250.00000\r\n$102=250.00000\r\n$110=500.000\r\n$111=500.000\r\n$112=500.000\r\n$120=10.000\r\n$121=10.000\r\n$122=10.000\r\n$130=200.000\r\n$131=200.000\r\n$132=200.000\r\n$341=0\r\n$342=30.0\r\n$343=25.0\r\n$344=200.0\r\n$345=200.0\r\n$346=1\r\n$384=0\r\n$392=4.0\r\n$393=1.0\r\n$394=0.0\r\n$398=100\r\n$481=0\r\n$485=0\r\n$486=0\r\n$539=0.0\r\n$673=0.0\r\n$676=15\r\n$680=0\r\n$703=0\r\nok\r\n"
+    },
+    {
+      "query": "$SPINDLESH\n",
+      "reply": "[SPINDLE:0|0|0|*DLRV|simulated PWM spindle|0.0,1000.0]\r\nok\r\n"
+    },
+    {
+      "query": "$G\n",
+      "reply": "[GC:G0 G54 G17 G21 G90 G94 G40 G49 G98 G50 M5 M9 T0 F0 S0.]\r\nok\r\n"
+    },
+    {
+      "query": "$#\n",
+      "reply": "[G54:0.000,0.000,0.000]\r\n[G55:0.000,0.000,0.000]\r\n[G56:0.000,0.000,0.000]\r\n[G57:0.000,0.000,0.000]\r\n[G58:0.000,0.000,0.000]\r\n[G59:0.000,0.000,0.000]\r\n[G59.1:0.000,0.000,0.000]\r\n[G59.2:0.000,0.000,0.000]\r\n[G59.3:0.000,0.000,0.000]\r\n[G28:0.000,0.000,0.000]\r\n[G30:0.000,0.000,0.000]\r\n[G92:0.000,0.000,0.000]\r\n[TLO:0.000,0.000,0.000]\r\n[PRB:0.000,0.000,0.000:0]\r\nok\r\n"
+    },
+    {
+      "query": "$N\n",
+      "reply": "$N0=\r\n$N1=\r\nok\r\n"
+    },
+    {
+      "query": "?",
+      "reply": "<Idle|MPos:0.000,0.000,0.000|Bf:100,1023|FS:0,0|Ov:100,100,100|A:|Sc:|H:0|TLR:0>\r\n"
+    }
+  ]
+}

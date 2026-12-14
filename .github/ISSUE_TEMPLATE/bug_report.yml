@@ -1,0 +1,30 @@
+name: Bug report
+description: Report a reproducible problem using a synthetic example.
+body:
+  - type: markdown
+    attributes:
+      value: "For suspected vulnerabilities, use SECURITY.md. Never attach credentials, private artwork or unreviewed diagnostic ZIPs."
+  - type: input
+    id: version
+    attributes:
+      label: Build and operating system
+      description: Include build number, OS version, resolution and display scaling.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction and expected result
+      description: Minimal steps with synthetic data; explain what happened and what you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Optional reviewed diagnostics
+      description: Review local reports before sharing. Remove credentials, personal data and unwanted attachments. No debug report is required.
+  - type: textarea
+    id: machine
+    attributes:
+      label: Controller context, if applicable
+      description: Firmware, connection type and homing/manual origin mode. Do not run physical tests just to file a report.

@@ -1,0 +1,41 @@
+{
+  "asset_manifests": {
+    "assets/fonts/text/provenance.json": "3469be9d83b5be2bd34fb0b280b5696253b5edadf79fa461de215bfa22934db4",
+    "assets/fonts/ui/provenance.json": "47960d11353a72ffaed3f2b46a93b3496e318811dfbb88b6e8d9fcfec28c45fc",
+    "assets/icons/PROVENANCE.json": "0bde58fcf0bf0882a170b4a094d56b15cda726d9037fc1077dd92b5507020777",
+    "assets/icons/freecad/PROVENANCE.json": "9dde244ada63d66162a8f1181edf6b364d61758e404128b73d8a04811c277c90",
+    "assets/symbols/provenance.json": "7e5743a8ff38f5c9563fca191f8af61c750637b7c3b4c49b2583d65f6a3a58ff",
+    "src/text/fonts/manifest.json": "74345a8f28dc539c17e7abdff0648b18dfaa6a6f72cfa51127a62756a874bd61"
+  },
+  "files": {
+    "LICENSE": "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0",
+    "assets/fonts/text/README.md": "dc4e96be6ec30bede1ee6017770b7ac76935a444924aa80f2be6329bd361137d",
+    "assets/fonts/ui/README.md": "044e386124c37bde5f095861d8794fe2fdec6653af003b6a8730685da7b23614",
+    "assets/licenses/GPL-3.0-only.txt": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
+    "assets/licenses/kurbo/LICENSE-MIT": "23c23145f6eac25c28cdcc03d38506a5712a9a8cffb5bd5301457f6173ea696e",
+    "assets/licenses/monty/LICENSE": "5841db47ee6e1f0becafe2d19ca43c08cbc6d2c0952822ccf88cbbf2bd0749bd",
+    "assets/licenses/monty/PROVENANCE.md": "9adb33bcef4d9e44c22321a8bae191895af3303ce6a2551a541e25672c29300c",
+    "assets/licenses/resvg-raster/PROVENANCE.md": "c0325770c00f7dd09525a3cb6038a1ba92585f386dfa441a1ab3701fa23df1a1",
+    "assets/licenses/resvg-raster/color_quant-1.1.0/LICENSE": "592dc80f1a865d20d61a2006a2d29ce34a2bc28cd7e868ab300fdeed6da154ca",
+    "assets/licenses/resvg-raster/gif-0.14.2/LICENSE-APACHE": "769f80b5bcb42ed0af4e4d2fd74e1ac9bf843cb80c5a29219d1ef3544428a6bb",
+    "assets/licenses/resvg-raster/gif-0.14.2/LICENSE-MIT": "77257f3d2181236b1aee78920238062ae64efe13c5d858b2db126e79c9e1b14f",
+    "assets/licenses/resvg-raster/image-webp-0.2.4/LICENSE-APACHE": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+    "assets/licenses/resvg-raster/image-webp-0.2.4/LICENSE-MIT": "c77a4cf9da729987d0fe7ccd811e3bd27393914ddf3d23467c18cc22954513b3",
+    "assets/licenses/rust-upstream/provenance.json": "adc4e072fa8bd0f602926c4ccf770fa32014220b6dc58c9f69885d9a53616edf",
+    "assets/licenses/windows-mesa/LLVM-LICENSE.txt": "8d85c1057d742e597985c7d4e6320b015a9139385cff4cbae06ffc0ebe89afee",
+    "assets/licenses/windows-mesa/PROVENANCE.txt": "03ec2e55dd3f8936d6d9bc93734c497fafe3a5cea3dfb7f12271448ef74064d6",
+    "assets/licenses/windows-mesa/mesa-dist-LICENSE.txt": "9cd0121dc070f0ac65c1fc266bee74bdbbc22cea4210ae72ae0c1f076448d4cc",
+    "assets/licenses/windows-mesa/mesa-dist-readme.md": "e3555641cc6bb224bf4cbcc652fc17b6f437bafaa5442b3f640a64c23c548139",
+    "assets/licenses/windows-mesa/mesa-license.rst": "0d1a0472ecc81830e75c20d59b0ea02841e3db21255e0ebad97ab682c54d6615",
+    "assets/licenses/windows-mesa/mesa-licenses/Apache-2.0": "7e4d3fba250d15e9e0afa380d4b611828fa2560cc8fdebe95bcf2f01a487de12",
+    "assets/licenses/windows-mesa/mesa-licenses/BSL-1.0": "9b9fea7520a816107fcac2598b7c0155222f16bc430e989706b22f4367f1df7d",
+    "assets/licenses/windows-mesa/mesa-licenses/GPL-1.0-or-later": "8ff76f1528e6e4e9400c0f6b1f2d19d4979aaac3bcc44bb707a55389132825c4",
+    "assets/licenses/windows-mesa/mesa-licenses/GPL-2.0-only": "6667ad4063569cd53b13500550d93fcd3dc11bcf82c5514296af013a0b720ba5",
+    "assets/licenses/windows-mesa/mesa-licenses/MIT": "323c587d0ccf10e376f8bf9a7f31fb4ca6078105194b42e0b1e0ee2bc9bde71f",
+    "assets/licenses/windows-mesa/mesa-licenses/SGI-B-2.0": "686bf035a1fd22076416fd3b90370ac67771e884bf57f55693d51f8ce7c710a7",
+    "assets/licenses/windows-mesa/mesa-licenses/exceptions/Linux-Syscall-Note": "9b4084655174654608fd037e9ddb4feeadfada01cd042e9c17b05aa7105b2b9f",
+    "assets/licenses/zip/LICENSE": "58545fed1565e42d687aecec6897d35c6d37ccb71479a137c0deb2203e125c79",
+    "assets/licenses/zip/README.md": "53f0bbf8fbf715ec5a4b202567c32d487c4bfa88219851ffac799cb4c3ca1eae",
+    "assets/windows-renderer.json": "09ffbd6f70ce3ad71348ef3d8bacfd4edf9f709e6fd49a0ffa9f162cdc450009"
+  }
+}

@@ -1,0 +1,508 @@
+//! Direct workspace access reuses the native menu snapshot and guarded intents.
+use super::*;
+
+impl Studio {
+    fn dispatch_workspace_access(
+        &mut self,
+        ctx: &egui::Context,
+        action: crate::native_menu::Action,
+    ) -> bool {
+        let snapshot = self.menu_snapshot(ctx);
+        let Some(item) = snapshot
+            .actions()
+            .into_iter()
+            .find(|item| item.action == Some(action) && item.enabled)
+        else {
+            return false;
+        };
+        self.dispatch_menu_intent(
+            ctx,
+            crate::native_menu::Intent {
+                action,
+                target: item.target,
+                revision: item.revision,
+            },
+        )
+    }
+
+    pub(super) fn workspace_access_menu(
+        &mut self,
+        ui: &mut egui::Ui,
+        ctx: &egui::Context,
+        section_key: Option<&str>,
+        inline_groups: bool,
+    ) {
+        let snapshot = self.menu_snapshot(ctx);
+        let Some(section) = snapshot.sections.iter().find(|s| s.key == "workspace") else {
+            return;
+        };
+        let items = match section_key {
+            Some(key) => section
+                .items
+                .iter()
+                .filter_map(|item| item.submenu.as_ref())
+                .find(|child| child.key == key)
+                .map(|child| child.items.as_slice()),
+            None => Some(section.items.as_slice()),
+        };
+        if let Some(items) = items {
+            self.window_menu_items_with_disclosure(ui, ctx, items, inline_groups);
+        }
+    }
+
+    pub(super) fn workspace_access_popup(
+        &mut self,
+        ui: &mut egui::Ui,
+        ctx: &egui::Context,
+        anchor: &egui::Response,
+        salt: impl std::hash::Hash,
+        section_key: Option<&str>,
+    ) {
+        let id = ui.id().with(salt);
+        if !anchor.enabled() {
+            ctx.memory_mut(|m| {
+                if m.is_popup_open(id) {
+                    m.close_popup();
+                }
+            });
+            return;
+        }
+        if anchor.clicked() {
+            ui.memory_mut(|m| m.toggle_popup(id));
+        }
+        egui::popup::popup_below_widget(
+            ui,
+            id,
+            anchor,
+            egui::popup::PopupCloseBehavior::CloseOnClickOutside,
+            |ui| self.workspace_access_menu(ui, ctx, section_key, false),
+        );
+    }
+
+    pub(super) fn canvas_job_controls(
+        &mut self,
+        ui: &mut egui::Ui,
+        ctx: &egui::Context,
+        clip: Rect,
+        frames: &[(u64, Rect)],
+    ) -> Vec<Rect> {
+        let jobs: Vec<_> = self
+            .doc
+            .jobs
+            .iter()
+            .filter_map(|job| {
+                let pages: Vec<_> = self
+                    .doc
+                    .pages
+                    .iter()
+                    .filter(|p| p.job_id == job.id)
+                    .collect();
+                let first = pages.first()?;
+                let (_, first_rect) = frames.iter().find(|(id, _)| *id == first.id)?;
+                let right = pages
+                    .iter()
+                    .filter_map(|p| frames.iter().find(|(id, _)| *id == p.id))
+                    .map(|(_, r)| r.right())
+                    .fold(first_rect.right(), f32::max);
+                let (displayed, size) = self.doc.job_page_format(job.id)?;
+                Some((
+                    job.id,
+                    job.name.clone(),
+                    displayed.id,
+                    *first_rect,
+                    right,
+                    pages.len(),
+                    displayed.name.clone(),
+                    size,
+                ))
+            })
+            .collect();
+        let mut targets = Vec::new();
+        let mut new_job_anchor: Option<Pos2> = None;
+        for (job_id, name, page_id, page, right, count, page_name, size) in jobs {
+            let (card, add) = job_control_rects(page, right, self.zoom);
+            new_job_anchor = Some(Pos2::new(
+                page.left(),
+                new_job_anchor.map_or(page.bottom(), |p| p.y.max(page.bottom())),
+            ));
+            if page.height() < 24. {
+                continue;
+            }
+            let compact_card = card.height() < 76.;
+            for rect in [card, add] {
+                if rect.intersects(clip) {
+                    targets.push(rect);
+                }
+            }
+            if card.intersects(clip) && !clip.contains_rect(card) {
+                // Keep the existing Job menu reachable without drawing clipped labels.
+                let compact = Rect::from_min_size(
+                    Pos2::new(
+                        (card.right() - 30.)
+                            .clamp(clip.left(), (clip.right() - 30.).max(clip.left())),
+                        card.center()
+                            .y
+                            .clamp(clip.top(), (clip.bottom() - 30.).max(clip.top())),
+                    ),
+                    Vec2::splat(30.),
+                );
+                targets.push(compact);
+                let mut child = ui.new_child(
+                    egui::UiBuilder::new()
+                        .id_salt(("compact-job", job_id))
+                        .max_rect(compact),
+                );
+                child.set_clip_rect(clip);
+                let enabled =
+                    self.menu_snapshot(ctx).actions().iter().any(|i| {
+                        i.action == Some(crate::native_menu::Action::AddPage) && i.enabled
+                    });
+                let gear = super::icons::canvas_button(
+                    &mut child,
+                    "settings",
+                    &format!("{name} · {page_name} · {} × {} mm", size[0], size[1]),
+                    enabled,
+                    false,
+                    ORANGE,
+                    Vec2::splat(30.),
+                );
+                if gear.clicked() {
+                    let _ = self.activate_page_from_canvas(page_id);
+                }
+                self.workspace_access_popup(
+                    &mut child,
+                    ctx,
+                    &gear,
+                    ("compact-job-actions", job_id),
+                    Some("workspace.active_job"),
+                );
+                // The note icon follows the gear in this reduced form too.
+                let notes = self
+                    .doc
+                    .jobs
+                    .iter()
+                    .find(|job| job.id == job_id)
+                    .map(|job| job.notes.clone())
+                    .filter(|notes| !notes.is_empty());
+                if let Some(notes) = notes {
+                    let below = compact.translate(Vec2::new(0., 32.));
+                    let note_rect = if below.bottom() <= clip.bottom() {
+                        below
+                    } else {
+                        compact.translate(Vec2::new(0., -32.))
+                    };
+                    targets.push(note_rect);
+                    let mut note_ui = ui.new_child(
+                        egui::UiBuilder::new()
+                            .id_salt(("compact-job-note", job_id))
+                            .max_rect(note_rect),
+                    );
+                    note_ui.set_clip_rect(clip);
+                    let preview: String = notes.chars().take(400).collect();
+                    let note = super::icons::canvas_button(
+                        &mut note_ui,
+                        "note",
+                        &format!(
+                            "{}\n{preview}",
+                            super::localization::text(ctx, "workspace.job_notes")
+                        ),
+                        enabled,
+                        false,
+                        ORANGE,
+                        Vec2::splat(30.),
+                    );
+                    if note.clicked() {
+                        let _ = self.activate_page_from_canvas(page_id);
+                        self.dispatch_workspace_menu(
+                            crate::native_menu::Action::JobPageDefaults,
+                            Some(job_id),
+                        );
+                    }
+                    #[cfg(test)]
+                    ctx.data_mut(|data| {
+                        data.insert_temp(egui::Id::new(("job-note-rect", job_id)), note.rect)
+                    });
+                }
+            } else if card.intersects(clip) {
+                let mut child = ui.new_child(
+                    egui::UiBuilder::new()
+                        .id_salt(("job-card", job_id))
+                        .max_rect(card),
+                );
+                child.set_clip_rect(clip);
+                let enabled =
+                    self.menu_snapshot(ctx).actions().iter().any(|i| {
+                        i.action == Some(crate::native_menu::Action::AddPage) && i.enabled
+                    });
+                child.painter().rect(
+                    card,
+                    5.,
+                    child.visuals().panel_fill,
+                    Stroke::new(1., child.visuals().widgets.noninteractive.bg_stroke.color),
+                    egui::StrokeKind::Inside,
+                );
+                let button_size = if compact_card { 24. } else { 30. };
+                let body = Rect::from_min_max(
+                    card.min,
+                    Pos2::new(card.right() - button_size - 4., card.bottom()),
+                );
+                let response = child.interact(
+                    body,
+                    child.id().with("select"),
+                    if enabled {
+                        egui::Sense::click()
+                    } else {
+                        egui::Sense::hover()
+                    },
+                );
+                if response.clicked() {
+                    let _ = self.activate_page_from_canvas(page_id);
+                }
+                response.on_hover_text(format!(
+                    "{name}\n{count} {}\n{page_name}\n{} × {} mm",
+                    super::localization::text(
+                        ctx,
+                        if count == 1 {
+                            "workspace.card_page"
+                        } else {
+                            "workspace.card_pages"
+                        }
+                    ),
+                    size[0],
+                    size[1]
+                ));
+                let font = egui::FontId::proportional(12.);
+                let painter = child
+                    .painter()
+                    .with_clip_rect(card.intersect(clip).shrink(6.));
+                let title_painter = painter.with_clip_rect(
+                    Rect::from_min_max(
+                        card.min + Vec2::splat(6.),
+                        Pos2::new(card.right() - button_size - 4., card.bottom()),
+                    )
+                    .intersect(clip),
+                );
+                title_painter.text(
+                    card.min + Vec2::new(8., if compact_card { 6. } else { 7. }),
+                    egui::Align2::LEFT_TOP,
+                    &name,
+                    egui::FontId::proportional(13.),
+                    child.visuals().text_color(),
+                );
+                let page_label = super::localization::text(
+                    ctx,
+                    if count == 1 {
+                        "workspace.card_page"
+                    } else {
+                        "workspace.card_pages"
+                    },
+                );
+                let active_label = super::localization::text(
+                    ctx,
+                    if self.doc.active_job == job_id {
+                        "workspace.card_active"
+                    } else {
+                        "workspace.card_page_label"
+                    },
+                );
+                let decimals = super::ui::decimal_places(ctx);
+                if !compact_card {
+                    for (line, value) in [
+                        format!("{count} {page_label}"),
+                        format!("{active_label}: {page_name}"),
+                        format!("{:.*} × {:.*} mm", decimals, size[0], decimals, size[1]),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    {
+                        painter.text(
+                            card.min + Vec2::new(8., 24. + line as f32 * 15.),
+                            egui::Align2::LEFT_TOP,
+                            value,
+                            font.clone(),
+                            child.visuals().text_color(),
+                        );
+                    }
+                }
+                let gear_rect = Rect::from_min_size(
+                    Pos2::new(card.right() - button_size - 3., card.top() + 3.),
+                    Vec2::splat(button_size),
+                );
+                let mut gear_ui =
+                    child.new_child(egui::UiBuilder::new().id_salt("gear").max_rect(gear_rect));
+                let gear = super::icons::canvas_button(
+                    &mut gear_ui,
+                    "settings",
+                    &super::localization::text(ctx, "workspace.job_settings"),
+                    enabled,
+                    false,
+                    ORANGE,
+                    Vec2::splat(button_size),
+                );
+                if gear.clicked() {
+                    let _ = self.activate_page_from_canvas(page_id);
+                }
+                self.workspace_access_popup(
+                    &mut gear_ui,
+                    ctx,
+                    &gear,
+                    ("job-actions", job_id),
+                    Some("workspace.active_job"),
+                );
+                // A Job with notes shows it under the gear; the icon opens the
+                // same settings window, where the notes are read and edited.
+                let notes = self
+                    .doc
+                    .jobs
+                    .iter()
+                    .find(|job| job.id == job_id)
+                    .map(|job| job.notes.clone())
+                    .filter(|notes| !notes.is_empty());
+                if let Some(notes) = notes {
+                    let below = gear_rect.translate(Vec2::new(0., button_size + 2.));
+                    let note_rect = if below.bottom() <= card.bottom() - 2. {
+                        below
+                    } else {
+                        gear_rect.translate(Vec2::new(-(button_size + 2.), 0.))
+                    };
+                    let mut note_ui =
+                        child.new_child(egui::UiBuilder::new().id_salt("note").max_rect(note_rect));
+                    let preview: String = notes.chars().take(400).collect();
+                    let note = super::icons::canvas_button(
+                        &mut note_ui,
+                        "note",
+                        &format!(
+                            "{}\n{preview}",
+                            super::localization::text(ctx, "workspace.job_notes")
+                        ),
+                        enabled,
+                        false,
+                        ORANGE,
+                        Vec2::splat(button_size),
+                    );
+                    if note.clicked() {
+                        let _ = self.activate_page_from_canvas(page_id);
+                        self.dispatch_workspace_menu(
+                            crate::native_menu::Action::JobPageDefaults,
+                            Some(job_id),
+                        );
+                    }
+                    #[cfg(test)]
+                    ctx.data_mut(|data| {
+                        data.insert_temp(egui::Id::new(("job-note-rect", job_id)), note.rect)
+                    });
+                }
+            }
+            if add.intersects(clip) {
+                let mut child = ui.new_child(
+                    egui::UiBuilder::new()
+                        .id_salt(("job-add-page", job_id))
+                        .max_rect(add),
+                );
+                child.set_clip_rect(clip);
+                let enabled =
+                    self.menu_snapshot(ctx).actions().iter().any(|i| {
+                        i.action == Some(crate::native_menu::Action::AddPage) && i.enabled
+                    });
+                if super::form_controls::describe_button(
+                    child.add_enabled(enabled, egui::Button::new("+").min_size(add.size())),
+                    super::localization::text(ctx, "workspace.add_page"),
+                )
+                .clicked()
+                    && self.activate_page_from_canvas(page_id).is_ok()
+                {
+                    self.dispatch_workspace_access(ctx, crate::native_menu::Action::AddPage);
+                }
+            }
+        }
+        if let Some(at) = new_job_anchor {
+            let at = at + Vec2::new(0., 8.);
+            let area = Rect::from_min_size(at, Vec2::splat(if self.zoom < 2. { 24. } else { 30. }));
+            if area.intersects(clip) {
+                targets.push(area);
+                let mut child = ui.new_child(
+                    egui::UiBuilder::new()
+                        .id_salt("canvas-add-job")
+                        .max_rect(area),
+                );
+                child.set_clip_rect(clip);
+                let enabled = self
+                    .menu_snapshot(ctx)
+                    .actions()
+                    .iter()
+                    .any(|i| i.action == Some(crate::native_menu::Action::NewJob) && i.enabled);
+                if super::form_controls::describe_button(
+                    child.add_enabled(enabled, egui::Button::new("+").min_size(area.size())),
+                    super::localization::text(ctx, "workspace.new_job"),
+                )
+                .clicked()
+                {
+                    self.dispatch_workspace_access(ctx, crate::native_menu::Action::NewJob);
+                }
+            }
+        }
+        targets
+    }
+}
+
+fn job_control_rects(first_page: Rect, right: f32, zoom: f32) -> (Rect, Rect) {
+    let compact = zoom < 2. || first_page.height() < 120.;
+    let card_size = if compact {
+        Vec2::new(120., 30.)
+    } else {
+        Vec2::new(180., 76.)
+    };
+    let add_size = if compact { 24. } else { 32. };
+    let gap = if compact { 8. } else { 28. };
+    let card = Rect::from_center_size(
+        Pos2::new(
+            first_page.left() - 12. - card_size.x * 0.5,
+            first_page.center().y,
+        ),
+        card_size,
+    );
+    let add = Rect::from_center_size(
+        Pos2::new(right + gap + add_size * 0.5, first_page.center().y),
+        Vec2::splat(add_size),
+    );
+    (card, add)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn job_card_stays_left_centered_and_add_page_right_centered() {
+        let page = Rect::from_min_size(Pos2::new(300., 100.), Vec2::new(400., 600.));
+        let (card, add) = job_control_rects(page, 1120., 3.);
+        assert_eq!(card.right(), page.left() - 12.);
+        assert_eq!(card.center().y, page.center().y);
+        assert_eq!(add.left(), 1120. + 28.);
+        assert_eq!(add.center().y, page.center().y);
+        assert!(!card.intersects(page));
+    }
+    #[test]
+    fn overview_job_cards_compact_without_changing_page_positions() {
+        let page = Rect::from_min_size(Pos2::new(300., 100.), Vec2::new(120., 80.));
+        let (card, add) = job_control_rects(page, page.right(), 0.97);
+        assert_eq!(card.size(), Vec2::new(120., 30.));
+        assert_eq!(add.size(), Vec2::splat(24.));
+        assert_eq!(card.center().y, page.center().y);
+        assert!(!card.intersects(page));
+        assert!(!add.intersects(page));
+    }
+
+    #[test]
+    fn workspace_plus_actions_preserve_current_revision_admission() {
+        let ctx = egui::Context::default();
+        let mut app = Studio::initialize(&ctx, false, None);
+        let _ = ctx.run(Default::default(), |_| {});
+        let pages = app.doc.pages.len();
+        let jobs = app.doc.jobs.len();
+        assert!(app.dispatch_workspace_access(&ctx, crate::native_menu::Action::AddPage));
+        assert_eq!(app.doc.pages.len(), pages + 1);
+        assert!(app.dispatch_workspace_access(&ctx, crate::native_menu::Action::NewJob));
+        assert_eq!(app.doc.jobs.len(), jobs + 1);
+        assert_eq!(app.doc.pages.len(), pages + 2);
+    }
+}

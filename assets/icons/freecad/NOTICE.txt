@@ -1,0 +1,6 @@
+FreeCAD Draft artwork, unmodified SVG sources.
+Copyright: FreeCAD contributors; creator/contributor metadata retained in each SVG.
+Licensed under GNU LGPL-2.1-or-later; see LICENSE-LGPL-2.1.txt.
+Source URLs, revision and hashes: PROVENANCE.json.
+Artwork reuse policy: https://github.com/FreeCAD/FreeCAD-documentation/blob/main/wiki/Frequently_asked_questions.md
+No FreeCAD logo or endorsement is implied.

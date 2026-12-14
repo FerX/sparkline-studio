@@ -1,0 +1,29 @@
+{
+  "provenance": "Synthetic Falcon dialect exchange for non-finite G54 and a partial offset retry.",
+  "stages": [
+    {
+      "query": "$I\n",
+      "reply": "[VER:1.1f.20220810:]\r\r\n[OPT:VHL,127,65536]\r\r\n[software versions: CV50-Pro-MASTER-Release V1.0.0 20231204-1353]\r\r\nok\r\r\n"
+    },
+    {
+      "query": "?",
+      "reply": "<Idle|MPos:0,0,0|Bf:127,65535|FS:0,0>\r\r\n"
+    },
+    {
+      "query": "$$\n",
+      "reply": "$13=0\r\r\n$22=1\r\r\n$30=1000\r\r\n$31=0\r\r\n$32=1\r\r\n$100=80\r\r\n$101=80\r\r\n$130=400\r\r\n$131=415\r\r\nok\r\r\n"
+    },
+    {
+      "query": "$G\n",
+      "reply": "[GC:G0 G54 G17 G21 G90 G94 M5 M9 T0 F0 S0]\r\r\nok\r\r\n"
+    },
+    {
+      "query": "$#\n",
+      "reply": "[G54:-nan,0.008,0]\r\r\n[G55:-nan,0,0]\r\r\n[G56:-nan,0,0]\r\r\n[G57:-nan,0,0]\r\r\n[G58:-nan,0,0]\r\r\n[G59:-nan,0,0]\r\r\n[G28:-nan,0,0]\r\r\n[G30:-nan,0,0]\r\r\n[G92:0,0,0]\r\r\n[TLO:0]\r\r\n[PRB:0,0,0:0]\r\r\nok\r\r\n"
+    },
+    {
+      "query": "$#\n",
+      "reply": "[G54:-nan,0.008,0]\r\r\n"
+    }
+  ]
+}

@@ -1,0 +1,257 @@
+//! Explicit, bounded memory-only capture of the initial read-only handshake.
+use super::{MachineTransport, TransportPoll};
+use serde::Serialize;
+use std::{
+    sync::{Arc, Mutex},
+    time::{Instant, SystemTime, UNIX_EPOCH},
+};
+
+const MAX_BYTES: usize = 64 * 1024;
+const MAX_RECORDS: usize = 256;
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ConnectionRecord {
+    pub elapsed_ms: u64,
+    pub direction: &'static str,
+    pub bytes_hex: String,
+    pub text: String,
+}
+#[derive(Clone, Debug, Serialize)]
+pub struct ConnectionSnapshot {
+    pub schema: u32,
+    pub transport: &'static str,
+    pub started_unix_ms: u64,
+    pub outcome: String,
+    pub records: Vec<ConnectionRecord>,
+    pub captured_bytes: usize,
+    pub dropped_bytes: usize,
+}
+struct State {
+    started: Instant,
+    snapshot: ConnectionSnapshot,
+}
+#[derive(Clone)]
+pub struct ConnectionCapture(Arc<Mutex<State>>);
+impl Default for ConnectionCapture {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+impl ConnectionCapture {
+    pub fn new() -> Self {
+        Self(Arc::new(Mutex::new(State {
+            started: Instant::now(),
+            snapshot: ConnectionSnapshot {
+                schema: 1,
+                transport: "serial",
+                started_unix_ms: SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_millis() as u64,
+                outcome: "observing".into(),
+                records: vec![],
+                captured_bytes: 0,
+                dropped_bytes: 0,
+            },
+        })))
+    }
+    pub(super) fn mark_simulator(&self) {
+        if let Ok(mut state) = self.0.lock() {
+            state.snapshot.transport = "virtual";
+        }
+    }
+    pub fn snapshot(&self) -> Option<ConnectionSnapshot> {
+        self.0.lock().ok().map(|s| s.snapshot.clone())
+    }
+    pub(super) fn finish(&self, outcome: &str) {
+        if let Ok(mut state) = self.0.lock() {
+            state.snapshot.outcome = outcome.into();
+        }
+    }
+    fn record(&self, direction: &'static str, bytes: &[u8]) {
+        if bytes.is_empty() {
+            return;
+        }
+        if let Ok(mut state) = self.0.lock() {
+            let elapsed_ms = state.started.elapsed().as_millis() as u64;
+            let s = &mut state.snapshot;
+            if s.outcome != "observing" {
+                return;
+            }
+            let merge =
+                s.dropped_bytes == 0 && s.records.last().is_some_and(|r| r.direction == direction);
+            let count = if s.records.len() >= MAX_RECORDS && !merge {
+                0
+            } else {
+                bytes.len().min(MAX_BYTES - s.captured_bytes)
+            };
+            s.dropped_bytes = s.dropped_bytes.saturating_add(bytes.len() - count);
+            if count == 0 {
+                return;
+            }
+            let bytes = &bytes[..count];
+            let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+            let text: String = bytes
+                .iter()
+                .flat_map(|b| std::ascii::escape_default(*b))
+                .map(char::from)
+                .collect();
+            if merge {
+                let last = s.records.last_mut().unwrap();
+                last.bytes_hex.push_str(&hex);
+                last.text.push_str(&text);
+            } else {
+                s.records.push(ConnectionRecord {
+                    elapsed_ms,
+                    direction,
+                    bytes_hex: hex,
+                    text,
+                });
+            }
+            s.captured_bytes += count;
+        }
+    }
+}
+
+pub(super) struct ObservationTransport<'a, T> {
+    inner: &'a mut T,
+    capture: Option<ConnectionCapture>,
+    pub transport_failed: bool,
+}
+impl<'a, T> ObservationTransport<'a, T> {
+    pub(super) fn new(inner: &'a mut T, capture: Option<ConnectionCapture>) -> Self {
+        Self {
+            inner,
+            capture,
+            transport_failed: false,
+        }
+    }
+}
+impl<T: MachineTransport> MachineTransport for ObservationTransport<'_, T> {
+    fn write(&mut self, bytes: &[u8]) -> Result<usize, String> {
+        self.write_with_cause(bytes).map_err(|cause| cause.text)
+    }
+    fn read(&mut self, bytes: &mut [u8]) -> Result<TransportPoll, String> {
+        self.read_with_cause(bytes).map_err(|cause| cause.text)
+    }
+    fn write_with_cause(&mut self, bytes: &[u8]) -> Result<usize, super::Cause> {
+        let result = self.inner.write_with_cause(bytes);
+        self.transport_failed |=
+            result.as_ref().is_err() || matches!(result, Ok(count) if count > bytes.len());
+        if let (Some(capture), Ok(count)) = (&self.capture, &result) {
+            if *count <= bytes.len() {
+                capture.record("tx", &bytes[..*count]);
+            }
+        }
+        result
+    }
+    fn read_with_cause(&mut self, bytes: &mut [u8]) -> Result<TransportPoll, super::Cause> {
+        let result = self.inner.read_with_cause(bytes);
+        self.transport_failed |= result.as_ref().is_err()
+            || matches!(result, Ok(TransportPoll::Disconnected))
+            || matches!(result, Ok(TransportPoll::Read(count)) if count > bytes.len());
+        if let (Some(capture), Ok(TransportPoll::Read(count))) = (&self.capture, &result) {
+            if *count <= bytes.len() {
+                capture.record("rx", &bytes[..*count]);
+            }
+        }
+        result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    struct FaultTransport {
+        writes: usize,
+        reads: usize,
+    }
+    impl MachineTransport for FaultTransport {
+        fn write(&mut self, _: &[u8]) -> Result<usize, String> {
+            self.writes += 1;
+            if self.writes > 2 {
+                Err("write failure".into())
+            } else {
+                Ok(1)
+            }
+        }
+        fn read(&mut self, bytes: &mut [u8]) -> Result<TransportPoll, String> {
+            self.reads += 1;
+            match self.reads {
+                1 => {
+                    bytes[0] = 0xff;
+                    Ok(TransportPoll::Read(1))
+                }
+                2 => Ok(TransportPoll::NoData),
+                _ => Err("read failure".into()),
+            }
+        }
+    }
+    #[test]
+    fn partial_writes_and_read_failures_preserve_exact_io_without_extra_calls() {
+        let capture = ConnectionCapture::new();
+        let mut inner = FaultTransport {
+            writes: 0,
+            reads: 0,
+        };
+        let mut transport = ObservationTransport::new(&mut inner, Some(capture.clone()));
+        assert_eq!(transport.write(b"$I").unwrap(), 1);
+        assert_eq!(transport.write(b"I").unwrap(), 1);
+        assert_eq!(
+            transport.write(b"not accepted").unwrap_err(),
+            "write failure"
+        );
+        let mut bytes = [0; 10];
+        assert!(matches!(
+            transport.read(&mut bytes).unwrap(),
+            TransportPoll::Read(1)
+        ));
+        assert!(matches!(
+            transport.read(&mut bytes).unwrap(),
+            TransportPoll::NoData
+        ));
+        assert_eq!(transport.read(&mut bytes).unwrap_err(), "read failure");
+        assert_eq!(inner.writes, 3);
+        assert_eq!(inner.reads, 3);
+        let snapshot = capture.snapshot().unwrap();
+        assert_eq!(snapshot.captured_bytes, 3);
+        assert_eq!(snapshot.records.len(), 2);
+        assert_eq!(snapshot.records[0].bytes_hex, "2449");
+        assert_eq!(snapshot.records[1].bytes_hex, "ff");
+    }
+    #[test]
+    fn byte_and_record_budgets_report_loss_without_erasing_original_bytes() {
+        let capture = ConnectionCapture::new();
+        capture.record("rx", &vec![0xff; MAX_BYTES + 17]);
+        let snapshot = capture.snapshot().unwrap();
+        assert_eq!(snapshot.captured_bytes, MAX_BYTES);
+        assert_eq!(snapshot.dropped_bytes, 17);
+        assert_eq!(snapshot.records[0].bytes_hex, "ff".repeat(MAX_BYTES));
+        capture.record("rx", b"later");
+        assert_eq!(capture.snapshot().unwrap().dropped_bytes, 22);
+        let capture = ConnectionCapture::new();
+        for i in 0..MAX_RECORDS + 3 {
+            capture.record(if i % 2 == 0 { "rx" } else { "tx" }, b"x");
+        }
+        let snapshot = capture.snapshot().unwrap();
+        assert_eq!(snapshot.records.len(), MAX_RECORDS);
+        assert_eq!(snapshot.dropped_bytes, 3);
+    }
+    #[test]
+    fn completed_capture_and_frozen_snapshot_do_not_admit_later_job_data() {
+        let capture = ConnectionCapture::new();
+        capture.record("rx", b"[G54:nan,0,0]\r\n\xff");
+        let snapshot = capture.snapshot().unwrap();
+        capture.finish("observation_failed");
+        capture.record("tx", b"PRIVATE JOB DATA");
+        let final_snapshot = capture.snapshot().unwrap();
+        assert_eq!(snapshot.records[0].text, "[G54:nan,0,0]\\r\\n\\xff");
+        assert_eq!(
+            snapshot.records[0].bytes_hex,
+            "5b4735343a6e616e2c302c305d0d0aff"
+        );
+        assert_eq!(final_snapshot.captured_bytes, snapshot.captured_bytes);
+        assert_eq!(snapshot.outcome, "observing");
+        assert_eq!(final_snapshot.outcome, "observation_failed");
+    }
+}

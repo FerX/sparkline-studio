@@ -1,0 +1,33 @@
+{
+  "name": "zbus_xml",
+  "version": "4.0.0",
+  "revision": "25876f399b068749c337374505c35e92dc9e5872",
+  "source": "https://static.crates.io/crates/zbus_xml/zbus_xml-4.0.0.crate",
+  "archive_sha256": "ab3f374552b954f6abb4bd6ce979e6c9b38fb9d0cd7cc68a7d796e70c9f3a233",
+  "license_source": "https://github.com/dbus2/zbus/blob/25876f399b068749c337374505c35e92dc9e5872/LICENSE-MIT",
+  "parser_version": "0.41.0",
+  "parser_sha256": "e660451e55124f798a69a5af3f49ccfbefbd41910eefd25caf2393e1f3473ec1",
+  "changes": [
+    "Pin quick-xml 0.41.0, drop unused doc-comment dev dependency and convert SeError to a public XML error preserving the message.",
+    "Keep only the normalized manifest, readme, sources, tests, and upstream MIT license."
+  ],
+  "upstream_files": {
+    "Cargo.toml": "4d75391e0e430516959786176634a3a411f1d55188d47778b8d6b28746da46d0",
+    "README.md": "9506f82e3059a7ad6ecfe92c550f2f7b26d85d9070731f190565b8e5f6d629a9",
+    "src/error.rs": "d6ff3b8b2e0447560fd706b805e42f58fd5559d47351d51cfd414dfc15796c3d",
+    "src/lib.rs": "dd61b78acc772a748be5c004ab7067890ef1ffdce47baae724a9dc23fd5f42ea",
+    "tests/data/invalid_arg_type.xml": "ac8c8074cd662523fa01f3e2796319e17a218e66d4a5c9ae71f48b795ab4e6ee",
+    "tests/data/sample_object0.xml": "6e8df5cfb8a894b53adf5a74077b27ce761eaaaf307088805576e509507c564f",
+    "tests/tests.rs": "ec238ed91afc048f45d1f3f5534762c6280ddb7da223b823f2721a3c9556773e"
+  },
+  "files": {
+    "Cargo.toml": "4551468e207332dade211a947a4a485918ad91c2b2d067b3631d64e3111f33f5",
+    "LICENSE": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+    "README.md": "9506f82e3059a7ad6ecfe92c550f2f7b26d85d9070731f190565b8e5f6d629a9",
+    "src/error.rs": "d6ff3b8b2e0447560fd706b805e42f58fd5559d47351d51cfd414dfc15796c3d",
+    "src/lib.rs": "9700b666a4123712382e4ba7e09e1404aae5e6f341f2ca6cfe1d3c2c2a97b2b3",
+    "tests/data/invalid_arg_type.xml": "ac8c8074cd662523fa01f3e2796319e17a218e66d4a5c9ae71f48b795ab4e6ee",
+    "tests/data/sample_object0.xml": "6e8df5cfb8a894b53adf5a74077b27ce761eaaaf307088805576e509507c564f",
+    "tests/tests.rs": "ec238ed91afc048f45d1f3f5534762c6280ddb7da223b823f2721a3c9556773e"
+  }
+}

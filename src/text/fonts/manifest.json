@@ -1,0 +1,113 @@
+{
+  "source": "https://gitlab.com/oskay/svg-fonts",
+  "revision": "8c71f2d9e1a5292047bb88e5595a766241b82cc6",
+  "fonts": [
+    {
+      "file": "SparkLineSans-v2.svg",
+      "family": "SparkLine Sans",
+      "sha256": "6506b920eb416b2e88d9b60b5fe9172738af79af5f7cf4d576d6d9d1be7836e1",
+      "source": "scripts/fonts/build-sparkline-fonts.py",
+      "revision": "2.0"
+    },
+    {
+      "file": "SparkLineBird-v3.svg",
+      "family": "SparkLine Bird",
+      "sha256": "8e790b6d874ecd7275b07845d7c2d3167c5d24f449a2a2ad3d22e63b2a749ded",
+      "source": "EMSBird.svg",
+      "source_sha256": "2090f97581033fccc736941f4b5ceeaea706ecf2082a3602c720bcd53545d5d2",
+      "license": "SIL OFL 1.1",
+      "revision": "3.0",
+      "smoothing_base_revision": "ce33fdb",
+      "smoothing_base_sha256": "9ec0dff9966ea1e860a68963145963bbaa35e8186021dac33145073ebac152a5",
+      "smoothing_max_sampled_deviation_mm_at_10mm": 0.08
+    },
+    {
+      "file": "SparkLineBrush-v3.svg",
+      "family": "SparkLine Brush",
+      "sha256": "8936eb2354cb0e63c3f948da2dc734c6596dc024e753d07bda228877c44fc28b",
+      "source": "EMSBrush.svg",
+      "source_sha256": "77738f622b5c448a47a4b61ccb4c7680a65cfc77667fa8bc360e389211a9fa59",
+      "license": "SIL OFL 1.1",
+      "revision": "3.0",
+      "smoothing_base_revision": "ce33fdb",
+      "smoothing_base_sha256": "e4e081ebdc6d7219a47feae557c65df47cd4b9cc222e5818f1950b6422d9c9c0",
+      "smoothing_max_sampled_deviation_mm_at_10mm": 0.08
+    },
+    {
+      "file": "SparkLineTechnical-v2.svg",
+      "family": "SparkLine Technical",
+      "sha256": "264670106c3561fde50e16caffe4a8d78a2310f976a47704288dde11e0ac78d5",
+      "source": "EMSOsmotron.svg",
+      "source_sha256": "f123a79e1aeac310be89b511ab2f224d1f2866ca0074018494c7a0b188f346fd",
+      "license": "SIL OFL 1.1",
+      "revision": "2.0"
+    },
+    {
+      "file": "SparkLineSerif-v2.svg",
+      "family": "SparkLine Serif",
+      "sha256": "9f22bb5117d0f3654473cbf0189a12da6c872f75461f4036c7c4973903a64f60",
+      "source": "EMSNixish.svg",
+      "source_sha256": "418b9986220ebce947396af4f918d20266cd42d22d4d141fdd52c8ea20980ec6",
+      "license": "SIL OFL 1.1",
+      "revision": "2.0"
+    },
+    {
+      "file": "SparkLineDraft-v2.svg",
+      "family": "SparkLine Draft",
+      "sha256": "7ef4c17180133e55121bc8318084197bac4958548d8fcc76ab9ac705af809024",
+      "source": "EMSTech.svg",
+      "source_sha256": "6da30b0e44022a07043204f6936ba929a3cf756609921a48ce1a7309a5270775",
+      "license": "SIL OFL 1.1",
+      "revision": "2.0"
+    }
+  ],
+  "catalog_revision": "curated-3.0",
+  "excluded_catalog_hashes": [
+    "131fc9b7cead71f7a907aa793b7a862be2acef041209e7a2dedc233a2d53ebfc",
+    "16af802c0f330c0b09472af5b1cf9d50b748d11a0c6067f2670a4a450d60ab77",
+    "191f6a4f7aedfd02d98e2dadcad1518bb2fefb2b91e658b596230c8bdf35568c",
+    "2090f97581033fccc736941f4b5ceeaea706ecf2082a3602c720bcd53545d5d2",
+    "24bde6f838d7303c0209b3f6a60a208a2fe81a62baf4fd4032cd9121f72bebd4",
+    "359ba4fbc35a6ea709b2e4b46f2060bd4a024227d9988dfc3dc180178d582028",
+    "3ba810c9fe9263db03c9552269042a8e7ee265db3266432f1de23d02d51bcfc5",
+    "418b9986220ebce947396af4f918d20266cd42d22d4d141fdd52c8ea20980ec6",
+    "4d5802097c8f1ab40e0cbbd1d267c6f202aaa176ddc028fc4859c2765470dc1e",
+    "52c7b1d7c8dbafa95ebf867f4973c8ffaa991b626adbcc9c3d31f4ca663c115a",
+    "59165c5aca82fa93437ddfb05abc722b2818976cb71dd113bc8204b141d4a3c5",
+    "5a92022a654b5795cc884b803d167dc30af18f2ec83a5cb4839fd93e30b268a9",
+    "61f138ab57323291e5414a92d8804ae5842b990563ff915253144cd35fd0bbbf",
+    "6bfa39a9d89ebd015b4319cff0b2aedaba40a5271fb4734c8295555c460de005",
+    "6da30b0e44022a07043204f6936ba929a3cf756609921a48ce1a7309a5270775",
+    "77738f622b5c448a47a4b61ccb4c7680a65cfc77667fa8bc360e389211a9fa59",
+    "7a7143730b8eab830e676ea48473733711cbf2a1588bd2cc15cf9cedb8e892a2",
+    "89801412f013128c27179bc1bc0eb686ab3bdb8825280e53ecda55a55ad46c02",
+    "9162c49dc6ff71c2c98c93e1a864c76744f6ed5ae993fce81c45b97773912310",
+    "9ec0dff9966ea1e860a68963145963bbaa35e8186021dac33145073ebac152a5",
+    "a838a54a5d0e861686ac723594c50b55f8ece8cdabc215658f66ce2f16ff82fe",
+    "aa391b36e6dbfc21d12a8b6e457ad98cd8d38ec310b39d210f64e115df40c672",
+    "af5e0e76b6e810b77958dee3c313349997d8d8006f823a1d909af44d6f2ddf06",
+    "ba925a941a1f329fbb194b5bfd435fb1cf5aa342e44f06579ec04105b6a30a22",
+    "bd0898beee64a296202e12a4772c364c633644e31ef87abde30d51e8b993cfa5",
+    "c872917c15d9ac4a54a13eba4ce30cc134f50f4a11fbff1945a7de755b39b488",
+    "d493463e522d39926da760123494516dc05d419c919b9b9dfea8ff9f41532b2f",
+    "d9ef1032a2059d3b90189b9cacc26124812962503d6e7bdfe8b09b09904ce379",
+    "e4e081ebdc6d7219a47feae557c65df47cd4b9cc222e5818f1950b6422d9c9c0",
+    "e7f473eeea1a6cea5b760d22ac87db49f4ebe13914c4214f7f0b23a57bcf2e01",
+    "e899a4b7bca4c9321d0b3da76e5e399ae9c404a16024f671d65d13d6bf1eb417",
+    "e8c64afb9739ff78b3cd0ae1bfb95d21fb1077eda569e0eef5d262b64da38041",
+    "e99ca4e993eec003df11a67423b379376ef16372fb3fa2c74c8c737d5eba5f6d",
+    "f123a79e1aeac310be89b511ab2f224d1f2866ca0074018494c7a0b188f346fd",
+    "f922afa80fdab77ddc8f960d8ce32ebba907aa483c3d8c661676fe0bed942094"
+  ],
+  "notices": {
+    "OFL.txt": {
+      "bytes": 4598,
+      "sha256": "1a7adaa2c86cedfd6c7f5c0c7c72fd6d3e02cd0c9593f21fdb53c89bb2b130ec",
+      "source_sha256": "ca122f3bda0154f692817450168cb650a7fc59ef96c93582acd2e7a744d464d3"
+    },
+    "NOTICE.txt": {
+      "bytes": 1757,
+      "sha256": "4eea825e54951728bb0fda1bef5e1509cb79d77a73e39f57bef3901dd9e7ffb5"
+    }
+  }
+}

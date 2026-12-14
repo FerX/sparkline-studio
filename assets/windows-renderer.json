@@ -1,0 +1,9 @@
+{
+  "version": "26.2.5",
+  "url": "https://github.com/pal1000/mesa-dist-win/releases/download/26.2.5/mesa3d-26.2.5-release-mingw.7z",
+  "archive_sha256": "2471864068672b82032d8f8cccfb8da8e196b1b06b316b99838b47c35d738a17",
+  "files": {
+    "opengl32.dll": "6010f7671093da0510ca9b85321e6e008a83e17586ff4f73f76869a5eabef2c9",
+    "libgallium_wgl.dll": "2eb8bf1ece1b480839d4ea01477cffd340aa5e9552fc477c901d607f11fbb376"
+  }
+}

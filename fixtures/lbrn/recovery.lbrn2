@@ -1,0 +1,12 @@
+<LightBurnProject FormatVersion="1" MirrorX="False" MirrorY="False">
+<CutSetting type="Cut"><index Value="0"/><name Value="C00"/></CutSetting>
+<Shape Type="Group" CutIndex="0"><XForm>1 0 0 1 50 30</XForm><Children>
+<Shape Type="Rect" CutIndex="0" W="92" H="52" Cr="9"/>
+<Shape Type="Ellipse" CutIndex="0" Rx="8" Ry="8"><XForm>1 0 0 1 -28 10</XForm></Shape>
+<Shape Type="Text" CutIndex="0" Ah="1" Av="1" Weld="1" Str="L"><XForm>1 0 0 1 12 -10</XForm><BackupPath Type="Path" CutIndex="0"><XForm>1 0 0 1 12 -10</XForm><VertList>V0 0V15 0V15 4V4 4V4 20V0 20</VertList><PrimList>LineClosed</PrimList></BackupPath></Shape>
+<Shape Type="Path" CutIndex="0">
+    <XForm>1 0 0 1 -11 8</XForm>
+    <VertList>V0 0c0x4c0y0c1x1V10 5c0x14c0y5c1x6c1y5SV20 0c0x1c1x16c1y0</VertList>
+    <PrimList>B0 1B1 2</PrimList>
+  </Shape>
+<Shape Type="Bitmap" CutIndex="0" W="15" H="10"><XForm>0 1 -1 0 -18 -10</XForm><Data>iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAYAAACddGYaAAAAGUlEQVR4nGP4z8DwHwwZ/jcw/P8PRiDGfwChAg30tz9kNQAAAABJRU5ErkJggg==</Data></Shape></Children></Shape></LightBurnProject>

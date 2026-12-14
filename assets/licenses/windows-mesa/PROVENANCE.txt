@@ -1,0 +1,6 @@
+Mesa Windows 26.2.5 MinGW x64 binaries, unmodified.
+https://github.com/pal1000/mesa-dist-win/releases/download/26.2.5/mesa3d-26.2.5-release-mingw.7z
+Archive digest verified against release API: sha256:2471864068672b82032d8f8cccfb8da8e196b1b06b316b99838b47c35d738a17
+Mesa source: https://archive.mesa3d.org/mesa-26.2.5.tar.xz
+LLVM sources/notices: https://github.com/llvm/llvm-project
+Mesa x64 MinGW requires SSSE3. Software rendering may be slower.

@@ -1,0 +1,252 @@
+{
+  "schema": 1,
+  "reviewed": "2026-11-08",
+  "decisions": [
+    {
+      "kind": "unmaintained",
+      "advisory": "RUSTSEC-2024-0436",
+      "package": "paste",
+      "version": "1.0.15",
+      "lockfiles": [
+        "Cargo.lock"
+      ],
+      "expires": "2027-02-06",
+      "reason": "Maintenance warning in the existing pinned GUI/text/accessibility chain; no vulnerability finding or maintained compatible patch. Migrate with the owning stack, keeping this dated warning visible."
+    },
+    {
+      "kind": "unmaintained",
+      "advisory": "RUSTSEC-2026-0192",
+      "package": "ttf-parser",
+      "version": "0.25.1",
+      "lockfiles": [
+        "Cargo.lock"
+      ],
+      "expires": "2027-02-06",
+      "reason": "Maintenance warning in the existing pinned GUI/text/accessibility chain; no vulnerability finding or maintained compatible patch. Migrate with the owning stack, keeping this dated warning visible."
+    },
+    {
+      "kind": "unmaintained",
+      "advisory": "RUSTSEC-2026-0371",
+      "package": "zbus_names",
+      "version": "3.0.0",
+      "lockfiles": [
+        "Cargo.lock"
+      ],
+      "expires": "2027-02-06",
+      "reason": "Maintenance warning in the existing pinned GUI/text/accessibility chain; no vulnerability finding or maintained compatible patch. Migrate with the owning stack, keeping this dated warning visible."
+    },
+    {
+      "kind": "unmaintained",
+      "advisory": "RUSTSEC-2026-0371",
+      "package": "zbus_names",
+      "version": "4.3.5",
+      "lockfiles": [
+        "Cargo.lock"
+      ],
+      "expires": "2027-02-06",
+      "reason": "Maintenance warning in the existing pinned GUI/text/accessibility chain; no vulnerability finding or maintained compatible patch. Migrate with the owning stack, keeping this dated warning visible."
+    },
+    {
+      "kind": "unmaintained",
+      "advisory": "RUSTSEC-2026-0370",
+      "package": "zvariant",
+      "version": "4.2.0",
+      "lockfiles": [
+        "Cargo.lock"
+      ],
+      "expires": "2027-02-06",
+      "reason": "Maintenance warning in the existing pinned GUI/text/accessibility chain; no vulnerability finding or maintained compatible patch. Migrate with the owning stack, keeping this dated warning visible."
+    },
+    {
+      "kind": "unmaintained",
+      "advisory": "RUSTSEC-2026-0370",
+      "package": "zvariant",
+      "version": "5.15.1",
+      "lockfiles": [
+        "Cargo.lock"
+      ],
+      "expires": "2027-02-06",
+      "reason": "Maintenance warning in the existing pinned GUI/text/accessibility chain; no vulnerability finding or maintained compatible patch. Migrate with the owning stack, keeping this dated warning visible."
+    },
+    {
+      "kind": "unmaintained",
+      "advisory": "RUSTSEC-2026-0372",
+      "package": "zvariant_derive",
+      "version": "4.2.0",
+      "lockfiles": [
+        "Cargo.lock"
+      ],
+      "expires": "2027-02-06",
+      "reason": "Maintenance warning in the existing pinned GUI/text/accessibility chain; no vulnerability finding or maintained compatible patch. Migrate with the owning stack, keeping this dated warning visible."
+    },
+    {
+      "kind": "unmaintained",
+      "advisory": "RUSTSEC-2026-0372",
+      "package": "zvariant_derive",
+      "version": "5.15.1",
+      "lockfiles": [
+        "Cargo.lock"
+      ],
+      "expires": "2027-02-06",
+      "reason": "Maintenance warning in the existing pinned GUI/text/accessibility chain; no vulnerability finding or maintained compatible patch. Migrate with the owning stack, keeping this dated warning visible."
+    },
+    {
+      "kind": "unmaintained",
+      "advisory": "RUSTSEC-2023-0089",
+      "package": "atomic-polyfill",
+      "version": "1.0.3",
+      "lockfiles": [
+        "scripting-runtime/Cargo.lock"
+      ],
+      "expires": "2027-02-06",
+      "reason": "Inactive embedded-target worker dependency; no patched maintained version in its current owner range."
+    },
+    {
+      "kind": "unsound",
+      "advisory": "RUSTSEC-2025-0165",
+      "package": "i_tree",
+      "version": "0.8.3",
+      "lockfiles": [
+        "Cargo.lock",
+        "extensions/nesting/Cargo.lock",
+        "vendor/i_tree/Cargo.lock"
+      ],
+      "expires": "2027-02-06",
+      "reason": "Reviewed local checked-index backport only: source/provenance/Cargo override hashes are verified before every audit. Upstream0.8.3 remains affected. Both shared/mutable out-of-range accessors now panic safely; valid-index geometry/performance retained.",
+      "require_local_backport": true
+    },
+    {
+      "kind": "unsound",
+      "advisories": [
+        "RUSTSEC-2026-0574",
+        "RUSTSEC-2026-0575",
+        "RUSTSEC-2026-0576",
+        "RUSTSEC-2026-0577",
+        "RUSTSEC-2026-0578",
+        "RUSTSEC-2026-0579",
+        "RUSTSEC-2026-0580",
+        "RUSTSEC-2026-0581",
+        "RUSTSEC-2026-0582"
+      ],
+      "package": "heapless",
+      "version": "0.8.0",
+      "lockfiles": [
+        "Cargo.lock",
+        "extensions/nesting/Cargo.lock"
+      ],
+      "expires": "2026-12-23",
+      "reason": "RStar only uses BinaryHeap. Its Vec iterator can drop a wrapper containing only a reference and a Copy scalar, so an element cannot panic in Drop. Recheck with the geometry owner upgrade.",
+      "reviewed_packages": {
+        "heapless": {
+          "version": "0.8.0",
+          "checksum": "0bfb9eb618601c89945a70e254898da93b13be0388091d42117462b265bb3fad",
+          "dependents": [
+            "rstar 0.12.2"
+          ]
+        },
+        "rstar": {
+          "version": "0.12.2",
+          "checksum": "421400d13ccfd26dfa5858199c30a5d76f9c54e0dba7575273025b43c5175dbb",
+          "dependents": [
+            "geo 0.29.3",
+            "geo-types 0.7.19"
+          ]
+        },
+        "geo": {
+          "version": "0.29.3",
+          "checksum": "34f0e6e028c581e82e6822a68869514e94c25e7f8ea669a2d8595bdf7461ccc5"
+        },
+        "geo-types": {
+          "version": "0.7.19",
+          "checksum": "94776032c45f950d30a13af6113c2ad5625316c9abfbccee4dd5a6695f8fe0f5"
+        }
+      }
+    },
+    {
+      "kind": "unsound",
+      "advisories": [
+        "RUSTSEC-2026-0574",
+        "RUSTSEC-2026-0575",
+        "RUSTSEC-2026-0576",
+        "RUSTSEC-2026-0577",
+        "RUSTSEC-2026-0578",
+        "RUSTSEC-2026-0579",
+        "RUSTSEC-2026-0580",
+        "RUSTSEC-2026-0581",
+        "RUSTSEC-2026-0582"
+      ],
+      "package": "heapless",
+      "version": "0.7.17",
+      "lockfiles": [
+        "scripting-runtime/Cargo.lock"
+      ],
+      "expires": "2026-12-23",
+      "reason": "Postcard's default feature compiles heapless. Monty only calls Postcard to_slice and to_allocvec, which use slices and allocated Vec. Recheck with the stable worker owner update.",
+      "reviewed_packages": {
+        "heapless": {
+          "version": "0.7.17",
+          "checksum": "cdc6457c0eb62c71aac4bc17216026d8410337c4126773b9c5daba343f17964f",
+          "dependents": [
+            "postcard 1.1.3"
+          ]
+        },
+        "postcard": {
+          "version": "1.1.3",
+          "checksum": "6764c3b5dd454e283a30e6dfe78e9b31096d9e32036b5d1eaac7a6119ccb9a24",
+          "dependents": [
+            "monty 1.4.0"
+          ]
+        },
+        "monty": {
+          "version": "1.4.0",
+          "checksum": "b7d354901f6d6655e6bc3826f31c035417025253d7c3f7b3ef1519f681dd3469"
+        }
+      }
+    },
+    {
+      "kind": "unmaintained",
+      "advisories": [
+        "RUSTSEC-2026-0543"
+      ],
+      "package": "chrono",
+      "version": "0.4.45",
+      "lockfiles": [
+        "scripting-runtime/Cargo.lock"
+      ],
+      "expires": "2026-12-23",
+      "reason": "Maintenance advisory for the Python date and time implementation. Recheck a stable Monty replacement with the worker protocol, budget and date/time tests.",
+      "reviewed_packages": {
+        "chrono": {
+          "version": "0.4.45",
+          "checksum": "1aa79e62e7697b8e29b513a68abacf485adcd1fe8284a4316c5ae868e6633327",
+          "dependents": [
+            "monty 1.4.0",
+            "monty-types 1.4.0"
+          ]
+        },
+        "monty": {
+          "version": "1.4.0",
+          "checksum": "b7d354901f6d6655e6bc3826f31c035417025253d7c3f7b3ef1519f681dd3469"
+        },
+        "monty-types": {
+          "version": "1.4.0",
+          "checksum": "560e0f529ceb10575efb25dabc95d41e9de0f5036fbb46f02c2ac03d83dc89e3"
+        }
+      }
+    }
+  ],
+  "i_tree_backport_sha256": "7b0ad7d7f16d504bfd5844e2728651b3d2d4b54fe28f48aec494bd751d9c9792",
+  "advisory_definition_sha256": {
+    "RUSTSEC-2026-0543": "348de1f571d0638db388020b2f9ab8496739f3dac153514d33894a905441924a",
+    "RUSTSEC-2026-0574": "98b4558abc321afe6d62bab8899788b71f6794eccab774dfed8d9207bfe98fbf",
+    "RUSTSEC-2026-0575": "7d1dc780e7dc9cb82232256a226d06549faf687e388369d2e3edb52d93d45cd7",
+    "RUSTSEC-2026-0576": "90716d65780cf5a2463dac98baf7046a7ca144e7883fb22cb69159e12c6365a1",
+    "RUSTSEC-2026-0577": "f12a46558a2c9e4961e0f200726888e5c9de7fdb83bd3494fc2f08112f77f91b",
+    "RUSTSEC-2026-0578": "22816f6a36df158f9889c7c17c5421bc38114d9cfd2ff5b6a4f9bfe6d527cd01",
+    "RUSTSEC-2026-0579": "02e47ef8e29c205d060b70a1dd5f467996a64ce9d8b3ab1251f6a30e8b363479",
+    "RUSTSEC-2026-0580": "e53e1ab5b81eaa708f2d40c77473073b5bc534303f0251052b0170cc16f0b5de",
+    "RUSTSEC-2026-0581": "788d4e5efa3fd2eb8e48ee5a747e9016251bb96748971f070fa7d897a89f99d7",
+    "RUSTSEC-2026-0582": "35a18b4ecc0f4f599b660461cdb197716482bf2db4faa8aca3af0a74860d664c"
+  },
+  "xml_adapter_sha256": "533caf328fff7edab4ea627b1dbb4e74aa0bddce7a668ec8ddd8d18125e8ddf8"
+}

@@ -1,0 +1,24 @@
+{
+  "tag": "Sans2.004",
+  "tree": "523d033d6cb47f4a80c58a35753646f5c3608a78",
+  "files": {
+    "NotoSansCJKsc-Regular.otf": {
+      "url": "https://raw.githubusercontent.com/notofonts/noto-cjk/Sans2.004/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Regular.otf",
+      "bytes": 16437364,
+      "sha256": "2c76254f6fc379fddfce0a7e84fb5385bb135d3e399294f6eeb6680d0365b74b"
+    },
+    "OFL.txt": {
+      "url": "https://raw.githubusercontent.com/notofonts/noto-cjk/Sans2.004/LICENSE",
+      "bytes": 4301,
+      "sha256": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2"
+    },
+    "COPYRIGHT.txt": {
+      "source": "copyright of NotoSansCJKsc-Regular.otf",
+      "bytes": 44,
+      "sha256": "6e90fd3d0d7833c890789675674ae9d5f0f135f2fc842247cccffa8f38abb0dd"
+    }
+  },
+  "copyright": [
+    "\u00a9 2014-2021 Adobe (http://www.adobe.com/)."
+  ]
+}

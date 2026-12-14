@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<LightBurnProject FormatVersion="1" AppVersion="SparkLine-synthetic-interface-fixture" MirrorX="False" MirrorY="False">
+  <CutSetting type="Cut"><index Value="0"/><name Value="Vectors"/></CutSetting>
+  <CutSetting_Img type="Image"><index Value="1"/><name Value="Two-color bitmap"/></CutSetting_Img>
+  <Shape Type="Rect" CutIndex="0" W="30" H="10" Cr="0"><XForm>1 0 0 1 20 20</XForm></Shape>
+  <Shape Type="Ellipse" CutIndex="0" Rx="10" Ry="5"><XForm>1 0 0 1 60 20</XForm></Shape>
+  <Shape Type="Path" CutIndex="0"><XForm>1 0 0 1 40 50</XForm>
+    <V vx="0" vy="0" c0x="5" c0y="0"/><V vx="20" vy="10" c1x="15" c1y="10"/><P T="B" p0="0" p1="1"/>
+  </Shape>
+  <Shape Type="Bitmap" CutIndex="1" W="20" H="20"><XForm>1 0 0 1 80 50</XForm><Data>iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEklEQVR4nGP4z8DwH4QZoPR/AEPOB/n6gUr9AAAAAElFTkSuQmCC</Data></Shape>
+</LightBurnProject>

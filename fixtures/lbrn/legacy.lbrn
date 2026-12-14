@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<LightBurnProject FormatVersion="1" AppVersion="synthetic-legacy">
+  <CutSetting type="Cut"><index Value="0"/><name Value="Compound"/></CutSetting>
+  <Shape Type="Path" CutIndex="0"><XForm>1 0 0 1 10 20</XForm>
+    <V vx="0" vy="0"/><V vx="8" vy="0"/><V vx="8" vy="6"/><V vx="0" vy="6"/>
+    <V vx="2" vy="2"/><V vx="2" vy="4"/><V vx="5" vy="4"/><V vx="5" vy="2"/>
+    <P T="L" p0="0" p1="1"/><P T="L" p0="1" p1="2"/><P T="L" p0="2" p1="3"/><P T="L" p0="3" p1="0"/>
+    <P T="L" p0="4" p1="5"/><P T="L" p0="5" p1="6"/><P T="L" p0="6" p1="7"/><P T="L" p0="7" p1="4"/>
+  </Shape>
+</LightBurnProject>

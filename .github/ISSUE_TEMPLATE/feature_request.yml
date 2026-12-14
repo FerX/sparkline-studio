@@ -1,0 +1,14 @@
+name: Feature request
+description: Describe the workflow and desired outcome.
+body:
+  - type: textarea
+    id: workflow
+    attributes:
+      label: Workflow and problem
+      description: Explain the task, current limitation and desired result without private data.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered

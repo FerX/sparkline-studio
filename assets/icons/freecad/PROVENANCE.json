@@ -1,0 +1,31 @@
+{
+  "repository": "https://github.com/FreeCAD/FreeCAD",
+  "revision": "66644dee63d3d260f1e0b9a8517d1a13631e903f",
+  "files": [
+    {
+      "file": "Draft_Array.svg",
+      "source": "https://raw.githubusercontent.com/FreeCAD/FreeCAD/66644dee63d3d260f1e0b9a8517d1a13631e903f/src/Mod/Draft/Resources/icons/Draft_Array.svg",
+      "sha256": "78749272f3024ecdd2abd3d3bc76d6e1e09caa3c1e075c1effefa7d482c7aa45"
+    },
+    {
+      "file": "Draft_PolarArray.svg",
+      "source": "https://raw.githubusercontent.com/FreeCAD/FreeCAD/66644dee63d3d260f1e0b9a8517d1a13631e903f/src/Mod/Draft/Resources/icons/Draft_PolarArray.svg",
+      "sha256": "8bee2d9249bc66f9ff6656524eaa50a1857da4af515c2288e49f3331496ccf09"
+    },
+    {
+      "file": "Draft_PathArray.svg",
+      "source": "https://raw.githubusercontent.com/FreeCAD/FreeCAD/66644dee63d3d260f1e0b9a8517d1a13631e903f/src/Mod/Draft/Resources/icons/Draft_PathArray.svg",
+      "sha256": "bcf621e9ffbf6a2e40a0d3d2179d73cbfd7036800a281b7da879a34ffe36495b"
+    }
+  ],
+  "notices": {
+    "LICENSE-LGPL-2.1.txt": {
+      "bytes": 27030,
+      "sha256": "7ffe1954587c77dfba1cf8eb9b2ea743671fa6e63f9e7a2f258119d42e14eefe"
+    },
+    "NOTICE.txt": {
+      "bytes": 405,
+      "sha256": "23f97612b953f2da480b5a86e551a0b2dd108131f4e0708faa77574971964b89"
+    }
+  }
+}

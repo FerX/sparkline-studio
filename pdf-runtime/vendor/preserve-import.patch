@@ -1,0 +1,265 @@
+--- a/hayro-interpret/src/device.rs
++++ b/hayro-interpret/src/device.rs
+@@ -7,6 +7,10 @@
+ 
+ /// A trait for a device that can be used to process PDF drawing instructions.
+ pub trait Device<'a> {
++    /// Source-preserving structural callbacks; each Form invocation is distinct.
++    fn begin_form(&mut self, _name: &[u8]) {}
++    /// End the corresponding structural Form invocation.
++    fn end_form(&mut self) {}
+     /// Draw a path.
+     fn draw_path(&mut self, path: &BezPath, props: DrawProps<'a>, draw_mode: &DrawMode);
+     /// Push a new clip path to the clip stack.
+--- a/hayro-interpret/src/context.rs
++++ b/hayro-interpret/src/context.rs
+@@ -381,6 +381,10 @@
+     }
+ 
+     pub(crate) fn fallback_font(&self) -> Option<TextStateFont<'a>> {
++        if self.settings.preserve_source_paths {
++            (self.settings.warning_sink)(InterpreterWarning::UnsupportedFont);
++            return None;
++        }
+         self.interpreter_cache
+             .font_cache
+             .standard_font(StandardFont::Helvetica, &self.settings.font_resolver)
+--- a/hayro-interpret/src/x_object/soft_mask.rs
++++ b/hayro-interpret/src/x_object/soft_mask.rs
+@@ -146,7 +146,7 @@
+         );
+         self.0
+             .group
+-            .draw(&self.0.parent_resources, &mut ctx, device);
++            .draw(b"SoftMask", &self.0.parent_resources, &mut ctx, device);
+     }
+ 
+     /// Return the underlying mask type.
+--- a/hayro-interpret/src/x_object/mod.rs
++++ b/hayro-interpret/src/x_object/mod.rs
+@@ -48,12 +48,13 @@
+ 
+     pub(crate) fn draw(
+         &self,
++        source_name: &[u8],
+         resources: &Resources<'a>,
+         context: &mut Context<'a>,
+         device: &mut impl Device<'a>,
+     ) {
+         match self {
+-            Self::FormXObject(form) => form.draw(resources, context, device),
++            Self::FormXObject(form) => form.draw(source_name, resources, context, device),
+             Self::ImageXObject(image) => image.draw(context, device),
+         }
+     }
+--- a/hayro-interpret/src/x_object/form.rs
++++ b/hayro-interpret/src/x_object/form.rs
+@@ -13,7 +13,7 @@
+ pub(crate) struct FormXObject<'a> {
+     pub(crate) decoded: Cow<'a, [u8]>,
+     pub(crate) matrix: Affine,
+-    pub(crate) bbox: [f32; 4],
++    pub(crate) bbox: [f64; 4],
+     is_transparency_group: bool,
+     pub(crate) dict: Dict<'a>,
+     pub(crate) resources: Option<Resources<'a>>,
+@@ -30,7 +30,7 @@
+             dict.get::<[f64; 6]>(MATRIX)
+                 .unwrap_or([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]),
+         );
+-        let bbox = dict.get::<[f32; 4]>(BBOX)?;
++        let bbox = dict.get::<[f64; 4]>(BBOX)?;
+         let is_transparency_group = dict.get::<Dict<'_>>(GROUP).is_some();
+ 
+         Some(Self {
+@@ -45,6 +45,7 @@
+ 
+     pub(crate) fn draw(
+         &self,
++        source_name: &[u8],
+         resources: &Resources<'a>,
+         context: &mut Context<'a>,
+         device: &mut impl Device<'a>,
+@@ -87,15 +88,16 @@
+         device.push_clip_path(&ClipPath {
+             path: context.ctm()
+                 * Rect::new(
+-                    self.bbox[0] as f64,
+-                    self.bbox[1] as f64,
+-                    self.bbox[2] as f64,
+-                    self.bbox[3] as f64,
++                    self.bbox[0],
++                    self.bbox[1],
++                    self.bbox[2],
++                    self.bbox[3],
+                 )
+                 .to_path(0.1),
+             fill: FillRule::NonZero,
+         });
+ 
++        device.begin_form(source_name);
+         interpret(
+             iter,
+             self.resources.as_ref().unwrap_or(resources),
+@@ -103,6 +105,7 @@
+             device,
+         );
+ 
++        device.end_form();
+         device.pop_clip();
+ 
+         if self.is_transparency_group {
+--- a/hayro-interpret/src/color/mod.rs
++++ b/hayro-interpret/src/color/mod.rs
+@@ -261,6 +261,11 @@
+ pub struct ColorSpace(Arc<ColorSpaceType>);
+ 
+ impl ColorSpace {
++    /// Whether this is an unprofiled device RGB or gray space, for strict import admission.
++    pub fn is_import_device_space(&self) -> bool {
++        matches!(self.0.as_ref(), ColorSpaceType::DeviceRgb(_) | ColorSpaceType::DeviceGray(_))
++    }
++
+     /// Create a new color space from the given object.
+     pub(crate) fn new(object: Object<'_>, cache: &Cache) -> Option<Self> {
+         Some(Self(Arc::new(ColorSpaceType::new(object, cache)?)))
+--- a/hayro-interpret/src/interpret/path.rs
++++ b/hayro-interpret/src/interpret/path.rs
+@@ -63,6 +63,10 @@
+     let props = context.draw_props(false);
+ 
+     let mut draw = |path: &BezPath| {
++        if context.settings.preserve_source_paths {
++            device.draw_path(path, props.clone(), &DrawMode::Fill(fill_rule));
++            return;
++        }
+         // pdf.js issue 4260: Replace zero-sized paths with a small stroke instead.
+         let bbox = path.fast_bounding_box();
+         let (x_advance, y_advance) = x_y_advances(&props.transform);
+@@ -117,7 +121,9 @@
+     let path = path.unwrap_or(context.path());
+     let draw_mode = DrawMode::Stroke(stroke_props);
+ 
+-    if let Some(rect) = path_as_rect(path) {
++    if context.settings.preserve_source_paths {
++        device.draw_path(path, props, &draw_mode);
++    } else if let Some(rect) = path_as_rect(path) {
+         device.draw_rect(&rect, props, &draw_mode);
+     } else {
+         device.draw_path(path, props, &draw_mode);
+--- a/hayro-interpret/src/interpret/mod.rs
++++ b/hayro-interpret/src/interpret/mod.rs
+@@ -40,6 +40,8 @@
+ #[derive(Clone)]
+ /// Settings that should be applied during the interpretation process.
+ pub struct InterpreterSettings {
++    /// Preserve source geometry without display-oriented path repairs.
++    pub preserve_source_paths: bool,
+     /// Nearly every PDF contains text. In most cases, PDF files embed the fonts they use, and
+     /// hayro can therefore read the font files and do all the processing needed. However, there
+     /// are two problems:
+@@ -99,6 +101,7 @@
+ impl Default for InterpreterSettings {
+     fn default() -> Self {
+         Self {
++            preserve_source_paths: false,
+             #[cfg(not(feature = "embed-fonts"))]
+             font_resolver: Arc::new(|_| None),
+             #[cfg(feature = "embed-fonts")]
+@@ -191,10 +194,10 @@
+         // encompasses this quadrilateral.
+         let transformed_rect = (apx.matrix
+             * kurbo::Rect::new(
+-                apx.bbox[0] as f64,
+-                apx.bbox[1] as f64,
+-                apx.bbox[2] as f64,
+-                apx.bbox[3] as f64,
++                apx.bbox[0],
++                apx.bbox[1],
++                apx.bbox[2],
++                apx.bbox[3],
+             )
+             .to_path(0.1))
+         .bounding_box();
+@@ -225,7 +228,7 @@
+         context.pre_concat_affine(affine);
+         context.push_root_transform();
+ 
+-        apx.draw(resources, context, device);
++        apx.draw(b"Annotation", resources, context, device);
+         context.pop_root_transform();
+         context.restore_state(device);
+     } else if annot.get::<Dict<'_>>(AP).is_some() {
+@@ -672,7 +675,7 @@
+                         transfer_function.clone(),
+                     )
+                 }) {
+-                    x_object.draw(resources, context, device);
++                    x_object.draw(x.0, resources, context, device);
+                 }
+             }
+             TypedInstruction::InlineImage(i) => {
+--- a/hayro-syntax/src/content/mod.rs
++++ b/hayro-syntax/src/content/mod.rs
+@@ -778,3 +778,42 @@
+     pub(crate) use op4;
+     pub(crate) use op6;
+ }
++
++/// Validate an import content stream without silently skipping invalid operators.
++/// Returns the number of instructions, bounded by the caller's remaining budget.
++pub fn validate_import_content(data: &[u8], maximum: usize) -> Result<usize, &'static str> {
++    let mut iter = UntypedIter::new(data);
++    let mut count = 0usize;
++    let mut states = 0usize;
++    loop {
++        let Some(instruction) = iter.next() else { break };
++        count += 1;
++        if count > maximum { return Err("PDF content instruction limit exceeded"); }
++        let expected = match instruction.operator.as_ref() {
++            b"BX" | b"EX" | b"q" | b"Q" | b"h" | b"S" | b"s" | b"f" | b"F" | b"f*" | b"B" | b"B*" | b"b" | b"b*" | b"n" | b"W" | b"W*" | b"BT" | b"ET" | b"T*" | b"EMC" => Some(0),
++            b"w" | b"J" | b"j" | b"M" | b"ri" | b"i" | b"gs" | b"CS" | b"cs" | b"G" | b"g" | b"sh" | b"Do" | b"BI" | b"Tc" | b"Tw" | b"Tz" | b"TL" | b"Tr" | b"Ts" | b"Tj" | b"'" | b"TJ" | b"MP" | b"BMC" => Some(1),
++            b"d" | b"m" | b"l" | b"Tf" | b"Td" | b"TD" | b"d0" | b"DP" | b"BDC" => Some(2),
++            b"RG" | b"rg" | b"\"" => Some(3),
++            b"v" | b"y" | b"re" | b"K" | b"k" => Some(4),
++            b"cm" | b"c" | b"Tm" | b"d1" => Some(6),
++            _ => None,
++        };
++        if expected.is_some_and(|expected| instruction.operands.len()!=expected) { return Err("PDF content operator has an invalid operand count"); }
++        match TypedInstruction::dispatch(&instruction) {
++            None => return Err("PDF content has malformed operator operands"),
++            Some(TypedInstruction::Fallback(_)) => return Err("PDF content has an unsupported operator"),
++            Some(TypedInstruction::SaveState(_)) => {
++                states += 1;
++                if states > 128 { return Err("PDF graphics state nesting limit exceeded"); }
++            }
++            Some(TypedInstruction::RestoreState(_)) => {
++                states = states.checked_sub(1).ok_or("PDF graphics state is unbalanced")?;
++            }
++            _ => {}
++        }
++    }
++    iter.reader.skip_white_spaces_and_comments();
++    if iter.reader.peek_byte().is_some() || iter.stack.len()!=0 { return Err("PDF content stream is malformed or truncated"); }
++    if states != 0 { return Err("PDF graphics state is unbalanced"); }
++    Ok(count)
++}
+--- a/hayro-syntax/src/object/rect.rs
++++ b/hayro-syntax/src/object/rect.rs
+@@ -60,11 +60,11 @@
+ }
+ 
+ fn from_arr(array: &Array<'_>) -> Option<Rect> {
+-    let mut iter = array.iter::<f32>();
+-    let x0 = iter.next()? as f64;
+-    let y0 = iter.next()? as f64;
+-    let x1 = iter.next()? as f64;
+-    let y1 = iter.next()? as f64;
++    let mut iter = array.iter::<f64>();
++    let x0 = iter.next()?;
++    let y0 = iter.next()?;
++    let x1 = iter.next()?;
++    let y1 = iter.next()?;
+ 
+     Some(Rect::new(x0.min(x1), y0.min(y1), x1.max(x0), y1.max(y0)))
+ }

@@ -1,0 +1,35 @@
+SparkLine — Font a tratto singolo, catalogo curated-3.0
+
+SparkLine Sans 2.0 è un disegno originale del progetto distribuito con
+licenza GPL-3.0-only. L'SVG è il sorgente modificabile. Il percorso
+storico del generatore in manifest.json ne documenta l'origine.
+
+Gli altri cinque font derivano dalla raccolta EMS e mantengono la licenza
+SIL Open Font License 1.1. Ogni SVG conserva i riconoscimenti degli autori,
+dei disegnatori e della famiglia di origine. Le modifiche di SparkLine
+riguardano la ricostruzione delle curve e, per Bird e Brush, la successiva
+levigatura dei tracciati.
+
+SparkLine Bird 3.0       EMSBird.svg
+SparkLine Brush 3.0      EMSBrush.svg
+SparkLine Technical 2.0  EMSOsmotron.svg
+SparkLine Serif 2.0      EMSNixish.svg
+SparkLine Draft 2.0      EMSTech.svg
+
+Originali e licenza della raccolta EMS
+https://gitlab.com/oskay/svg-fonts/-/tree/8c71f2d9e1a5292047bb88e5595a766241b82cc6/fonts/EMS
+
+Il file OFL.txt conserva il testo originale del modello della raccolta,
+con fine riga LF e senza lo spazio finale della riga 25. I segnaposto
+del modello provengono dall'originale. Le attribuzioni individuali sono
+nei metadati degli SVG. Il manifesto riporta le impronte delle due versioni
+della licenza e dei font originali e derivati.
+
+La distribuzione contiene i sei SVG modificabili di SparkLine. I generatori
+storici, i file EMS originali e i caratteri di compatibilità ritirati sono
+esclusi. Per compilare e usare l'app bastano gli SVG inclusi.
+
+Il lettore Rust è originale di SparkLine. Il lavoro storico sui font SVG
+ha preso come riferimento https://github.com/tobiaszimmer/ofxHersheyFont.
+La distribuzione non include l'implementazione C++ di openFrameworks.
+I font di sistema e gli SVG importati dall'utente restano indipendenti.

@@ -1,0 +1,22 @@
+[package]
+name = "sparkline-pdf-worker"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.96"
+license = "AGPL-3.0-only"
+publish = false
+[workspace]
+members = ["."]
+exclude = ["vendor/hayro-interpret", "vendor/hayro-syntax"]
+resolver = "2"
+[dependencies]
+hayro-interpret = { path = "vendor/hayro-interpret", default-features = false }
+serde = { version = "=1.0.228", features = ["derive"] }
+serde_json = { version = "=1.0.157", features = ["float_roundtrip"] }
+base64 = "=0.22.1"
+sha2 = "=0.10.8"
+[patch.crates-io]
+hayro-syntax = { path = "vendor/hayro-syntax" }
+[profile.dev]
+debug = 0
+incremental = false

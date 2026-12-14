@@ -1,0 +1,87 @@
+{
+  "schema_version": 3,
+  "operation_id": "heterogeneous",
+  "document_id": "paired-synthetic231",
+  "document_revision": 1,
+  "job_id": "job",
+  "pieces": [
+    {
+      "piece_id": "tile",
+      "member_ids": [
+        "tile-source"
+      ],
+      "group_id": null,
+      "regions": [
+        {
+          "outer": [
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 28.0,
+              "y": 0.0
+            },
+            {
+              "x": 28.0,
+              "y": 19.0
+            },
+            {
+              "x": 0.0,
+              "y": 19.0
+            }
+          ],
+          "holes": [],
+          "authority": {
+            "kind": "exact_polygon"
+          }
+        }
+      ],
+      "quantity": 12,
+      "pivot_mm": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "allowed_rotations_deg": [
+        0,
+        90
+      ]
+    }
+  ],
+  "sheets": [
+    {
+      "sheet_id": "small",
+      "size_mm": [
+        65.0,
+        60.0
+      ],
+      "quantity": 2,
+      "obstacles": []
+    },
+    {
+      "sheet_id": "large",
+      "size_mm": [
+        120.0,
+        100.0
+      ],
+      "quantity": 1,
+      "obstacles": []
+    }
+  ],
+  "options": {
+    "prefer_common_lines": false,
+    "spacing_mm": 1.0,
+    "edge_margin_mm": 2.0,
+    "allow_parts_in_holes": false,
+    "incomplete_policy": "reject_partial",
+    "max_pages": 3,
+    "max_candidates": 2000000,
+    "max_axis_candidates": 96
+  },
+  "work_budget": {
+    "max_input_bytes": 67108864,
+    "max_vertices": 2000000,
+    "max_search_time_ms": 3000,
+    "max_strategies": 4
+  }
+}

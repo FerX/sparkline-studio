@@ -1,0 +1,17 @@
+/target/
+/scripting-runtime/target/
+/pdf-runtime/target/
+/vendor/i_tree/target/
+/dist/
+/evidence/*
+!/evidence/core-origin.json
+.DS_Store
+*.tmp
+
+# Regenerable Python caches
+__pycache__/
+*.py[cod]
+
+/scripts/docs-check/node_modules/
+/extensions/box-design/target/
+/extensions/nesting/target/

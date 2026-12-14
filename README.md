@@ -1,25 +1,53 @@
 # SparkLine Studio
 
-SparkLine Studio è un’applicazione desktop per disegnare, progettare scatole, disporre i pezzi sul foglio e visualizzare l’anteprima di lavorazioni con controller GRBL.
+Italiano · [English](README.en.md)
 
-La [beta 768](https://github.com/FerX/sparkline-studio/releases/tag/v0.1.0-beta.768) è in sviluppo. Le verifiche sui sistemi operativi e sui dispositivi sono in corso. Consulta la [guida alle funzioni](https://ferx.github.io/sparkline-studio-site/) o segnala i problemi ordinari nelle [Issues](https://github.com/FerX/sparkline-studio/issues). Evita di pubblicare progetti riservati, dati personali o dettagli di vulnerabilità.
+**v0.2.0-beta.770** · Applicazione CAD per taglio e incisione laser su macOS, Windows e Linux.
 
-I sorgenti della beta 768 non sono ancora disponibili in questo repository.
+Disegna o importa un progetto, genera scatole, disponi i pezzi sul foglio con il
+nesting e controlla l’anteprima. Le connessioni AI sono facoltative e il disegno
+funziona offline. La beta è in attesa di riscontri degli utenti. Conserva gli
+originali e verifica i livelli e le lavorazioni dopo ogni importazione.
 
-## English
+[Download](https://github.com/FerX/sparkline-studio/releases) · [Guida](https://ferx.github.io/sparkline-studio-site/) · [Contributi](CONTRIBUTING.md) · [Sicurezza](SECURITY.md)
 
-SparkLine Studio is a desktop application for drawing, designing boxes, nesting parts and previewing jobs for GRBL controllers.
+## Avvio dai sorgenti
 
-[Beta 768](https://github.com/FerX/sparkline-studio/releases/tag/v0.1.0-beta.768) is under development. Operating system and device testing is ongoing. See the [feature guide](https://ferx.github.io/sparkline-studio-site/en/) and use [Issues](https://github.com/FerX/sparkline-studio/issues) for ordinary bugs. Keep private projects, personal information and vulnerability details out of public reports.
+Installa Git, Rustup e un compilatore C. Su macOS servono gli strumenti da
+riga di comando di Xcode. Su Debian installa build-essential, pkg-config,
+libdbus-1-dev e libudev-dev. Al primo avvio Cargo scarica le dipendenze.
 
-The sources for beta 768 are not yet available in this repository.
+### macOS e Linux
 
-## Download · v0.1.0-beta.768
+```sh
+rustup toolchain install 1.96.0 --profile minimal
+cargo run --locked --bin sparkline-studio -- --version
+sparkline_demo_dir=$(mktemp -d "${TMPDIR:-/tmp}/sparkline-demo.XXXXXX") &&
+  cargo run --locked --bin sparkline-studio -- --demo \
+    --preferences-file "$sparkline_demo_dir/preferences.json"
+```
 
-| Sistema / System | File | Impronta / Checksum |
-| --- | --- | --- |
-| macOS Apple Silicon | [SparkLine-Studio-macOS-arm64-768.dmg](https://github.com/FerX/sparkline-studio/releases/download/v0.1.0-beta.768/SparkLine-Studio-macOS-arm64-768.dmg) | [SHA-256](https://github.com/FerX/sparkline-studio/releases/download/v0.1.0-beta.768/SparkLine-Studio-macOS-arm64-768.dmg.sha256) |
-| macOS Intel | [SparkLine-Studio-macOS-x86_64-768.dmg](https://github.com/FerX/sparkline-studio/releases/download/v0.1.0-beta.768/SparkLine-Studio-macOS-x86_64-768.dmg) | [SHA-256](https://github.com/FerX/sparkline-studio/releases/download/v0.1.0-beta.768/SparkLine-Studio-macOS-x86_64-768.dmg.sha256) |
-| Windows x64 | [SparkLine-Studio-Windows-x64-768.zip](https://github.com/FerX/sparkline-studio/releases/download/v0.1.0-beta.768/SparkLine-Studio-Windows-x64-768.zip) | [SHA-256](https://github.com/FerX/sparkline-studio/releases/download/v0.1.0-beta.768/SparkLine-Studio-Windows-x64-768.zip.sha256) |
-| Linux x86_64 | [SparkLine-Studio-Linux-x86_64-768.tar.gz](https://github.com/FerX/sparkline-studio/releases/download/v0.1.0-beta.768/SparkLine-Studio-Linux-x86_64-768.tar.gz) | [SHA-256](https://github.com/FerX/sparkline-studio/releases/download/v0.1.0-beta.768/SparkLine-Studio-Linux-x86_64-768.tar.gz.sha256) |
-| Linux ARM64 | [SparkLine-Studio-Linux-aarch64-768.tar.gz](https://github.com/FerX/sparkline-studio/releases/download/v0.1.0-beta.768/SparkLine-Studio-Linux-aarch64-768.tar.gz) | [SHA-256](https://github.com/FerX/sparkline-studio/releases/download/v0.1.0-beta.768/SparkLine-Studio-Linux-aarch64-768.tar.gz.sha256) |
+### Windows x64 in PowerShell
+
+Su Windows x64 usa MinGW-w64 con `gcc`,
+`x86_64-w64-mingw32-gcc` e `x86_64-w64-mingw32-windres` nel `PATH`.
+Seleziona la toolchain GNU anche per gli strumenti eseguiti durante la compilazione.
+
+```powershell
+rustup toolchain install 1.96.0-x86_64-pc-windows-gnu --profile minimal
+$env:CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER = "x86_64-w64-mingw32-gcc"
+cargo +1.96.0-x86_64-pc-windows-gnu run --locked --target x86_64-pc-windows-gnu --bin sparkline-studio -- --version
+$sparklineDemoDir = Join-Path ([IO.Path]::GetTempPath()) ("SparkLine-demo-" + [guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Path $sparklineDemoDir -ErrorAction Stop | Out-Null
+cargo +1.96.0-x86_64-pc-windows-gnu run --locked --target x86_64-pc-windows-gnu --bin sparkline-studio -- --demo --preferences-file (Join-Path $sparklineDemoDir "preferences.json")
+```
+
+La demo utilizza preferenze temporanee. Per importare PDF, usare script o
+dettatura compila il [pacchetto completo](packaging/README.md) con i processi
+di supporto. I progetti nativi usano il formato .spark, contenitore 5 e schema
+documento 38.
+
+## Licenza
+
+SparkLine Studio è distribuito con licenza [AGPL-3.0-only](LICENSE), salvo
+diversa indicazione. Vedi le [licenze dei componenti](NOTICE.md).

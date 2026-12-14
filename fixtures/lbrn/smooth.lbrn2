@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<LightBurnProject FormatVersion="1" MirrorX="False" MirrorY="False">
+  <CutSetting type="Cut"><index Value="0"/><name Value="Outline"/><doOutput Value="0"/></CutSetting>
+  <Shape Type="Path" CutIndex="0">
+    <XForm>1 0 0 1 0 0</XForm>
+    <VertList>V0 0c0x4c0y0c1x1V10 5c0x14c0y5c1x6c1y5SV20 0c0x1c1x16c1y0</VertList>
+    <PrimList>B0 1B1 2</PrimList>
+  </Shape>
+</LightBurnProject>

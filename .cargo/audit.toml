@@ -1,0 +1,8 @@
+# Project decisions are applied to the complete report after scanning.
+[database]
+url = "https://github.com/RustSec/advisory-db"
+fetch = true
+stale = false
+
+[yanked]
+enabled = true

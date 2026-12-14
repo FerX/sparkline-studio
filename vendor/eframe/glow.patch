@@ -1,0 +1,312 @@
+--- a/src/native/glow_integration.rs
++++ b/src/native/glow_integration.rs
+@@ -5,6 +5,7 @@
+ //! There is a bunch of improvements we could do,
+ //! like removing a bunch of `unwraps`.
+ 
++// SparkLine modifications: per-window AccessKit and immediate viewport screenshots.
+ #![allow(clippy::undocumented_unsafe_blocks)]
+ 
+ use std::{cell::RefCell, num::NonZeroU32, rc::Rc, sync::Arc, time::Instant};
+@@ -85,6 +86,10 @@
+ /// `new` fn on all platforms. only on android, do we get multiple resumed events because app can be suspended.
+ struct GlutinWindowContext {
+     egui_ctx: egui::Context,
++    #[cfg(feature = "accesskit")]
++    accesskit_proxy: EventLoopProxy<UserEvent>,
++    #[cfg(feature = "accesskit")]
++    active_accesskit_windows: HashSet<WindowId>,
+ 
+     swap_interval: glutin::surface::SwapInterval,
+     gl_config: glutin::config::Config,
+@@ -116,8 +121,8 @@
+     // These three live and die together.
+     // TODO(emilk): clump them together into one struct!
+     gl_surface: Option<glutin::surface::Surface<glutin::surface::WindowSurface>>,
++    egui_winit: Option<egui_winit::State>,
+     window: Option<Arc<Window>>,
+-    egui_winit: Option<egui_winit::State>,
+ }
+ 
+ // ----------------------------------------------------------------------------
+@@ -145,6 +150,7 @@
+         event_loop: &ActiveEventLoop,
+         storage: Option<&dyn Storage>,
+         native_options: &mut NativeOptions,
++        #[cfg(feature = "accesskit")] accesskit_proxy: EventLoopProxy<UserEvent>,
+     ) -> Result<(GlutinWindowContext, egui_glow::Painter)> {
+         profiling::function_scope!();
+         let window_settings = epi_integration::load_window_settings(storage);
+@@ -158,7 +164,14 @@
+         .with_visible(false); // Start hidden until we render the first frame to fix white flash on startup (https://github.com/emilk/egui/pull/3631)
+ 
+         let mut glutin_window_context = unsafe {
+-            GlutinWindowContext::new(egui_ctx, winit_window_builder, native_options, event_loop)?
++            GlutinWindowContext::new(
++                egui_ctx,
++                winit_window_builder,
++                native_options,
++                event_loop,
++                #[cfg(feature = "accesskit")]
++                accesskit_proxy,
++            )?
+         };
+ 
+         // Creates the window - must come before we create our glow context
+@@ -215,6 +228,8 @@
+             event_loop,
+             storage.as_deref(),
+             &mut self.native_options,
++            #[cfg(feature = "accesskit")]
++            self.repaint_proxy.lock().clone(),
+         )?;
+         let gl = painter.gl().clone();
+ 
+@@ -262,20 +277,6 @@
+                 });
+         }
+ 
+-        #[cfg(feature = "accesskit")]
+-        {
+-            let event_loop_proxy = self.repaint_proxy.lock().clone();
+-            let viewport = glutin.viewports.get_mut(&ViewportId::ROOT).unwrap(); // we always have a root
+-            if let Viewport {
+-                window: Some(window),
+-                egui_winit: Some(egui_winit),
+-                ..
+-            } = viewport
+-            {
+-                egui_winit.init_accesskit(window, event_loop_proxy);
+-            }
+-        }
+-
+         if self
+             .native_options
+             .viewport
+@@ -472,24 +473,50 @@
+ 
+     #[cfg(feature = "accesskit")]
+     fn on_accesskit_event(&mut self, event: accesskit_winit::Event) -> crate::Result<EventResult> {
++        use accesskit_winit::WindowEvent;
++
+         use super::winit_integration;
+ 
+-        if let Some(running) = &self.running {
+-            let mut glutin = running.glutin.borrow_mut();
+-            if let Some(viewport_id) = glutin.viewport_from_window.get(&event.window_id).copied() {
+-                if let Some(viewport) = glutin.viewports.get_mut(&viewport_id) {
+-                    if let Some(egui_winit) = &mut viewport.egui_winit {
+-                        return Ok(winit_integration::on_accesskit_window_event(
+-                            egui_winit,
+-                            event.window_id,
+-                            &event.window_event,
+-                        ));
+-                    }
++        let Some(running) = &self.running else {
++            return Ok(EventResult::Wait);
++        };
++        let GlutinWindowContext {
++            viewport_from_window,
++            viewports,
++            active_accesskit_windows,
++            ..
++        } = &mut *running.glutin.borrow_mut();
++        let Some(viewport) = viewport_from_window
++            .get(&event.window_id)
++            .and_then(|id| viewports.get_mut(id))
++        else {
++            return Ok(EventResult::Wait);
++        };
++        let (Some(window), Some(egui_winit)) = (&viewport.window, &mut viewport.egui_winit) else {
++            return Ok(EventResult::Wait);
++        };
++        if window.id() != event.window_id {
++            return Ok(EventResult::Wait);
++        }
++        match &event.window_event {
++            WindowEvent::InitialTreeRequested => {
++                active_accesskit_windows.insert(event.window_id);
++            }
++            WindowEvent::AccessibilityDeactivated => {
++                // The egui context and its accessibility switch are shared by all windows.
++                if !active_accesskit_windows.remove(&event.window_id)
++                    || !active_accesskit_windows.is_empty()
++                {
++                    return Ok(EventResult::Wait);
+                 }
+             }
+-        }
+-
+-        Ok(EventResult::Wait)
++            WindowEvent::ActionRequested(_) => {}
++        }
++        Ok(winit_integration::on_accesskit_window_event(
++            egui_winit,
++            event.window_id,
++            &event.window_event,
++        ))
+     }
+ }
+ 
+@@ -907,6 +934,7 @@
+         viewport_builder: ViewportBuilder,
+         native_options: &NativeOptions,
+         event_loop: &ActiveEventLoop,
++        #[cfg(feature = "accesskit")] accesskit_proxy: EventLoopProxy<UserEvent>,
+     ) -> Result<Self> {
+         profiling::function_scope!();
+ 
+@@ -1062,6 +1090,10 @@
+ 
+         let mut slf = Self {
+             egui_ctx: egui_ctx.clone(),
++            #[cfg(feature = "accesskit")]
++            accesskit_proxy,
++            #[cfg(feature = "accesskit")]
++            active_accesskit_windows: HashSet::default(),
+             swap_interval,
+             gl_config,
+             current_gl_context: None,
+@@ -1107,6 +1139,8 @@
+             .get_mut(&viewport_id)
+             .expect("viewport doesn't exist");
+ 
++        #[cfg(feature = "accesskit")]
++        let mut show_after_accesskit = false;
+         let window = if let Some(window) = &mut viewport.window {
+             window
+         } else {
+@@ -1121,6 +1155,11 @@
+             {
+                 log::error!("Cannot create transparent window: the GL config does not support it");
+             }
++            #[cfg(feature = "accesskit")]
++            let window_attributes = {
++                show_after_accesskit = window_attributes.visible;
++                window_attributes.with_visible(false)
++            };
+             let window =
+                 glutin_winit::finalize_window(event_loop, window_attributes, &self.gl_config)?;
+             egui_winit::apply_viewport_builder_to_window(
+@@ -1135,15 +1174,23 @@
+ 
+         viewport.egui_winit.get_or_insert_with(|| {
+             log::debug!("Initializing egui_winit for viewport {viewport_id:?}");
+-            egui_winit::State::new(
++            #[allow(unused_mut)] // used for accesskit
++            let mut state = egui_winit::State::new(
+                 self.egui_ctx.clone(),
+                 viewport_id,
+                 event_loop,
+                 Some(window.scale_factor() as f32),
+                 event_loop.system_theme(),
+                 self.max_texture_side,
+-            )
++            );
++            #[cfg(feature = "accesskit")]
++            state.init_accesskit(window, self.accesskit_proxy.clone());
++            state
+         });
++        #[cfg(feature = "accesskit")]
++        if show_after_accesskit {
++            window.set_visible(true);
++        }
+ 
+         if viewport.gl_surface.is_none() {
+             log::debug!("Creating a gl_surface for viewport {viewport_id:?}");
+@@ -1211,8 +1258,11 @@
+         log::debug!("received suspend event. dropping window and surface");
+         for viewport in self.viewports.values_mut() {
+             viewport.gl_surface = None;
++            viewport.egui_winit = None;
+             viewport.window = None;
+         }
++        #[cfg(feature = "accesskit")]
++        self.prune_accesskit_windows();
+         if let Some(current) = self.current_gl_context.take() {
+             log::debug!("context is current, so making it non-current");
+             self.not_current_gl_context = Some(current.make_not_current()?);
+@@ -1274,6 +1324,27 @@
+             .retain(|_, id| viewport_output.contains_key(id));
+         self.window_from_viewport
+             .retain(|id, _| viewport_output.contains_key(id));
++        #[cfg(feature = "accesskit")]
++        self.prune_accesskit_windows();
++    }
++
++    #[cfg(feature = "accesskit")]
++    fn prune_accesskit_windows(&mut self) {
++        if self.active_accesskit_windows.is_empty() {
++            return;
++        }
++        let viewport_from_window = &self.viewport_from_window;
++        let viewports = &self.viewports;
++        self.active_accesskit_windows.retain(|window_id| {
++            viewport_from_window
++                .get(window_id)
++                .and_then(|id| viewports.get(id))
++                .and_then(|viewport| viewport.window.as_ref())
++                .is_some_and(|window| window.id() == *window_id)
++        });
++        if self.active_accesskit_windows.is_empty() {
++            self.egui_ctx.disable_accesskit();
++        }
+     }
+ 
+     fn handle_viewport_output(
+@@ -1386,9 +1457,9 @@
+                     ids.this,
+                     viewport.builder.title
+                 );
++                viewport.gl_surface = None;
++                viewport.egui_winit = None;
+                 viewport.window = None;
+-                viewport.egui_winit = None;
+-                viewport.gl_surface = None;
+             }
+ 
+             viewport.deferred_commands.append(&mut delta_commands);
+@@ -1508,7 +1579,8 @@
+ 
+     let current_gl_context = current_gl_context.as_ref().unwrap();
+ 
+-    if !gl_surface.is_current(current_gl_context) {
++    let surface_is_current = gl_surface.is_current(current_gl_context);
++    if !surface_is_current {
+         log::error!(
+             "egui::show_viewport_immediate: viewport {:?} ({:?}) was not created on main thread.",
+             viewport.ids.this,
+@@ -1528,6 +1600,33 @@
+         &clipped_primitives,
+         &textures_delta,
+     );
++
++    // Immediate viewports never reach the normal paint path that handles screenshots.
++    let can_read_frame = surface_is_current && !screen_size_in_pixels.contains(&0);
++    let mut screenshot = None;
++    viewport.actions_requested.retain(|action| {
++        let ActionRequested::Screenshot(user_data) = action else {
++            return true;
++        };
++        if !can_read_frame {
++            return false;
++        }
++        let image = screenshot.get_or_insert_with(|| {
++            Arc::new(painter.borrow().read_screen_rgba(screen_size_in_pixels))
++        });
++        egui_winit
++            .egui_input_mut()
++            .events
++            .push(egui::Event::Screenshot {
++                viewport_id,
++                user_data: user_data.clone(),
++                image: Arc::clone(image),
++            });
++        false
++    });
++    if screenshot.is_some() {
++        egui_ctx.request_repaint_of(viewport_id);
++    }
+ 
+     {
+         profiling::scope!("swap_buffers");

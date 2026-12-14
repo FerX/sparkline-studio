@@ -1,0 +1,15 @@
+{
+  "repository": "https://github.com/iconify/icon-sets",
+  "revision": "db4c0e1c75f933ae45c4484cd02ee3781a789363",
+  "metadata_sha256": "5ef3a037c5f06b5ecb734cbbb3f7de63df696713ae63d1e1fd7877c93971d337",
+  "files": {
+    "collections.json": {
+      "bytes": 57863,
+      "sha256": "544c4d0f83fcdd5b2637b8b889935c8d252b613c80487285bc4fdc56f4dbf9bd"
+    },
+    "README.md": {
+      "bytes": 1873,
+      "sha256": "05ac0f409176fb4f4e11e2bb7b12a50ef34490be84427bbe10015788ef0473e0"
+    }
+  }
+}

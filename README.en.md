@@ -1,0 +1,52 @@
+# SparkLine Studio
+
+[Italiano](README.md) · English
+
+**v0.2.0-beta.770** · Desktop CAD for laser cutting and engraving on macOS, Windows and Linux.
+
+Draw or import artwork, design boxes, arrange parts with nesting and review the job
+preview. AI connections are optional. The drawing tools work offline.
+This beta needs user feedback. Keep original files and check imported layers and
+processing settings before use.
+
+[Downloads](https://github.com/FerX/sparkline-studio/releases) · [User guide](https://ferx.github.io/sparkline-studio-site/en/) · [Contributing](CONTRIBUTING.en.md) · [Security](SECURITY.md)
+
+## Run from source
+
+Install Git, Rustup and a C toolchain. On macOS, install the Xcode command line
+tools. On Debian, install build-essential, pkg-config, libdbus-1-dev and libudev-dev.
+Cargo downloads the locked dependencies on first use.
+
+### macOS and Linux
+
+```sh
+rustup toolchain install 1.96.0 --profile minimal
+cargo run --locked --bin sparkline-studio -- --version
+sparkline_demo_dir=$(mktemp -d "${TMPDIR:-/tmp}/sparkline-demo.XXXXXX") &&
+  cargo run --locked --bin sparkline-studio -- --demo \
+    --preferences-file "$sparkline_demo_dir/preferences.json"
+```
+
+### Windows x64 in PowerShell
+
+On Windows x64 use MinGW-w64 with `gcc`, `x86_64-w64-mingw32-gcc` and
+`x86_64-w64-mingw32-windres` in the `PATH`. Select the GNU toolchain for the
+tools run during the build as well.
+
+```powershell
+rustup toolchain install 1.96.0-x86_64-pc-windows-gnu --profile minimal
+$env:CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER = "x86_64-w64-mingw32-gcc"
+cargo +1.96.0-x86_64-pc-windows-gnu run --locked --target x86_64-pc-windows-gnu --bin sparkline-studio -- --version
+$sparklineDemoDir = Join-Path ([IO.Path]::GetTempPath()) ("SparkLine-demo-" + [guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Path $sparklineDemoDir -ErrorAction Stop | Out-Null
+cargo +1.96.0-x86_64-pc-windows-gnu run --locked --target x86_64-pc-windows-gnu --bin sparkline-studio -- --demo --preferences-file (Join-Path $sparklineDemoDir "preferences.json")
+```
+
+The demo uses a temporary preferences file. For PDF import, scripting or
+dictation, build a [complete package](packaging/README.md) with its workers.
+Native projects use the .spark format, container 5 and document schema 38.
+
+## License
+
+SparkLine Studio is distributed under [AGPL-3.0-only](LICENSE) except where
+otherwise indicated. See [component licenses](NOTICE.md).

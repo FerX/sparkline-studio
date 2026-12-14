@@ -1,0 +1,9 @@
+{
+  "source_commit": "cd0f8236d13d5d10504dda18907c4b322615f951",
+  "source_files": {
+    "core/engine/Cargo.toml": "427836d13c002fb570758e9f901fe8684084152d83713c12e842277deb85bb00",
+    "core/engine/src/lib.rs": "8a80329f14a1f5701031f303c753c5beeb045ae373f7ce5b70c00eeb0e791208",
+    "core/engine/src/serialize.rs": "2ee8478dc0627ea086c1cefac7447b4595d5bc69cf7029e01d04deee99dde0e7",
+    "core/engine/src/image_plan.rs": "d88da24f29e52c32ae965ff43df7fe9c0f6c8f8cbbcf4603402c379412b2616f"
+  }
+}

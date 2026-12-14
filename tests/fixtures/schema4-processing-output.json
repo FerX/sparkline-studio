@@ -1,0 +1,722 @@
+[
+  {
+    "boundaries": [
+      5
+    ],
+    "gcode_sha256": "0c48fda3e14c63d2faea2c4bd037546bdecd94e8e12afbe2ec4e0d8074034a50",
+    "moves": 5,
+    "name": "line",
+    "packed_sha256": "4f38aa7bd951025ac11223390263535c715b508cc039e8622ba5efe0afe35def",
+    "schema_four_document": {
+      "active_job": 0,
+      "active_page": 0,
+      "groups": [],
+      "jobs": [
+        {
+          "active_layer": 0,
+          "id": 0,
+          "name": "Job 1"
+        }
+      ],
+      "layers": [
+        {
+          "color": [
+            22,
+            121,
+            160
+          ],
+          "cut": {
+            "bridges": {
+              "mode": "Disabled",
+              "power_percent": 0.0,
+              "width_mm": 1.0
+            },
+            "kerf_offset_mm": 0.0,
+            "lead_in_mm": 0.0,
+            "lead_out_mm": 0.0,
+            "overcut_mm": 0.0,
+            "perforation": {
+              "cut_mm": 0.1,
+              "enabled": false,
+              "skip_mm": 0.1
+            }
+          },
+          "enabled": true,
+          "fill": {
+            "angle_degrees": 0.0,
+            "bidirectional": true,
+            "cross_hatch": false,
+            "overscan_mm": 0.0,
+            "rule": "even_odd",
+            "spacing_mm": 0.1
+          },
+          "id": 0,
+          "job_id": 0,
+          "mode": "Line",
+          "name": "C00",
+          "passes": 1,
+          "power_percent": 50.0,
+          "sample_interval_mm": 0.1,
+          "speed_mm_min": 600.0
+        }
+      ],
+      "linked_artwork": [],
+      "name": "Untitled",
+      "next_group_id": 1,
+      "next_id": 2,
+      "next_job_id": 1,
+      "next_layer_id": 1,
+      "next_link_id": 1,
+      "next_page_id": 1,
+      "objects": [
+        {
+          "color": [
+            22,
+            121,
+            160
+          ],
+          "fill": null,
+          "geometry": "Rectangle",
+          "id": 1,
+          "layer_id": 0,
+          "name": "Cut square",
+          "origin": [
+            10.0,
+            10.0
+          ],
+          "page_id": 0,
+          "processing_assigned": true,
+          "size": [
+            20.0,
+            20.0
+          ],
+          "stroke_width_mm": 0.35,
+          "visible": true
+        }
+      ],
+      "pages": [
+        {
+          "id": 0,
+          "job_id": 0,
+          "name": "Page 1",
+          "origin": [
+            0.0,
+            0.0
+          ],
+          "size": [
+            300.0,
+            220.0
+          ],
+          "visible": true
+        }
+      ],
+      "variable_templates": [],
+      "version": 4
+    }
+  },
+  {
+    "boundaries": [
+      5,
+      9,
+      15,
+      21
+    ],
+    "gcode_sha256": "23fc95b11e9dd0fba614526b93a57326ae91f0e2742a92c08cc66e5f4ccfb14a",
+    "moves": 21,
+    "name": "mixed-image",
+    "packed_sha256": "d1fa2c12766ceb2f8d31c5e56683132c1217a458800cc1fb7fcadabb981595cd",
+    "schema_four_document": {
+      "active_job": 0,
+      "active_page": 0,
+      "groups": [],
+      "jobs": [
+        {
+          "active_layer": 0,
+          "id": 0,
+          "name": "Job 1"
+        }
+      ],
+      "layers": [
+        {
+          "color": [
+            22,
+            121,
+            160
+          ],
+          "cut": {
+            "bridges": {
+              "mode": "Disabled",
+              "power_percent": 0.0,
+              "width_mm": 1.0
+            },
+            "kerf_offset_mm": 0.0,
+            "lead_in_mm": 0.0,
+            "lead_out_mm": 0.0,
+            "overcut_mm": 0.0,
+            "perforation": {
+              "cut_mm": 0.1,
+              "enabled": false,
+              "skip_mm": 0.1
+            }
+          },
+          "enabled": true,
+          "fill": {
+            "angle_degrees": 0.0,
+            "bidirectional": true,
+            "cross_hatch": false,
+            "overscan_mm": 0.0,
+            "rule": "even_odd",
+            "spacing_mm": 0.1
+          },
+          "id": 0,
+          "job_id": 0,
+          "mode": "Line",
+          "name": "C00",
+          "passes": 2,
+          "power_percent": 20.0,
+          "sample_interval_mm": 0.1,
+          "speed_mm_min": 1000.0
+        },
+        {
+          "color": [
+            180,
+            20,
+            20
+          ],
+          "cut": {
+            "bridges": {
+              "mode": "Disabled",
+              "power_percent": 0.0,
+              "width_mm": 1.0
+            },
+            "kerf_offset_mm": 0.0,
+            "lead_in_mm": 0.0,
+            "lead_out_mm": 0.0,
+            "overcut_mm": 0.0,
+            "perforation": {
+              "cut_mm": 0.1,
+              "enabled": false,
+              "skip_mm": 0.1
+            }
+          },
+          "enabled": true,
+          "fill": {
+            "angle_degrees": 0.0,
+            "bidirectional": true,
+            "cross_hatch": false,
+            "overscan_mm": 0.0,
+            "rule": "even_odd",
+            "spacing_mm": 0.1
+          },
+          "id": 1,
+          "job_id": 0,
+          "mode": "Image",
+          "name": "Image",
+          "passes": 2,
+          "power_percent": 40.0,
+          "sample_interval_mm": 1.0,
+          "speed_mm_min": 1200.0
+        }
+      ],
+      "linked_artwork": [],
+      "name": "Untitled",
+      "next_group_id": 1,
+      "next_id": 3,
+      "next_job_id": 1,
+      "next_layer_id": 2,
+      "next_link_id": 1,
+      "next_page_id": 1,
+      "objects": [
+        {
+          "color": [
+            22,
+            121,
+            160
+          ],
+          "fill": null,
+          "geometry": "Rectangle",
+          "id": 1,
+          "layer_id": 0,
+          "name": "Rect",
+          "origin": [
+            10.0,
+            10.0
+          ],
+          "page_id": 0,
+          "processing_assigned": true,
+          "size": [
+            20.0,
+            20.0
+          ],
+          "stroke_width_mm": 0.35,
+          "visible": true
+        },
+        {
+          "color": [
+            22,
+            121,
+            160
+          ],
+          "fill": null,
+          "geometry": {
+            "Image": {
+              "height": 2,
+              "rgba": [
+                0,
+                0,
+                0,
+                255,
+                255,
+                255,
+                255,
+                255,
+                0,
+                0,
+                0,
+                255,
+                255,
+                255,
+                255,
+                255
+              ],
+              "width": 2
+            }
+          },
+          "id": 2,
+          "layer_id": 1,
+          "name": "Image",
+          "origin": [
+            50.0,
+            10.0
+          ],
+          "page_id": 0,
+          "processing_assigned": true,
+          "size": [
+            2.0,
+            2.0
+          ],
+          "stroke_width_mm": 0.35,
+          "visible": true
+        }
+      ],
+      "pages": [
+        {
+          "id": 0,
+          "job_id": 0,
+          "name": "Page 1",
+          "origin": [
+            0.0,
+            0.0
+          ],
+          "size": [
+            300.0,
+            220.0
+          ],
+          "visible": true
+        }
+      ],
+      "variable_templates": [],
+      "version": 4
+    }
+  },
+  {
+    "boundaries": [
+      4,
+      10,
+      16,
+      20,
+      24,
+      30,
+      36,
+      40
+    ],
+    "gcode_sha256": "0c9bd17f6c1e7531f1680ad5d536a9ddd2680b530b71ab91e65ee975958736a8",
+    "moves": 40,
+    "name": "fill",
+    "packed_sha256": "d057ab41aa00f25bfa52a997142426bd371d63a649134f91ac4559fcb929c6d1",
+    "schema_four_document": {
+      "active_job": 0,
+      "active_page": 0,
+      "groups": [],
+      "jobs": [
+        {
+          "active_layer": 0,
+          "id": 0,
+          "name": "Job 1"
+        }
+      ],
+      "layers": [
+        {
+          "color": [
+            22,
+            121,
+            160
+          ],
+          "cut": {
+            "bridges": {
+              "mode": "Disabled",
+              "power_percent": 0.0,
+              "width_mm": 1.0
+            },
+            "kerf_offset_mm": 0.0,
+            "lead_in_mm": 0.0,
+            "lead_out_mm": 0.0,
+            "overcut_mm": 0.0,
+            "perforation": {
+              "cut_mm": 0.1,
+              "enabled": false,
+              "skip_mm": 0.1
+            }
+          },
+          "enabled": true,
+          "fill": {
+            "angle_degrees": 0.0,
+            "bidirectional": true,
+            "cross_hatch": false,
+            "overscan_mm": 2.0,
+            "rule": "even_odd",
+            "spacing_mm": 5.0
+          },
+          "id": 0,
+          "job_id": 0,
+          "mode": "Fill",
+          "name": "C00",
+          "passes": 2,
+          "power_percent": 20.0,
+          "sample_interval_mm": 0.1,
+          "speed_mm_min": 1000.0
+        }
+      ],
+      "linked_artwork": [],
+      "name": "Untitled",
+      "next_group_id": 1,
+      "next_id": 3,
+      "next_job_id": 1,
+      "next_layer_id": 1,
+      "next_link_id": 1,
+      "next_page_id": 1,
+      "objects": [
+        {
+          "color": [
+            22,
+            121,
+            160
+          ],
+          "fill": null,
+          "geometry": "Rectangle",
+          "id": 1,
+          "layer_id": 0,
+          "name": "Outer",
+          "origin": [
+            10.0,
+            10.0
+          ],
+          "page_id": 0,
+          "processing_assigned": true,
+          "size": [
+            30.0,
+            20.0
+          ],
+          "stroke_width_mm": 0.35,
+          "visible": true
+        },
+        {
+          "color": [
+            22,
+            121,
+            160
+          ],
+          "fill": null,
+          "geometry": "Rectangle",
+          "id": 2,
+          "layer_id": 0,
+          "name": "Hole",
+          "origin": [
+            20.0,
+            15.0
+          ],
+          "page_id": 0,
+          "processing_assigned": true,
+          "size": [
+            10.0,
+            10.0
+          ],
+          "stroke_width_mm": 0.35,
+          "visible": true
+        }
+      ],
+      "pages": [
+        {
+          "id": 0,
+          "job_id": 0,
+          "name": "Page 1",
+          "origin": [
+            0.0,
+            0.0
+          ],
+          "size": [
+            300.0,
+            220.0
+          ],
+          "visible": true
+        }
+      ],
+      "variable_templates": [],
+      "version": 4
+    }
+  },
+  {
+    "boundaries": [
+      4,
+      8,
+      12,
+      16,
+      20,
+      24,
+      28,
+      32,
+      37,
+      41
+    ],
+    "gcode_sha256": "40adeef989887d726cba70d29105ee7bec7aba9d11525f252af5300db2893f66",
+    "moves": 41,
+    "name": "fill-line",
+    "packed_sha256": "825b8ef7593ea9afb18e2eb0ad3c8e5487e79d60a26be9d176bd05cda576c638",
+    "schema_four_document": {
+      "active_job": 0,
+      "active_page": 0,
+      "groups": [],
+      "jobs": [
+        {
+          "active_layer": 0,
+          "id": 0,
+          "name": "Job 1"
+        }
+      ],
+      "layers": [
+        {
+          "color": [
+            22,
+            121,
+            160
+          ],
+          "cut": {
+            "bridges": {
+              "mode": "Disabled",
+              "power_percent": 0.0,
+              "width_mm": 1.0
+            },
+            "kerf_offset_mm": 0.0,
+            "lead_in_mm": 0.0,
+            "lead_out_mm": 0.0,
+            "overcut_mm": 0.0,
+            "perforation": {
+              "cut_mm": 0.1,
+              "enabled": false,
+              "skip_mm": 0.1
+            }
+          },
+          "enabled": true,
+          "fill": {
+            "angle_degrees": 0.0,
+            "bidirectional": true,
+            "cross_hatch": false,
+            "overscan_mm": 2.0,
+            "rule": "even_odd",
+            "spacing_mm": 5.0
+          },
+          "id": 0,
+          "job_id": 0,
+          "mode": "FillLine",
+          "name": "C00",
+          "passes": 2,
+          "power_percent": 20.0,
+          "sample_interval_mm": 0.1,
+          "speed_mm_min": 1000.0
+        }
+      ],
+      "linked_artwork": [],
+      "name": "Untitled",
+      "next_group_id": 1,
+      "next_id": 2,
+      "next_job_id": 1,
+      "next_layer_id": 1,
+      "next_link_id": 1,
+      "next_page_id": 1,
+      "objects": [
+        {
+          "color": [
+            22,
+            121,
+            160
+          ],
+          "fill": null,
+          "geometry": "Rectangle",
+          "id": 1,
+          "layer_id": 0,
+          "name": "Outer",
+          "origin": [
+            10.0,
+            10.0
+          ],
+          "page_id": 0,
+          "processing_assigned": true,
+          "size": [
+            30.0,
+            20.0
+          ],
+          "stroke_width_mm": 0.35,
+          "visible": true
+        }
+      ],
+      "pages": [
+        {
+          "id": 0,
+          "job_id": 0,
+          "name": "Page 1",
+          "origin": [
+            0.0,
+            0.0
+          ],
+          "size": [
+            300.0,
+            220.0
+          ],
+          "visible": true
+        }
+      ],
+      "variable_templates": [],
+      "version": 4
+    }
+  },
+  {
+    "boundaries": [
+      4,
+      8,
+      12,
+      16,
+      20,
+      24,
+      28,
+      32,
+      37,
+      41,
+      45
+    ],
+    "gcode_sha256": "f7640bb466b6e176c0918e7cbf84285566434ed968200d94be05ac6bdb92dcd5",
+    "moves": 45,
+    "name": "independent-outline",
+    "packed_sha256": "294dd726c27b2429853230682991533c472f5ea6efa13115b3519006d889879a",
+    "schema_four_document": {
+      "active_job": 0,
+      "active_page": 0,
+      "groups": [],
+      "jobs": [
+        {
+          "active_layer": 0,
+          "id": 0,
+          "name": "Job 1"
+        }
+      ],
+      "layers": [
+        {
+          "color": [
+            22,
+            121,
+            160
+          ],
+          "cut": {
+            "bridges": {
+              "mode": "Disabled",
+              "power_percent": 0.0,
+              "width_mm": 1.0
+            },
+            "kerf_offset_mm": 0.0,
+            "lead_in_mm": 0.0,
+            "lead_out_mm": 0.0,
+            "overcut_mm": 0.0,
+            "perforation": {
+              "cut_mm": 0.1,
+              "enabled": false,
+              "skip_mm": 0.1
+            }
+          },
+          "enabled": true,
+          "fill": {
+            "angle_degrees": 0.0,
+            "bidirectional": true,
+            "cross_hatch": false,
+            "overscan_mm": 2.0,
+            "rule": "even_odd",
+            "spacing_mm": 5.0
+          },
+          "id": 0,
+          "job_id": 0,
+          "mode": "FillLine",
+          "name": "C00",
+          "outline": {
+            "passes": 3,
+            "power_percent": 73.0,
+            "speed_mm_min": 321.0
+          },
+          "passes": 2,
+          "power_percent": 20.0,
+          "sample_interval_mm": 0.1,
+          "speed_mm_min": 1000.0
+        }
+      ],
+      "linked_artwork": [],
+      "name": "Untitled",
+      "next_group_id": 1,
+      "next_id": 2,
+      "next_job_id": 1,
+      "next_layer_id": 1,
+      "next_link_id": 1,
+      "next_page_id": 1,
+      "objects": [
+        {
+          "color": [
+            22,
+            121,
+            160
+          ],
+          "fill": null,
+          "geometry": "Rectangle",
+          "id": 1,
+          "layer_id": 0,
+          "name": "Outer",
+          "origin": [
+            10.0,
+            10.0
+          ],
+          "page_id": 0,
+          "processing_assigned": true,
+          "size": [
+            30.0,
+            20.0
+          ],
+          "stroke_width_mm": 0.35,
+          "visible": true
+        }
+      ],
+      "pages": [
+        {
+          "id": 0,
+          "job_id": 0,
+          "name": "Page 1",
+          "origin": [
+            0.0,
+            0.0
+          ],
+          "size": [
+            300.0,
+            220.0
+          ],
+          "visible": true
+        }
+      ],
+      "variable_templates": [],
+      "version": 4
+    }
+  }
+]

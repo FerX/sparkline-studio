@@ -1,0 +1,56 @@
+{
+  "schema_version": 3,
+  "operation_id": "fixture-concave-group-holes",
+  "document_id": "synthetic-document",
+  "document_revision": 3,
+  "job_id": "synthetic-job",
+  "pieces": [
+    {
+      "piece_id": "ring",
+      "member_ids": ["ring-outline", "ring-engraving"],
+      "regions": [{
+        "outer": [{"x":0,"y":0},{"x":50,"y":0},{"x":50,"y":50},{"x":0,"y":50}],
+        "holes": [[{"x":10,"y":10},{"x":40,"y":10},{"x":40,"y":40},{"x":10,"y":40}]],
+        "authority": {"kind":"exact_polygon"}
+      }],
+      "quantity": 1,
+      "allowed_rotations_deg": [0]
+    },
+    {
+      "piece_id": "inside",
+      "member_ids": ["inside-outline"],
+      "regions": [{"outer":[{"x":0,"y":0},{"x":22,"y":0},{"x":22,"y":22},{"x":0,"y":22}],"authority":{"kind":"exact_polygon"}}],
+      "quantity": 1,
+      "allowed_rotations_deg": [0,90]
+    },
+    {
+      "piece_id": "rigid-compound-l",
+      "member_ids": ["l-outline-a", "l-outline-b", "l-label"],
+      "group_id": "group-l",
+      "regions": [
+        {"outer":[{"x":0,"y":0},{"x":30,"y":0},{"x":30,"y":8},{"x":0,"y":8}],"authority":{"kind":"exact_polygon"}},
+        {"outer":[{"x":0,"y":9},{"x":8,"y":9},{"x":8,"y":29},{"x":0,"y":29}],"authority":{"kind":"exact_polygon"}}
+      ],
+      "quantity": 3,
+      "pivot_mm": {"x":0,"y":0},
+      "allowed_rotations_deg": [0,90,180,270]
+    }
+  ],
+  "sheets": [{
+    "sheet_id": "stock-120x80",
+    "size_mm": [120,80],
+    "quantity": 2,
+    "obstacles": [{"outer":[{"x":110,"y":0},{"x":120,"y":0},{"x":120,"y":10},{"x":110,"y":10}],"authority":{"kind":"exact_polygon"}}]
+  }],
+  "options": {
+    "spacing_mm": 1,
+    "edge_margin_mm": 1,
+    "allow_parts_in_holes": true,
+    "incomplete_policy": "reject_partial",
+    "max_pages": 2,
+    "max_candidates": 100000,
+    "max_axis_candidates": 96
+  },
+  "work_budget": {"max_input_bytes": 67108864, "max_vertices": 2000000}
+}
+

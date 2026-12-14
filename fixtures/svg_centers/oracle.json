@@ -1,0 +1,120 @@
+[
+  {
+    "fixture": "fixtures/svg_centers/circle.svg",
+    "sha256": "e9234e18399478313ebc2201c184a8f238186c6f9af5f21589f43402c4a6b4be",
+    "source_centers_mm": [
+      [
+        40,
+        50
+      ]
+    ],
+    "expected_existing_refusal": null,
+    "qualification": "Analytic source oracle exercised by the shared SVG importer regression"
+  },
+  {
+    "fixture": "fixtures/svg_centers/ellipse.svg",
+    "sha256": "18d131f7548872b64bb0a84739a957e36a20ee4cff927cf911e24b8f44f14f29",
+    "source_centers_mm": [
+      [
+        40,
+        50
+      ]
+    ],
+    "expected_existing_refusal": null,
+    "qualification": "Analytic source oracle exercised by the shared SVG importer regression"
+  },
+  {
+    "fixture": "fixtures/svg_centers/arc-absolute.svg",
+    "sha256": "8edb1dd228e54c357c12cbdd2b9bc6fe1156d4827494659910d642b6c03f66bb",
+    "source_centers_mm": [
+      [
+        50,
+        50
+      ]
+    ],
+    "expected_existing_refusal": null,
+    "qualification": "Analytic source oracle exercised by the shared SVG importer regression"
+  },
+  {
+    "fixture": "fixtures/svg_centers/arc-relative.svg",
+    "sha256": "7a94d9037532dc6497d2b7965bd886c18af4fa73de610bcb9d7e9d7c7d8cc8ea",
+    "source_centers_mm": [
+      [
+        50,
+        50
+      ]
+    ],
+    "expected_existing_refusal": null,
+    "qualification": "Analytic source oracle exercised by the shared SVG importer regression"
+  },
+  {
+    "fixture": "fixtures/svg_centers/affine-ellipse.svg",
+    "sha256": "057984e6e4335e54985137b79b285403cc8fe7a1aee8d1756f41dd076320ccd0",
+    "source_centers_mm": [
+      [
+        53,
+        74
+      ]
+    ],
+    "expected_existing_refusal": null,
+    "qualification": "Analytic source oracle exercised by the shared SVG importer regression"
+  },
+  {
+    "fixture": "fixtures/svg_centers/idless-pair.svg",
+    "sha256": "48fecd0693bed7ca5affddfeba18e6cc9091e252f4ee787710f06eb663cd0be2",
+    "source_centers_mm": [
+      [
+        20,
+        30
+      ],
+      [
+        70,
+        60
+      ]
+    ],
+    "expected_existing_refusal": null,
+    "qualification": "Analytic source oracle exercised by the shared SVG importer regression"
+  },
+  {
+    "fixture": "fixtures/svg_centers/duplicate-ids.svg",
+    "sha256": "7e36d7babc085efd92616193815cdac96ead26aaf94cabcc87c09969f1e3e44d",
+    "source_centers_mm": [
+      [
+        20,
+        30
+      ],
+      [
+        70,
+        60
+      ]
+    ],
+    "expected_existing_refusal": null,
+    "qualification": "Analytic source oracle exercised by the shared SVG importer regression"
+  },
+  {
+    "fixture": "fixtures/svg_centers/nested-transform.svg",
+    "sha256": "0d950c79925bf0cb4d4576b7f82dedeaab3ae4f53cd1d45881e910462e39ace8",
+    "source_centers_mm": [
+      [
+        50,
+        70
+      ]
+    ],
+    "expected_existing_refusal": null,
+    "qualification": "Analytic source oracle exercised by the shared SVG importer regression"
+  },
+  {
+    "fixture": "fixtures/svg_centers/arbitrary-bezier.svg",
+    "sha256": "80c387a5a853bc1b29dd24b5a431fffb2e27c7bc50a31e0e4ffd1c2e5da0bcad",
+    "source_centers_mm": [],
+    "expected_existing_refusal": null,
+    "qualification": "Analytic source oracle exercised by the shared SVG importer regression"
+  },
+  {
+    "fixture": "fixtures/svg_centers/unsupported-use.svg",
+    "sha256": "c6cc3437a72f609dc68a8e974d05b0d39a9c6828a64304a3bf5896b3fd31c33a",
+    "source_centers_mm": [],
+    "expected_existing_refusal": "reused symbol instances",
+    "qualification": "Analytic source oracle exercised by the shared SVG importer regression"
+  }
+]

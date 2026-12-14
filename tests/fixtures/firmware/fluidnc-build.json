@@ -1,0 +1,15 @@
+{
+  "provenance": "Synthetic startup and read-only build response derived from the FluidNC project documentation, no physical capture",
+  "source": "https://github.com/bdring/fluidnc-wiki-content/blob/6d2140a3b51b1cc7f32e53f1f2aa2f46e506ec40/features/commands_and_settings.md",
+  "release": "FluidNC v3.4.8",
+  "stages": [
+    {
+      "query": "",
+      "reply": "\r\nGrbl 3.4 [FluidNC v3.4.8 (wifi) '$' for help]\r\n"
+    },
+    {
+      "query": "$I\n",
+      "reply": "[VER:3.4 FluidNC v3.4.8:]\r\n[OPT:MPHS]\r\n[MSG: Machine: TMC2209 XY Servo Laser]\r\nok\r\n"
+    }
+  ]
+}

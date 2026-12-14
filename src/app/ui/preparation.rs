@@ -1,0 +1,427 @@
+//! Preparation layout, layer controls, and the handoff to document transactions.
+use super::{layer_table, static_panel_header, TOOL_BLUE};
+use crate::app::{icons, localization::text, panel_tabs, typography, Studio};
+use crate::document::LayerMode;
+use eframe::egui::{self, Color32, Rect, Stroke, Vec2};
+
+#[cfg(test)]
+mod tests;
+
+impl Studio {
+    pub(super) fn show_preparation(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        static_panel_header(ui, &text(ctx, "preparation"));
+        // Reserve a usable Machine region even at the supported compact height.
+        let remaining = ui.available_height();
+        let mut preparation_height = (remaining * 0.30)
+            .min((remaining - 420.0).max(150.0))
+            .clamp(150.0, 280.0);
+        let visible_layer_rows = 5;
+        let control_height = ui.spacing().interact_size.y.max(22.0);
+        let complete_rows_height =
+            control_height + 19.0 + visible_layer_rows as f32 * (control_height + 6.0);
+        let recipe_height = control_height * 2.0
+            + 18.0
+            + if self
+                .doc
+                .layers
+                .iter()
+                .find(|layer| layer.id == self.doc.active_layer_id())
+                .is_some_and(|layer| layer.program.stages().len() > 1)
+            {
+                control_height
+            } else {
+                0.0
+            };
+        let minimum_preparation = complete_rows_height + recipe_height + 6.0;
+        let chrome_height = 12. + panel_tabs::HEIGHT + 8. + 24. + 3. * ui.spacing().item_spacing.y;
+        // Preserve the primary Machine controls; secondary options can scroll.
+        let maximum_preparation = (remaining - chrome_height - 240.)
+            .min(540. + recipe_height + 6.)
+            .max(minimum_preparation);
+        preparation_height = self.preparation_height(
+            ctx,
+            preparation_height,
+            minimum_preparation,
+            maximum_preparation,
+        );
+        let layer_table_height =
+            (preparation_height - recipe_height - 6.0).clamp(complete_rows_height, 540.0);
+        #[cfg(test)]
+        ctx.data_mut(|data| {
+            data.insert_temp(
+                egui::Id::new("layer-table-row-test-rects"),
+                Vec::<(u64, Rect, Rect)>::new(),
+            )
+        });
+        let (preparation_rect, _) = ui.allocate_exact_size(
+            Vec2::new(ui.available_width(), preparation_height + 12.),
+            egui::Sense::hover(),
+        );
+        let mut preparation_ui = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt("preparation-body")
+                .max_rect(preparation_rect)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        preparation_ui.set_clip_rect(ui.clip_rect().intersect(preparation_rect));
+        // A modal backdrop blocks the pointer, but AccessKit can still target a widget by ID.
+        let preparation_blocked = self.menu_modal_open() || self.import_job.is_some();
+        preparation_ui.scope(|ui| {
+            if preparation_blocked || self.node_editor.is_some() {
+                ui.disable();
+            }
+            ui.spacing_mut().item_spacing = Vec2::new(6., 6.);
+            ui.add_space(0.);
+            if self.materials_tab {
+                egui::ScrollArea::vertical()
+                    .id_salt("materials-scroll")
+                    .max_height(preparation_height)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| self.materials_contents(ctx, ui));
+            } else {
+                self.show_preparation_layers(ui, ctx, layer_table_height, preparation_blocked);
+            }
+        });
+        let mut section = self.preparation_section();
+        if panel_tabs::bottom_icons(
+            ui,
+            "preparation-sections",
+            &mut section,
+            &[(0, text(ctx, "layers_tab")), (1, text(ctx, "materials"))],
+            &["tab-layers", "tab-materials"],
+        ) {
+            self.set_preparation_section(section);
+        }
+        self.preparation_resize_handle(
+            ui,
+            ctx,
+            preparation_height,
+            minimum_preparation,
+            maximum_preparation,
+        );
+    }
+
+    fn show_preparation_layers(
+        &mut self,
+        ui: &mut egui::Ui,
+        ctx: &egui::Context,
+        layer_table_height: f32,
+        preparation_blocked: bool,
+    ) {
+        let layers: Vec<_> = self
+            .doc
+            .active_job_layers()
+            .map(|layer| layer_table::Row::new(ctx, layer, self.displayed_layer_recipe(layer)))
+            .collect();
+        let mut activate_layer = None;
+        let mut edit_layer = None;
+        let active_index = self
+            .doc
+            .layers
+            .iter()
+            .position(|layer| layer.id == self.doc.active_layer_id());
+        let previous = active_index.and_then(|index| {
+            self.doc.layers[..index]
+                .iter()
+                .rposition(|layer| layer.job_id == self.doc.active_job)
+        });
+        let next = active_index.and_then(|index| {
+            self.doc
+                .layers
+                .iter()
+                .enumerate()
+                .skip(index + 1)
+                .find(|(_, layer)| layer.job_id == self.doc.active_job)
+                .map(|(index, _)| index)
+        });
+        let active = self.doc.active_layer_id();
+        let can_remove = self.doc.active_job_layers().count() > 1
+            && !self
+                .doc
+                .objects
+                .iter()
+                .any(|object| object.layer_id == active);
+        let mut move_up = false;
+        let mut move_down = false;
+        let mut delete_layer = false;
+        let mut change_mode = None;
+        let mut change_output = None;
+        let mut change_visibility = None;
+        ui.horizontal_top(|ui| {
+            let table_width = (ui.available_width() - 38.0).max(180.0);
+            ui.allocate_ui_with_layout(
+                egui::Vec2::new(table_width, layer_table_height),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    ui.set_min_width(table_width);
+                    let table_rect = Rect::from_min_size(
+                        ui.next_widget_position(),
+                        Vec2::new(table_width, layer_table_height),
+                    );
+                    #[cfg(test)]
+                    ctx.data_mut(|data| {
+                        data.insert_temp(egui::Id::new("layer-table-five-473"), table_rect)
+                    });
+                    let dark = ui.visuals().dark_mode;
+                    let table_fill = if dark {
+                        Color32::from_rgb(37, 39, 41)
+                    } else {
+                        Color32::WHITE
+                    };
+                    let table_edge = if dark {
+                        Color32::from_rgb(72, 76, 80)
+                    } else {
+                        Color32::from_rgb(196, 203, 208)
+                    };
+                    ui.painter().rect(
+                        table_rect,
+                        3.,
+                        table_fill,
+                        Stroke::new(1., table_edge),
+                        egui::epaint::StrokeKind::Inside,
+                    );
+                    let headings =
+                        Rect::from_min_size(table_rect.min, Vec2::new(table_rect.width(), 27.));
+                    ui.painter().rect_filled(
+                        headings,
+                        3.,
+                        if dark {
+                            Color32::from_rgb(52, 55, 58)
+                        } else {
+                            Color32::from_rgb(228, 233, 237)
+                        },
+                    );
+                    let content_width = table_width - 12.0;
+                    let layer_heading = typography::emphasis(ui, text(ctx, "layer"));
+                    let palette_width = egui::WidgetText::from(layer_heading.clone())
+                        .into_galley(
+                            ui,
+                            Some(egui::TextWrapMode::Extend),
+                            f32::INFINITY,
+                            egui::TextStyle::Button,
+                        )
+                        .size()
+                        .x
+                        .ceil()
+                        .max(36.0);
+                    let speed_width = 44.0;
+                    let power_width = 40.0;
+                    let output_width = ui.spacing().interact_size.y.max(22.0);
+                    let gap_width = 30.0;
+                    let mode_width = (content_width
+                        - palette_width
+                        - speed_width
+                        - power_width
+                        - output_width * 2.0
+                        - gap_width)
+                        .max(50.0);
+                    let header = ui.horizontal(|ui| {
+                        ui.add_sized(
+                            [palette_width, 26.],
+                            egui::Label::new(layer_heading).truncate(),
+                        );
+                        ui.add_sized(
+                            [mode_width, 26.],
+                            egui::Label::new(typography::emphasis(ui, text(ctx, "mode")))
+                                .truncate(),
+                        );
+                        icons::heading_symbol(
+                            ui,
+                            "layer-speed",
+                            &text(ctx, "layer_speed_header"),
+                            TOOL_BLUE,
+                            speed_width,
+                        );
+                        icons::heading_symbol(
+                            ui,
+                            "layer-power",
+                            &text(ctx, "layer_power_header"),
+                            TOOL_BLUE,
+                            power_width,
+                        );
+                        icons::heading_symbol(
+                            ui,
+                            "layer-output",
+                            &text(ctx, "layer_output"),
+                            Color32::from_rgb(210, 65, 55),
+                            output_width,
+                        );
+                        icons::heading_symbol(
+                            ui,
+                            "layer-show",
+                            &text(ctx, "layer_show"),
+                            TOOL_BLUE,
+                            output_width,
+                        );
+                    });
+                    #[cfg(test)]
+                    ctx.data_mut(|data| {
+                        data.insert_temp(
+                            egui::Id::new("layer-header-test-rect"),
+                            header.response.rect,
+                        )
+                    });
+                    #[cfg(not(test))]
+                    let _ = header;
+                    egui::ScrollArea::vertical()
+                        .id_salt("layer-order-scroll")
+                        .max_height((layer_table_height - 32.).max(1.))
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            let columns = layer_table::Columns {
+                                badge: palette_width,
+                                mode: mode_width,
+                                speed: speed_width,
+                                power: power_width,
+                                checkbox: output_width,
+                            };
+                            for layer in layers {
+                                let id = layer.id;
+                                let row = layer.show(ui, columns, active == id);
+                                if let Some(value) = row.inner.mode {
+                                    change_mode = Some((id, value));
+                                }
+                                if let Some(value) = row.inner.output {
+                                    change_output = Some((id, value));
+                                }
+                                if let Some(value) = row.inner.visibility {
+                                    change_visibility = Some((id, value));
+                                }
+                                let interaction = row.inner.interaction;
+                                if interaction.clicked() {
+                                    activate_layer = Some(id);
+                                }
+                                if row.inner.edit || interaction.double_clicked() {
+                                    edit_layer = Some(id);
+                                }
+                                if !preparation_blocked {
+                                    interaction.context_menu(|ui| self.layer_context_menu(ui, id));
+                                }
+                                #[cfg(test)]
+                                ctx.data_mut(|data| {
+                                    let key = egui::Id::new("layer-table-row-test-rects");
+                                    let mut rows = data
+                                        .get_temp::<Vec<(u64, Rect, Rect)>>(key)
+                                        .unwrap_or_default();
+                                    rows.push((id, row.response.rect, ui.clip_rect()));
+                                    data.insert_temp(key, rows);
+                                });
+                            }
+                        });
+                },
+            );
+            ui.vertical(|ui| {
+                move_up = icons::button(
+                    ui,
+                    "layer-up",
+                    &text(ctx, "move_up"),
+                    previous.is_some(),
+                    false,
+                    TOOL_BLUE,
+                    Vec2::splat(30.),
+                )
+                .clicked();
+                move_down = icons::button(
+                    ui,
+                    "layer-down",
+                    &text(ctx, "move_down"),
+                    next.is_some(),
+                    false,
+                    TOOL_BLUE,
+                    Vec2::splat(30.),
+                )
+                .clicked();
+                delete_layer = icons::button(
+                    ui,
+                    "delete",
+                    &text(ctx, "delete_unused_layer"),
+                    can_remove,
+                    false,
+                    Color32::from_rgb(210, 65, 55),
+                    Vec2::splat(30.),
+                )
+                .on_disabled_hover_text(text(ctx, "delete_unused_layer_help"))
+                .clicked();
+            });
+        });
+        if let Some((id, mode)) = change_mode {
+            self.edit_layer_table(id, Some(mode), None);
+        }
+        if let Some((id, enabled)) = change_output {
+            self.edit_layer_table(id, None, Some(enabled));
+        }
+        if let Some((id, shown)) = change_visibility {
+            self.edit_layer_visibility(id, shown);
+        }
+        if let (Some(_), true) = (active_index, move_up) {
+            self.finish_edit();
+            let before = self.doc.clone();
+            let result = self.doc.reorder_layer(active, -1);
+            self.finish_document_action(before, result);
+        }
+        if let (Some(_), true) = (active_index, move_down) {
+            self.finish_edit();
+            let before = self.doc.clone();
+            let result = self.doc.reorder_layer(active, 1);
+            self.finish_document_action(before, result);
+        }
+        if delete_layer {
+            self.finish_edit();
+            let before = self.doc.clone();
+            let fallback = self
+                .doc
+                .layers
+                .iter()
+                .find(|layer| layer.job_id == self.doc.active_job && layer.id != active)
+                .map(|layer| layer.id)
+                .unwrap();
+            let result = self
+                .doc
+                .set_active_layer(fallback)
+                .and_then(|_| self.doc.remove_layer(active));
+            self.finish_document_action(before, result);
+        }
+        if let Some(id) = activate_layer {
+            self.finish_edit();
+            let before = self.doc.clone();
+            let result = self.doc.set_active_layer(id);
+            self.finish_document_action(before, result);
+        }
+        if let Some(id) = edit_layer {
+            self.open_layer_editor(id);
+        }
+        self.quick_recipe_fields(ui);
+    }
+
+    fn edit_layer_table(&mut self, id: u64, mode: Option<LayerMode>, enabled: Option<bool>) {
+        self.finish_edit();
+        let before = self.doc.clone();
+        let result = (|| -> Result<(), String> {
+            let layer = self
+                .doc
+                .layers
+                .iter_mut()
+                .find(|layer| layer.id == id)
+                .ok_or("The processing layer no longer exists")?;
+            if layer
+                .palette_key
+                .is_some_and(crate::palette::PaletteKey::is_tool)
+            {
+                return Err("Reference layers do not produce processing output".into());
+            }
+            if let Some(mode) = mode {
+                if layer.program.stages().len() != 1 {
+                    return Err("Open the layer editor to change a multi-stage program".into());
+                }
+                let mut stage = layer.program.stages()[0].clone();
+                stage.recipe.set_mode(mode)?;
+                layer.replace_stage(stage)?;
+            }
+            if let Some(enabled) = enabled {
+                self.doc.set_layer_processing_enabled(id, enabled)?;
+            }
+            Ok(())
+        })();
+        self.finish_document_action(before, result);
+    }
+}

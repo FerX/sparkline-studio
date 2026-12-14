@@ -1,0 +1,1695 @@
+{
+  "cases": [
+    {
+      "case": "lid-none",
+      "detail_differences": [
+        {
+          "legacy_vertices_holes": [
+            [
+              89,
+              6
+            ]
+          ],
+          "role": "back_wall",
+          "rust_vertices_holes": [
+            [
+              84,
+              6
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              200,
+              30
+            ]
+          ],
+          "role": "floor",
+          "rust_vertices_holes": [
+            [
+              164,
+              28
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              89,
+              6
+            ]
+          ],
+          "role": "front_wall",
+          "rust_vertices_holes": [
+            [
+              84,
+              6
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              85,
+              0
+            ]
+          ],
+          "role": "horizontal_divider",
+          "rust_vertices_holes": [
+            [
+              76,
+              2
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              77,
+              3
+            ]
+          ],
+          "role": "left_wall",
+          "rust_vertices_holes": [
+            [
+              72,
+              3
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              77,
+              3
+            ]
+          ],
+          "role": "right_wall",
+          "rust_vertices_holes": [
+            [
+              72,
+              3
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              67,
+              0
+            ],
+            [
+              67,
+              0
+            ]
+          ],
+          "role": "vertical_divider",
+          "rust_vertices_holes": [
+            [
+              60,
+              1
+            ],
+            [
+              60,
+              1
+            ]
+          ]
+        }
+      ],
+      "differences": [],
+      "legacy_roles": {
+        "back_wall": 1,
+        "floor": 1,
+        "front_wall": 1,
+        "horizontal_divider": 1,
+        "left_wall": 1,
+        "right_wall": 1,
+        "vertical_divider": 2
+      },
+      "max_dimension_delta_mm": 0.0,
+      "rust_roles": {
+        "back_wall": 1,
+        "floor": 1,
+        "front_wall": 1,
+        "horizontal_divider": 1,
+        "left_wall": 1,
+        "right_wall": 1,
+        "vertical_divider": 2
+      }
+    },
+    {
+      "case": "lid-flat",
+      "detail_differences": [
+        {
+          "legacy_vertices_holes": [
+            [
+              89,
+              6
+            ]
+          ],
+          "role": "back_wall",
+          "rust_vertices_holes": [
+            [
+              84,
+              6
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              200,
+              30
+            ]
+          ],
+          "role": "floor",
+          "rust_vertices_holes": [
+            [
+              164,
+              28
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              89,
+              6
+            ]
+          ],
+          "role": "front_wall",
+          "rust_vertices_holes": [
+            [
+              84,
+              6
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              85,
+              0
+            ]
+          ],
+          "role": "horizontal_divider",
+          "rust_vertices_holes": [
+            [
+              76,
+              2
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              77,
+              3
+            ]
+          ],
+          "role": "left_wall",
+          "rust_vertices_holes": [
+            [
+              72,
+              3
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              5,
+              0
+            ]
+          ],
+          "role": "lid_bottom",
+          "rust_vertices_holes": [
+            [
+              4,
+              0
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              13,
+              0
+            ]
+          ],
+          "role": "lid_top",
+          "rust_vertices_holes": [
+            [
+              4,
+              0
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              77,
+              3
+            ]
+          ],
+          "role": "right_wall",
+          "rust_vertices_holes": [
+            [
+              72,
+              3
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              67,
+              0
+            ],
+            [
+              67,
+              0
+            ]
+          ],
+          "role": "vertical_divider",
+          "rust_vertices_holes": [
+            [
+              60,
+              1
+            ],
+            [
+              60,
+              1
+            ]
+          ]
+        }
+      ],
+      "differences": [],
+      "legacy_roles": {
+        "back_wall": 1,
+        "floor": 1,
+        "front_wall": 1,
+        "horizontal_divider": 1,
+        "left_wall": 1,
+        "lid_bottom": 1,
+        "lid_top": 1,
+        "right_wall": 1,
+        "vertical_divider": 2
+      },
+      "max_dimension_delta_mm": 0.0,
+      "rust_roles": {
+        "back_wall": 1,
+        "floor": 1,
+        "front_wall": 1,
+        "horizontal_divider": 1,
+        "left_wall": 1,
+        "lid_bottom": 1,
+        "lid_top": 1,
+        "right_wall": 1,
+        "vertical_divider": 2
+      }
+    },
+    {
+      "case": "lid-overthetop",
+      "detail_differences": [
+        {
+          "legacy_vertices_holes": [
+            [
+              89,
+              6
+            ]
+          ],
+          "role": "back_wall",
+          "rust_vertices_holes": [
+            [
+              84,
+              6
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              200,
+              30
+            ]
+          ],
+          "role": "floor",
+          "rust_vertices_holes": [
+            [
+              164,
+              28
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              89,
+              6
+            ]
+          ],
+          "role": "front_wall",
+          "rust_vertices_holes": [
+            [
+              84,
+              6
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              85,
+              0
+            ]
+          ],
+          "role": "horizontal_divider",
+          "rust_vertices_holes": [
+            [
+              76,
+              2
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              77,
+              3
+            ]
+          ],
+          "role": "left_wall",
+          "rust_vertices_holes": [
+            [
+              72,
+              3
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              53,
+              0
+            ],
+            [
+              53,
+              0
+            ],
+            [
+              77,
+              0
+            ],
+            [
+              77,
+              0
+            ]
+          ],
+          "role": "lid_side",
+          "rust_vertices_holes": [
+            [
+              12,
+              10
+            ],
+            [
+              12,
+              10
+            ],
+            [
+              16,
+              15
+            ],
+            [
+              16,
+              15
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              205,
+              0
+            ]
+          ],
+          "role": "lid_top",
+          "rust_vertices_holes": [
+            [
+              204,
+              0
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              77,
+              3
+            ]
+          ],
+          "role": "right_wall",
+          "rust_vertices_holes": [
+            [
+              72,
+              3
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              67,
+              0
+            ],
+            [
+              67,
+              0
+            ]
+          ],
+          "role": "vertical_divider",
+          "rust_vertices_holes": [
+            [
+              60,
+              1
+            ],
+            [
+              60,
+              1
+            ]
+          ]
+        }
+      ],
+      "differences": [],
+      "legacy_roles": {
+        "back_wall": 1,
+        "floor": 1,
+        "front_wall": 1,
+        "horizontal_divider": 1,
+        "left_wall": 1,
+        "lid_side": 4,
+        "lid_top": 1,
+        "right_wall": 1,
+        "vertical_divider": 2
+      },
+      "max_dimension_delta_mm": 0.0,
+      "rust_roles": {
+        "back_wall": 1,
+        "floor": 1,
+        "front_wall": 1,
+        "horizontal_divider": 1,
+        "left_wall": 1,
+        "lid_side": 4,
+        "lid_top": 1,
+        "right_wall": 1,
+        "vertical_divider": 2
+      }
+    },
+    {
+      "case": "lid-ontop",
+      "detail_differences": [
+        {
+          "legacy_vertices_holes": [
+            [
+              89,
+              6
+            ]
+          ],
+          "role": "back_wall",
+          "rust_vertices_holes": [
+            [
+              84,
+              6
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              200,
+              30
+            ]
+          ],
+          "role": "floor",
+          "rust_vertices_holes": [
+            [
+              164,
+              28
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              89,
+              6
+            ]
+          ],
+          "role": "front_wall",
+          "rust_vertices_holes": [
+            [
+              84,
+              6
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              85,
+              0
+            ]
+          ],
+          "role": "horizontal_divider",
+          "rust_vertices_holes": [
+            [
+              76,
+              2
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              77,
+              3
+            ]
+          ],
+          "role": "left_wall",
+          "rust_vertices_holes": [
+            [
+              72,
+              3
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              49,
+              0
+            ],
+            [
+              49,
+              0
+            ],
+            [
+              73,
+              0
+            ],
+            [
+              73,
+              0
+            ]
+          ],
+          "role": "lid_side",
+          "rust_vertices_holes": [
+            [
+              12,
+              9
+            ],
+            [
+              12,
+              9
+            ],
+            [
+              16,
+              14
+            ],
+            [
+              16,
+              14
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              23,
+              0
+            ],
+            [
+              23,
+              0
+            ],
+            [
+              23,
+              0
+            ],
+            [
+              23,
+              0
+            ]
+          ],
+          "role": "lid_support",
+          "rust_vertices_holes": [
+            [
+              196,
+              0
+            ],
+            [
+              196,
+              0
+            ],
+            [
+              196,
+              0
+            ],
+            [
+              196,
+              0
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              189,
+              0
+            ]
+          ],
+          "role": "lid_top",
+          "rust_vertices_holes": [
+            [
+              188,
+              0
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              77,
+              3
+            ]
+          ],
+          "role": "right_wall",
+          "rust_vertices_holes": [
+            [
+              72,
+              3
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              67,
+              0
+            ],
+            [
+              67,
+              0
+            ]
+          ],
+          "role": "vertical_divider",
+          "rust_vertices_holes": [
+            [
+              60,
+              1
+            ],
+            [
+              60,
+              1
+            ]
+          ]
+        }
+      ],
+      "differences": [],
+      "legacy_roles": {
+        "back_wall": 1,
+        "floor": 1,
+        "front_wall": 1,
+        "horizontal_divider": 1,
+        "left_wall": 1,
+        "lid_side": 4,
+        "lid_support": 4,
+        "lid_top": 1,
+        "right_wall": 1,
+        "vertical_divider": 2
+      },
+      "max_dimension_delta_mm": 0.0,
+      "rust_roles": {
+        "back_wall": 1,
+        "floor": 1,
+        "front_wall": 1,
+        "horizontal_divider": 1,
+        "left_wall": 1,
+        "lid_side": 4,
+        "lid_support": 4,
+        "lid_top": 1,
+        "right_wall": 1,
+        "vertical_divider": 2
+      }
+    },
+    {
+      "case": "lid-flatbrim",
+      "detail_differences": [
+        {
+          "legacy_vertices_holes": [
+            [
+              89,
+              6
+            ]
+          ],
+          "role": "back_wall",
+          "rust_vertices_holes": [
+            [
+              84,
+              6
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              200,
+              30
+            ]
+          ],
+          "role": "floor",
+          "rust_vertices_holes": [
+            [
+              164,
+              28
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              89,
+              6
+            ]
+          ],
+          "role": "front_wall",
+          "rust_vertices_holes": [
+            [
+              84,
+              6
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              85,
+              0
+            ]
+          ],
+          "role": "horizontal_divider",
+          "rust_vertices_holes": [
+            [
+              76,
+              2
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              77,
+              3
+            ]
+          ],
+          "role": "left_wall",
+          "rust_vertices_holes": [
+            [
+              72,
+              3
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              37,
+              0
+            ],
+            [
+              37,
+              0
+            ],
+            [
+              61,
+              0
+            ],
+            [
+              61,
+              0
+            ]
+          ],
+          "role": "lid_brim",
+          "rust_vertices_holes": [
+            [
+              36,
+              0
+            ],
+            [
+              36,
+              0
+            ],
+            [
+              60,
+              0
+            ],
+            [
+              60,
+              0
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              13,
+              44
+            ]
+          ],
+          "role": "lid_top",
+          "rust_vertices_holes": [
+            [
+              4,
+              44
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              77,
+              3
+            ]
+          ],
+          "role": "right_wall",
+          "rust_vertices_holes": [
+            [
+              72,
+              3
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              67,
+              0
+            ],
+            [
+              67,
+              0
+            ]
+          ],
+          "role": "vertical_divider",
+          "rust_vertices_holes": [
+            [
+              60,
+              1
+            ],
+            [
+              60,
+              1
+            ]
+          ]
+        }
+      ],
+      "differences": [],
+      "legacy_roles": {
+        "back_wall": 1,
+        "floor": 1,
+        "front_wall": 1,
+        "horizontal_divider": 1,
+        "left_wall": 1,
+        "lid_brim": 4,
+        "lid_top": 1,
+        "right_wall": 1,
+        "vertical_divider": 2
+      },
+      "max_dimension_delta_mm": 0.0,
+      "rust_roles": {
+        "back_wall": 1,
+        "floor": 1,
+        "front_wall": 1,
+        "horizontal_divider": 1,
+        "left_wall": 1,
+        "lid_brim": 4,
+        "lid_top": 1,
+        "right_wall": 1,
+        "vertical_divider": 2
+      }
+    },
+    {
+      "case": "lid-flatfang",
+      "detail_differences": [
+        {
+          "legacy_vertices_holes": [
+            [
+              89,
+              6
+            ]
+          ],
+          "role": "back_wall",
+          "rust_vertices_holes": [
+            [
+              84,
+              6
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              200,
+              30
+            ]
+          ],
+          "role": "floor",
+          "rust_vertices_holes": [
+            [
+              164,
+              28
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              89,
+              6
+            ]
+          ],
+          "role": "front_wall",
+          "rust_vertices_holes": [
+            [
+              84,
+              6
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              85,
+              0
+            ]
+          ],
+          "role": "horizontal_divider",
+          "rust_vertices_holes": [
+            [
+              76,
+              2
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              77,
+              3
+            ]
+          ],
+          "role": "left_wall",
+          "rust_vertices_holes": [
+            [
+              72,
+              3
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              5,
+              0
+            ],
+            [
+              5,
+              0
+            ],
+            [
+              5,
+              0
+            ],
+            [
+              5,
+              0
+            ]
+          ],
+          "role": "lid_fang",
+          "rust_vertices_holes": [
+            [
+              4,
+              0
+            ],
+            [
+              4,
+              0
+            ],
+            [
+              4,
+              0
+            ],
+            [
+              4,
+              0
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              13,
+              4
+            ]
+          ],
+          "role": "lid_top",
+          "rust_vertices_holes": [
+            [
+              4,
+              4
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              77,
+              3
+            ]
+          ],
+          "role": "right_wall",
+          "rust_vertices_holes": [
+            [
+              72,
+              3
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              67,
+              0
+            ],
+            [
+              67,
+              0
+            ]
+          ],
+          "role": "vertical_divider",
+          "rust_vertices_holes": [
+            [
+              60,
+              1
+            ],
+            [
+              60,
+              1
+            ]
+          ]
+        }
+      ],
+      "differences": [],
+      "legacy_roles": {
+        "back_wall": 1,
+        "floor": 1,
+        "front_wall": 1,
+        "horizontal_divider": 1,
+        "left_wall": 1,
+        "lid_fang": 4,
+        "lid_top": 1,
+        "right_wall": 1,
+        "vertical_divider": 2
+      },
+      "max_dimension_delta_mm": 0.0,
+      "rust_roles": {
+        "back_wall": 1,
+        "floor": 1,
+        "front_wall": 1,
+        "horizontal_divider": 1,
+        "left_wall": 1,
+        "lid_fang": 4,
+        "lid_top": 1,
+        "right_wall": 1,
+        "vertical_divider": 2
+      }
+    },
+    {
+      "case": "lid-inset",
+      "detail_differences": [
+        {
+          "legacy_vertices_holes": [
+            [
+              89,
+              6
+            ]
+          ],
+          "role": "back_wall",
+          "rust_vertices_holes": [
+            [
+              84,
+              6
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              200,
+              30
+            ]
+          ],
+          "role": "floor",
+          "rust_vertices_holes": [
+            [
+              164,
+              28
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              89,
+              6
+            ]
+          ],
+          "role": "front_wall",
+          "rust_vertices_holes": [
+            [
+              84,
+              6
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              85,
+              0
+            ]
+          ],
+          "role": "horizontal_divider",
+          "rust_vertices_holes": [
+            [
+              76,
+              2
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              77,
+              3
+            ]
+          ],
+          "role": "left_wall",
+          "rust_vertices_holes": [
+            [
+              72,
+              3
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              5,
+              3
+            ]
+          ],
+          "role": "lid_top",
+          "rust_vertices_holes": [
+            [
+              4,
+              3
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              77,
+              3
+            ]
+          ],
+          "role": "right_wall",
+          "rust_vertices_holes": [
+            [
+              72,
+              3
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              67,
+              0
+            ],
+            [
+              67,
+              0
+            ]
+          ],
+          "role": "vertical_divider",
+          "rust_vertices_holes": [
+            [
+              60,
+              1
+            ],
+            [
+              60,
+              1
+            ]
+          ]
+        }
+      ],
+      "differences": [],
+      "legacy_roles": {
+        "back_wall": 1,
+        "floor": 1,
+        "front_wall": 1,
+        "horizontal_divider": 1,
+        "left_wall": 1,
+        "lid_top": 1,
+        "right_wall": 1,
+        "vertical_divider": 2
+      },
+      "max_dimension_delta_mm": 0.0,
+      "rust_roles": {
+        "back_wall": 1,
+        "floor": 1,
+        "front_wall": 1,
+        "horizontal_divider": 1,
+        "left_wall": 1,
+        "lid_top": 1,
+        "right_wall": 1,
+        "vertical_divider": 2
+      }
+    },
+    {
+      "case": "partition-tree",
+      "detail_differences": [
+        {
+          "legacy_vertices_holes": [
+            [
+              87,
+              3
+            ]
+          ],
+          "role": "back_wall",
+          "rust_vertices_holes": [
+            [
+              84,
+              3
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              192,
+              16
+            ]
+          ],
+          "role": "floor",
+          "rust_vertices_holes": [
+            [
+              164,
+              14
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              87,
+              3
+            ]
+          ],
+          "role": "front_wall",
+          "rust_vertices_holes": [
+            [
+              84,
+              3
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              53,
+              0
+            ]
+          ],
+          "role": "horizontal_divider",
+          "rust_vertices_holes": [
+            [
+              52,
+              0
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              77,
+              0
+            ]
+          ],
+          "role": "left_wall",
+          "rust_vertices_holes": [
+            [
+              72,
+              0
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              77,
+              3
+            ]
+          ],
+          "role": "right_wall",
+          "rust_vertices_holes": [
+            [
+              72,
+              3
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              65,
+              3
+            ]
+          ],
+          "role": "vertical_divider",
+          "rust_vertices_holes": [
+            [
+              60,
+              3
+            ]
+          ]
+        }
+      ],
+      "differences": [],
+      "legacy_roles": {
+        "back_wall": 1,
+        "floor": 1,
+        "front_wall": 1,
+        "horizontal_divider": 1,
+        "left_wall": 1,
+        "right_wall": 1,
+        "vertical_divider": 1
+      },
+      "max_dimension_delta_mm": 0.0,
+      "rust_roles": {
+        "back_wall": 1,
+        "floor": 1,
+        "front_wall": 1,
+        "horizontal_divider": 1,
+        "left_wall": 1,
+        "right_wall": 1,
+        "vertical_divider": 1
+      }
+    },
+    {
+      "case": "wall-mask",
+      "detail_differences": [
+        {
+          "legacy_vertices_holes": [
+            [
+              87,
+              0
+            ]
+          ],
+          "role": "back_wall",
+          "rust_vertices_holes": [
+            [
+              84,
+              0
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              192,
+              18
+            ]
+          ],
+          "role": "floor",
+          "rust_vertices_holes": [
+            [
+              164,
+              16
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              87,
+              3
+            ]
+          ],
+          "role": "front_wall",
+          "rust_vertices_holes": [
+            [
+              84,
+              3
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              79,
+              3
+            ]
+          ],
+          "role": "horizontal_divider",
+          "rust_vertices_holes": [
+            [
+              76,
+              3
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              77,
+              3
+            ]
+          ],
+          "role": "left_wall",
+          "rust_vertices_holes": [
+            [
+              72,
+              3
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              77,
+              3
+            ]
+          ],
+          "role": "right_wall",
+          "rust_vertices_holes": [
+            [
+              72,
+              3
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              45,
+              0
+            ]
+          ],
+          "role": "vertical_divider",
+          "rust_vertices_holes": [
+            [
+              44,
+              0
+            ]
+          ]
+        }
+      ],
+      "differences": [],
+      "legacy_roles": {
+        "back_wall": 1,
+        "floor": 1,
+        "front_wall": 1,
+        "horizontal_divider": 1,
+        "left_wall": 1,
+        "right_wall": 1,
+        "vertical_divider": 1
+      },
+      "max_dimension_delta_mm": 0.0,
+      "rust_roles": {
+        "back_wall": 1,
+        "floor": 1,
+        "front_wall": 1,
+        "horizontal_divider": 1,
+        "left_wall": 1,
+        "right_wall": 1,
+        "vertical_divider": 1
+      }
+    },
+    {
+      "case": "joint-clearance",
+      "detail_differences": [
+        {
+          "legacy_vertices_holes": [
+            [
+              89,
+              6
+            ]
+          ],
+          "role": "back_wall",
+          "rust_vertices_holes": [
+            [
+              84,
+              6
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              200,
+              30
+            ]
+          ],
+          "role": "floor",
+          "rust_vertices_holes": [
+            [
+              164,
+              28
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              89,
+              6
+            ]
+          ],
+          "role": "front_wall",
+          "rust_vertices_holes": [
+            [
+              84,
+              6
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              85,
+              0
+            ]
+          ],
+          "role": "horizontal_divider",
+          "rust_vertices_holes": [
+            [
+              76,
+              2
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              77,
+              3
+            ]
+          ],
+          "role": "left_wall",
+          "rust_vertices_holes": [
+            [
+              72,
+              3
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              77,
+              3
+            ]
+          ],
+          "role": "right_wall",
+          "rust_vertices_holes": [
+            [
+              72,
+              3
+            ]
+          ]
+        },
+        {
+          "legacy_vertices_holes": [
+            [
+              67,
+              0
+            ],
+            [
+              67,
+              0
+            ]
+          ],
+          "role": "vertical_divider",
+          "rust_vertices_holes": [
+            [
+              60,
+              1
+            ],
+            [
+              60,
+              1
+            ]
+          ]
+        }
+      ],
+      "differences": [],
+      "legacy_roles": {
+        "back_wall": 1,
+        "floor": 1,
+        "front_wall": 1,
+        "horizontal_divider": 1,
+        "left_wall": 1,
+        "right_wall": 1,
+        "vertical_divider": 2
+      },
+      "max_dimension_delta_mm": 0.0,
+      "rust_roles": {
+        "back_wall": 1,
+        "floor": 1,
+        "front_wall": 1,
+        "horizontal_divider": 1,
+        "left_wall": 1,
+        "right_wall": 1,
+        "vertical_divider": 2
+      }
+    }
+  ],
+  "comparison": "black cut-path envelope and semantic panel multiplicity; vertex counts recorded but not asserted",
+  "legacy_revision": "d09a07ea464f674fc320a88426c033ee7ddfe691",
+  "runtime": "operator-configured legacy Python (historical local runtime path redacted)"
+}

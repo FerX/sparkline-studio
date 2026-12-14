@@ -1,0 +1,456 @@
+{
+  "schema_version": 3,
+  "operation_id": "mixed",
+  "document_id": "paired-synthetic231",
+  "document_revision": 1,
+  "job_id": "job",
+  "pieces": [
+    {
+      "piece_id": "r0",
+      "member_ids": [
+        "r0-source"
+      ],
+      "group_id": null,
+      "regions": [
+        {
+          "outer": [
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 65.0,
+              "y": 0.0
+            },
+            {
+              "x": 65.0,
+              "y": 24.0
+            },
+            {
+              "x": 0.0,
+              "y": 24.0
+            }
+          ],
+          "holes": [],
+          "authority": {
+            "kind": "exact_polygon"
+          }
+        }
+      ],
+      "quantity": 1,
+      "pivot_mm": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "allowed_rotations_deg": [
+        0,
+        90
+      ]
+    },
+    {
+      "piece_id": "r1",
+      "member_ids": [
+        "r1-source"
+      ],
+      "group_id": null,
+      "regions": [
+        {
+          "outer": [
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 45.0,
+              "y": 0.0
+            },
+            {
+              "x": 45.0,
+              "y": 20.0
+            },
+            {
+              "x": 0.0,
+              "y": 20.0
+            }
+          ],
+          "holes": [],
+          "authority": {
+            "kind": "exact_polygon"
+          }
+        }
+      ],
+      "quantity": 1,
+      "pivot_mm": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "allowed_rotations_deg": [
+        0,
+        90
+      ]
+    },
+    {
+      "piece_id": "r2",
+      "member_ids": [
+        "r2-source"
+      ],
+      "group_id": null,
+      "regions": [
+        {
+          "outer": [
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 30.0,
+              "y": 0.0
+            },
+            {
+              "x": 30.0,
+              "y": 31.0
+            },
+            {
+              "x": 0.0,
+              "y": 31.0
+            }
+          ],
+          "holes": [],
+          "authority": {
+            "kind": "exact_polygon"
+          }
+        }
+      ],
+      "quantity": 1,
+      "pivot_mm": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "allowed_rotations_deg": [
+        0,
+        90
+      ]
+    },
+    {
+      "piece_id": "r3",
+      "member_ids": [
+        "r3-source"
+      ],
+      "group_id": null,
+      "regions": [
+        {
+          "outer": [
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 18.0,
+              "y": 0.0
+            },
+            {
+              "x": 18.0,
+              "y": 44.0
+            },
+            {
+              "x": 0.0,
+              "y": 44.0
+            }
+          ],
+          "holes": [],
+          "authority": {
+            "kind": "exact_polygon"
+          }
+        }
+      ],
+      "quantity": 1,
+      "pivot_mm": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "allowed_rotations_deg": [
+        0,
+        90
+      ]
+    },
+    {
+      "piece_id": "r4",
+      "member_ids": [
+        "r4-source"
+      ],
+      "group_id": null,
+      "regions": [
+        {
+          "outer": [
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 35.0,
+              "y": 0.0
+            },
+            {
+              "x": 35.0,
+              "y": 13.0
+            },
+            {
+              "x": 0.0,
+              "y": 13.0
+            }
+          ],
+          "holes": [],
+          "authority": {
+            "kind": "exact_polygon"
+          }
+        }
+      ],
+      "quantity": 1,
+      "pivot_mm": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "allowed_rotations_deg": [
+        0,
+        90
+      ]
+    },
+    {
+      "piece_id": "r5",
+      "member_ids": [
+        "r5-source"
+      ],
+      "group_id": null,
+      "regions": [
+        {
+          "outer": [
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 27.0,
+              "y": 0.0
+            },
+            {
+              "x": 27.0,
+              "y": 18.0
+            },
+            {
+              "x": 0.0,
+              "y": 18.0
+            }
+          ],
+          "holes": [],
+          "authority": {
+            "kind": "exact_polygon"
+          }
+        }
+      ],
+      "quantity": 1,
+      "pivot_mm": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "allowed_rotations_deg": [
+        0,
+        90
+      ]
+    },
+    {
+      "piece_id": "r6",
+      "member_ids": [
+        "r6-source"
+      ],
+      "group_id": null,
+      "regions": [
+        {
+          "outer": [
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 50.0,
+              "y": 0.0
+            },
+            {
+              "x": 50.0,
+              "y": 16.0
+            },
+            {
+              "x": 0.0,
+              "y": 16.0
+            }
+          ],
+          "holes": [],
+          "authority": {
+            "kind": "exact_polygon"
+          }
+        }
+      ],
+      "quantity": 1,
+      "pivot_mm": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "allowed_rotations_deg": [
+        0,
+        90
+      ]
+    },
+    {
+      "piece_id": "r7",
+      "member_ids": [
+        "r7-source"
+      ],
+      "group_id": null,
+      "regions": [
+        {
+          "outer": [
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 12.0,
+              "y": 0.0
+            },
+            {
+              "x": 12.0,
+              "y": 42.0
+            },
+            {
+              "x": 0.0,
+              "y": 42.0
+            }
+          ],
+          "holes": [],
+          "authority": {
+            "kind": "exact_polygon"
+          }
+        }
+      ],
+      "quantity": 1,
+      "pivot_mm": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "allowed_rotations_deg": [
+        0,
+        90
+      ]
+    },
+    {
+      "piece_id": "r8",
+      "member_ids": [
+        "r8-source"
+      ],
+      "group_id": null,
+      "regions": [
+        {
+          "outer": [
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 25.0,
+              "y": 0.0
+            },
+            {
+              "x": 25.0,
+              "y": 25.0
+            },
+            {
+              "x": 0.0,
+              "y": 25.0
+            }
+          ],
+          "holes": [],
+          "authority": {
+            "kind": "exact_polygon"
+          }
+        }
+      ],
+      "quantity": 1,
+      "pivot_mm": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "allowed_rotations_deg": [
+        0,
+        90
+      ]
+    },
+    {
+      "piece_id": "r9",
+      "member_ids": [
+        "r9-source"
+      ],
+      "group_id": null,
+      "regions": [
+        {
+          "outer": [
+            {
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "x": 15.0,
+              "y": 0.0
+            },
+            {
+              "x": 15.0,
+              "y": 30.0
+            },
+            {
+              "x": 0.0,
+              "y": 30.0
+            }
+          ],
+          "holes": [],
+          "authority": {
+            "kind": "exact_polygon"
+          }
+        }
+      ],
+      "quantity": 1,
+      "pivot_mm": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "allowed_rotations_deg": [
+        0,
+        90
+      ]
+    }
+  ],
+  "sheets": [
+    {
+      "sheet_id": "stock",
+      "size_mm": [
+        120.0,
+        100.0
+      ],
+      "quantity": 3,
+      "obstacles": []
+    }
+  ],
+  "options": {
+    "prefer_common_lines": false,
+    "spacing_mm": 1.0,
+    "edge_margin_mm": 2.0,
+    "allow_parts_in_holes": false,
+    "incomplete_policy": "reject_partial",
+    "max_pages": 3,
+    "max_candidates": 2000000,
+    "max_axis_candidates": 96
+  },
+  "work_budget": {
+    "max_input_bytes": 67108864,
+    "max_vertices": 2000000,
+    "max_search_time_ms": 3000,
+    "max_strategies": 4
+  }
+}

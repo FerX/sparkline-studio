@@ -1,0 +1,105 @@
+[package]
+name = "sparkline-studio"
+version = "0.2.0"
+edition = "2021"
+rust-version = "1.96"
+license = "AGPL-3.0-only"
+description = "Native desktop application to draw, prepare and send jobs to laser cutters and engravers"
+repository = "https://github.com/FerX/sparkline-studio"
+
+[workspace]
+members = ["engine"]
+exclude = ["extensions/box-design", "extensions/nesting", "scripting-runtime", "pdf-runtime", "vendor/i_tree", "vendor/eframe", "vendor/zbus_xml"]
+resolver = "2"
+
+[patch.crates-io]
+# AT-SPI XML parser update, see vendor/zbus_xml/patch-provenance.json.
+zbus_xml = { path = "vendor/zbus_xml" }
+# Minimal checked-index security backport; see vendor/i_tree/patch-provenance.json.
+i_tree = { path = "vendor/i_tree" }
+# Per-window AccessKit in the Glow backend; see vendor/eframe/patch-provenance.json.
+eframe = { path = "vendor/eframe" }
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.81"
+license = "AGPL-3.0-only"
+
+[workspace.dependencies]
+serde = { version = "=1.0.228", features = ["derive", "rc"] }
+sha2 = "=0.10.8"
+
+[dependencies]
+ring = "=0.17.14"
+zip = { version = "=9.4.2", default-features = false }
+tempfile = "=3.27.0"
+rusqlite = { version = "=0.41.0", default-features = false, features = ["bundled", "cache"] }
+sparkline-box-design = { path = "extensions/box-design/box_design" }
+sparkline-nesting = { path = "extensions/nesting/crates/sparkline-nesting" }
+sys-locale = "=0.3.2"
+getrandom = "=0.4.3"
+subtle = "=2.6.1"
+eframe = { version = "=0.31.1", default-features = false, features = ["default_fonts", "glow", "accesskit", "x11", "wayland"] }
+kurbo = "=0.13.1"
+earcutr = "=0.4.3"
+resvg = { version = "=0.49.0", default-features = false, features = ["raster-images"] }
+image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg"] }
+png = "=0.18.1"
+rfd = "=0.16.1"
+arboard = { version = "=3.7.0", default-features = false, features = ["image-data"] }
+roxmltree = "=0.21.2"
+svgtypes = "=0.16.1"
+vtracer = "=1.0.0-alpha.4"
+qrcodegen = "=1.8.0"
+ureq = { version = "=3.1.4", default-features = false, features = ["rustls", "gzip", "json"] }
+serialport = { version = "=4.10.1", default-features = false }
+barcoders = { version = "=2.0.0", default-features = false }
+base64 = "=0.22.1"
+harfrust = "=0.15.0"
+fontdb = "=0.23.0"
+skrifa = "=0.49.0"
+i_overlay = { version = "=9.1.0", default-features = false }
+serde.workspace = true
+serde_json = { version = "=1.0.157", features = ["float_roundtrip"] }
+sha2.workspace = true
+sparkline-engine = { path = "engine" }
+keyring = { version = "=3.6.3", default-features = false, features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust", "vendored"] }
+pdf-writer = "=0.14.0"
+flate2 = "=1.1.10"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { version = "=0.5.3", default-features = false, features = ["std"] }
+objc2-foundation = { version = "=0.2.2", default-features = false, features = ["std"] }
+objc2-app-kit = { version = "=0.2.2", default-features = false, features = ["std", "NSApplication", "NSCell", "NSEvent", "NSImage", "NSMenu", "NSMenuItem", "NSResponder"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading", "Win32_Storage_FileSystem", "Win32_System_LibraryLoader"] }
+
+[profile.dev]
+debug = 0
+incremental = false
+# The nesting search and its verifier are compute-bound. Development copies
+# optimize them too, so a trial answers as fast as the shipped application.
+[profile.dev.package.sparkline-nesting]
+opt-level = 3
+[profile.dev.package.geo]
+opt-level = 3
+[profile.dev.package.geo-types]
+opt-level = 3
+[profile.dev.package.i_overlay]
+opt-level = 3
+[profile.dev.package.i_float]
+opt-level = 3
+[profile.dev.package.i_shape]
+opt-level = 3
+[profile.dev.package.i_tree]
+opt-level = 3
+[profile.dev.package.i_key_sort]
+opt-level = 3
+[profile.dev.package.robust]
+opt-level = 3
+[profile.release]
+debug = 0
+strip = true
+lto = "thin"

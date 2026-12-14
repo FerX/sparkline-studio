@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>SparkLine</title>
+  <desc>Approved orange open-S mark, soft letter shadow and ivory spark. Original project artwork.</desc>
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.86" y2="1">
+      <stop offset="0" stop-color="#ff9027"/><stop offset="0.36" stop-color="#f75a0b"/><stop offset="1" stop-color="#a72b05"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0.6" y2="1">
+      <stop offset="0" stop-color="#ffdc8c"/><stop offset="0.45" stop-color="#ff761e"/><stop offset="1" stop-color="#97300c"/>
+    </linearGradient>
+    <radialGradient id="ground"><stop offset="0" stop-color="#51331c" stop-opacity="0.22"/><stop offset="0.66" stop-color="#51331c" stop-opacity="0.10"/><stop offset="1" stop-color="#51331c" stop-opacity="0"/></radialGradient>
+    <radialGradient id="spark"><stop offset="0" stop-color="#ffffff"/><stop offset="0.5" stop-color="#fff8cf"/><stop offset="1" stop-color="#ffe292"/></radialGradient>
+    <path id="letter" d="M500 180 L748 323 V405 L500 263 L296 382 V434 L717 642 V763 L649 768 V691 L228 483 V344 Z M228 679 L438 810 L704 796 L438 864 L228 752 Z"/>
+  </defs>
+  <ellipse cx="512" cy="912" rx="467" ry="99" fill="url(#ground)"/>
+  <rect x="85" y="70" width="854" height="854" rx="179" fill="url(#tile)" stroke="#d94a08" stroke-width="4"/>
+  <rect x="89" y="74" width="846" height="846" rx="175" fill="none" stroke="url(#rim)" stroke-width="3"/>
+  <g id="brand-mark" transform="translate(40.96 22.96) scale(0.92)">
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(-8 -3)" fill="#542006" opacity="0.000041"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(-8 3)" fill="#542006" opacity="0.000257"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(-8 9)" fill="#542006" opacity="0.000775"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(-8 15)" fill="#542006" opacity="0.001119"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(-8 21)" fill="#542006" opacity="0.000775"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(-8 27)" fill="#542006" opacity="0.000257"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(-8 33)" fill="#542006" opacity="0.000041"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(-2 -3)" fill="#542006" opacity="0.000257"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(-2 3)" fill="#542006" opacity="0.001616"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(-2 9)" fill="#542006" opacity="0.004863"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(-2 15)" fill="#542006" opacity="0.007022"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(-2 21)" fill="#542006" opacity="0.004863"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(-2 27)" fill="#542006" opacity="0.001616"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(-2 33)" fill="#542006" opacity="0.000257"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(4 -3)" fill="#542006" opacity="0.000775"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(4 3)" fill="#542006" opacity="0.004863"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(4 9)" fill="#542006" opacity="0.014640"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(4 15)" fill="#542006" opacity="0.021139"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(4 21)" fill="#542006" opacity="0.014640"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(4 27)" fill="#542006" opacity="0.004863"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(4 33)" fill="#542006" opacity="0.000775"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(10 -3)" fill="#542006" opacity="0.001119"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(10 3)" fill="#542006" opacity="0.007022"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(10 9)" fill="#542006" opacity="0.021139"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(10 15)" fill="#542006" opacity="0.030523"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(10 21)" fill="#542006" opacity="0.021139"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(10 27)" fill="#542006" opacity="0.007022"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(10 33)" fill="#542006" opacity="0.001119"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(16 -3)" fill="#542006" opacity="0.000775"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(16 3)" fill="#542006" opacity="0.004863"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(16 9)" fill="#542006" opacity="0.014640"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(16 15)" fill="#542006" opacity="0.021139"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(16 21)" fill="#542006" opacity="0.014640"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(16 27)" fill="#542006" opacity="0.004863"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(16 33)" fill="#542006" opacity="0.000775"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(22 -3)" fill="#542006" opacity="0.000257"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(22 3)" fill="#542006" opacity="0.001616"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(22 9)" fill="#542006" opacity="0.004863"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(22 15)" fill="#542006" opacity="0.007022"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(22 21)" fill="#542006" opacity="0.004863"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(22 27)" fill="#542006" opacity="0.001616"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(22 33)" fill="#542006" opacity="0.000257"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(28 -3)" fill="#542006" opacity="0.000041"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(28 3)" fill="#542006" opacity="0.000257"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(28 9)" fill="#542006" opacity="0.000775"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(28 15)" fill="#542006" opacity="0.001119"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(28 21)" fill="#542006" opacity="0.000775"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(28 27)" fill="#542006" opacity="0.000257"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(28 33)" fill="#542006" opacity="0.000041"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(10 15)" fill="#542006" stroke="#542006" stroke-width="42" stroke-linejoin="round" opacity="0.012"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(10 15)" fill="#542006" stroke="#542006" stroke-width="34" stroke-linejoin="round" opacity="0.018"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(10 15)" fill="#542006" stroke="#542006" stroke-width="26" stroke-linejoin="round" opacity="0.025"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(10 15)" fill="#542006" stroke="#542006" stroke-width="18" stroke-linejoin="round" opacity="0.035"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(10 15)" fill="#542006" stroke="#542006" stroke-width="10" stroke-linejoin="round" opacity="0.05"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" transform="translate(10 15)" fill="#542006" stroke="#542006" stroke-width="2" stroke-linejoin="round" opacity="0.1"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#letter" fill="#ffffff"/>
+  <path d="M753 706 C762 781 770 790 841 799 C770 808 762 818 753 890 C744 818 735 808 665 799 C735 790 744 781 753 706 Z" fill="url(#spark)"/>
+  </g>
+</svg>

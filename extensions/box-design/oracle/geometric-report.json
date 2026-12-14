@@ -1,0 +1,1924 @@
+{
+  "cases": [
+    {
+      "all_equivalent_within_tolerance": true,
+      "case": "lid-none",
+      "equivalent_role_count": 7,
+      "max_boundary_hausdorff_mm": 1.4210854715202004e-14,
+      "max_symmetric_difference_mm2": 1.3642420526593924e-12,
+      "role_count": 7,
+      "roles": [
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 1.4210854715202004e-14,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 11052.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 11052.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 5.115907697472721e-13,
+              "symmetric_difference_ratio": 4.628942903974594e-17
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "back_wall",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 1.4210854715202004e-14,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 22212.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 22212.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 1.3642420526593924e-12,
+              "symmetric_difference_ratio": 6.141914517645383e-17
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "floor",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 1.4210854715202004e-14,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 11052.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 11052.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 5.115907697472721e-13,
+              "symmetric_difference_ratio": 4.628942903974594e-17
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "front_wall",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 1.4210854715202004e-14,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 8289.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 8289.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 6.394884621840902e-13,
+              "symmetric_difference_ratio": 7.714904839957656e-17
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "horizontal_divider",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 7.105427357601002e-15,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 7506.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 7506.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "left_wall",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 7.105427357601002e-15,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 7506.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 7506.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "right_wall",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 0.0,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 5584.5,
+              "legacy_index": 0,
+              "rust_area_mm2": 5584.5,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            },
+            {
+              "boundary_hausdorff_mm": 0.0,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 5584.5,
+              "legacy_index": 1,
+              "rust_area_mm2": 5584.5,
+              "rust_index": 1,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 2,
+          "role": "vertical_divider",
+          "rust_count": 2
+        }
+      ]
+    },
+    {
+      "all_equivalent_within_tolerance": true,
+      "case": "lid-flat",
+      "equivalent_role_count": 9,
+      "max_boundary_hausdorff_mm": 5.684341886080802e-14,
+      "max_symmetric_difference_mm2": 4.732214620162267e-12,
+      "role_count": 9,
+      "roles": [
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 5.684341886080802e-14,
+              "dimension_delta_mm": 5.684341886080802e-14,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 11051.999999999996,
+              "legacy_index": 0,
+              "rust_area_mm2": 11052.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 4.604316927725449e-12,
+              "symmetric_difference_ratio": 4.1660486135771345e-16
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "back_wall",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 1.4210854715202004e-14,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 22212.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 22212.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 1.3642420526593924e-12,
+              "symmetric_difference_ratio": 6.141914517645383e-17
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "floor",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 5.684341886080802e-14,
+              "dimension_delta_mm": 5.684341886080802e-14,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 11051.999999999996,
+              "legacy_index": 0,
+              "rust_area_mm2": 11052.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 4.604316927725449e-12,
+              "symmetric_difference_ratio": 4.1660486135771345e-16
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "front_wall",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 5.684341886080802e-14,
+              "dimension_delta_mm": 5.684341886080802e-14,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 8288.999999999996,
+              "legacy_index": 0,
+              "rust_area_mm2": 8289.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 4.732214620162267e-12,
+              "symmetric_difference_ratio": 5.709029581568666e-16
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "horizontal_divider",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 7.105427357601002e-15,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 7506.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 7506.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "left_wall",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 1.4210854715202004e-14,
+              "dimension_delta_mm": 1.4210854715202004e-14,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 21540.040000000005,
+              "legacy_index": 0,
+              "rust_area_mm2": 21540.04,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 2.5551116777933204e-12,
+              "symmetric_difference_ratio": 1.1862149177964944e-16
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "lid_bottom",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 0.0,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 23436.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 23436.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "lid_top",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 7.105427357601002e-15,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 7506.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 7506.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "right_wall",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 0.0,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 5584.5,
+              "legacy_index": 0,
+              "rust_area_mm2": 5584.5,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            },
+            {
+              "boundary_hausdorff_mm": 0.0,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 5584.5,
+              "legacy_index": 1,
+              "rust_area_mm2": 5584.5,
+              "rust_index": 1,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 2,
+          "role": "vertical_divider",
+          "rust_count": 2
+        }
+      ]
+    },
+    {
+      "all_equivalent_within_tolerance": true,
+      "case": "lid-overthetop",
+      "equivalent_role_count": 9,
+      "max_boundary_hausdorff_mm": 3.552713678800501e-14,
+      "max_symmetric_difference_mm2": 1.3642420526593924e-12,
+      "role_count": 9,
+      "roles": [
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 1.4210854715202004e-14,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 11052.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 11052.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 5.115907697472721e-13,
+              "symmetric_difference_ratio": 4.628942903974594e-17
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "back_wall",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 1.4210854715202004e-14,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 22212.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 22212.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 1.3642420526593924e-12,
+              "symmetric_difference_ratio": 6.141914517645383e-17
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "floor",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 1.4210854715202004e-14,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 11052.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 11052.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 5.115907697472721e-13,
+              "symmetric_difference_ratio": 4.628942903974594e-17
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "front_wall",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 1.4210854715202004e-14,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 8289.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 8289.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 6.394884621840902e-13,
+              "symmetric_difference_ratio": 7.714904839957656e-17
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "horizontal_divider",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 7.105427357601002e-15,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 7506.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 7506.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "left_wall",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 7.105427357601002e-15,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 2578.5000000000005,
+              "legacy_index": 0,
+              "rust_area_mm2": 2578.5000000000005,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 1.7053025658242404e-13,
+              "symmetric_difference_ratio": 6.613544951810122e-17
+            },
+            {
+              "boundary_hausdorff_mm": 7.105427357601002e-15,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 2578.5000000000005,
+              "legacy_index": 1,
+              "rust_area_mm2": 2578.5000000000005,
+              "rust_index": 2,
+              "symmetric_difference_mm2": 1.7053025658242404e-13,
+              "symmetric_difference_ratio": 6.613544951810122e-17
+            },
+            {
+              "boundary_hausdorff_mm": 7.105427357601002e-15,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 1750.5,
+              "legacy_index": 2,
+              "rust_area_mm2": 1750.5000000000002,
+              "rust_index": 1,
+              "symmetric_difference_mm2": 1.7053025658242404e-13,
+              "symmetric_difference_ratio": 9.741802718219025e-17
+            },
+            {
+              "boundary_hausdorff_mm": 7.105427357601002e-15,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 1750.5,
+              "legacy_index": 3,
+              "rust_area_mm2": 1750.5000000000002,
+              "rust_index": 3,
+              "symmetric_difference_mm2": 1.7053025658242404e-13,
+              "symmetric_difference_ratio": 9.741802718219025e-17
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 4,
+          "role": "lid_side",
+          "rust_count": 4
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 3.552713678800501e-14,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 24429.690000000013,
+              "legacy_index": 0,
+              "rust_area_mm2": 24429.690000000017,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 1.156408302449563e-12,
+              "symmetric_difference_ratio": 4.7336184063308304e-17
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "lid_top",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 7.105427357601002e-15,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 7506.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 7506.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "right_wall",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 0.0,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 5584.5,
+              "legacy_index": 0,
+              "rust_area_mm2": 5584.5,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            },
+            {
+              "boundary_hausdorff_mm": 0.0,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 5584.5,
+              "legacy_index": 1,
+              "rust_area_mm2": 5584.5,
+              "rust_index": 1,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 2,
+          "role": "vertical_divider",
+          "rust_count": 2
+        }
+      ]
+    },
+    {
+      "all_equivalent_within_tolerance": true,
+      "case": "lid-ontop",
+      "equivalent_role_count": 10,
+      "max_boundary_hausdorff_mm": 0.00015248394267292027,
+      "max_symmetric_difference_mm2": 0.0006701857939820841,
+      "role_count": 10,
+      "roles": [
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 1.4210854715202004e-14,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 11052.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 11052.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 5.115907697472721e-13,
+              "symmetric_difference_ratio": 4.628942903974594e-17
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "back_wall",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 1.4210854715202004e-14,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 22212.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 22212.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 1.3642420526593924e-12,
+              "symmetric_difference_ratio": 6.141914517645383e-17
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "floor",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 1.4210854715202004e-14,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 11052.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 11052.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 5.115907697472721e-13,
+              "symmetric_difference_ratio": 4.628942903974594e-17
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "front_wall",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 1.4210854715202004e-14,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 8289.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 8289.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 6.394884621840902e-13,
+              "symmetric_difference_ratio": 7.714904839957656e-17
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "horizontal_divider",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 7.105427357601002e-15,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 7506.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 7506.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "left_wall",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 0.0,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 2502.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 2502.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            },
+            {
+              "boundary_hausdorff_mm": 0.0,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 2502.0,
+              "legacy_index": 1,
+              "rust_area_mm2": 2502.0,
+              "rust_index": 2,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            },
+            {
+              "boundary_hausdorff_mm": 0.0,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 1674.0,
+              "legacy_index": 2,
+              "rust_area_mm2": 1674.0,
+              "rust_index": 1,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            },
+            {
+              "boundary_hausdorff_mm": 0.0,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 1674.0,
+              "legacy_index": 3,
+              "rust_area_mm2": 1674.0,
+              "rust_index": 3,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 4,
+          "role": "lid_side",
+          "rust_count": 4
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 0.00015248394266662762,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 212.1361296895468,
+              "legacy_index": 0,
+              "rust_area_mm2": 212.13653612528452,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 0.0006701857939820841,
+              "symmetric_difference_ratio": 3.159219087023665e-06
+            },
+            {
+              "boundary_hausdorff_mm": 0.00015248394266662762,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 212.1361296895468,
+              "legacy_index": 1,
+              "rust_area_mm2": 212.13653612528452,
+              "rust_index": 1,
+              "symmetric_difference_mm2": 0.0006701857939820841,
+              "symmetric_difference_ratio": 3.159219087023665e-06
+            },
+            {
+              "boundary_hausdorff_mm": 0.00015248394266662762,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 212.13612968954678,
+              "legacy_index": 2,
+              "rust_area_mm2": 212.13653612528452,
+              "rust_index": 2,
+              "symmetric_difference_mm2": 0.0006701857939699244,
+              "symmetric_difference_ratio": 3.159219086966345e-06
+            },
+            {
+              "boundary_hausdorff_mm": 0.00015248394267292027,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 212.13612968954675,
+              "legacy_index": 3,
+              "rust_area_mm2": 212.13653612528452,
+              "rust_index": 3,
+              "symmetric_difference_mm2": 0.0006701857939622707,
+              "symmetric_difference_ratio": 3.159219086930266e-06
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 4,
+          "role": "lid_support",
+          "rust_count": 4
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 0.0,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 22428.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 22428.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "lid_top",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 7.105427357601002e-15,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 7506.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 7506.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "right_wall",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 0.0,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 5584.5,
+              "legacy_index": 0,
+              "rust_area_mm2": 5584.5,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            },
+            {
+              "boundary_hausdorff_mm": 0.0,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 5584.5,
+              "legacy_index": 1,
+              "rust_area_mm2": 5584.5,
+              "rust_index": 1,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 2,
+          "role": "vertical_divider",
+          "rust_count": 2
+        }
+      ]
+    },
+    {
+      "all_equivalent_within_tolerance": true,
+      "case": "lid-flatbrim",
+      "equivalent_role_count": 9,
+      "max_boundary_hausdorff_mm": 2.842170943040401e-14,
+      "max_symmetric_difference_mm2": 1.5774048733874224e-12,
+      "role_count": 9,
+      "roles": [
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 1.4210854715202004e-14,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 11052.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 11052.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 5.115907697472721e-13,
+              "symmetric_difference_ratio": 4.628942903974594e-17
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "back_wall",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 1.4210854715202004e-14,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 22212.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 22212.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 1.3642420526593924e-12,
+              "symmetric_difference_ratio": 6.141914517645383e-17
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "floor",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 1.4210854715202004e-14,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 11052.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 11052.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 5.115907697472721e-13,
+              "symmetric_difference_ratio": 4.628942903974594e-17
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "front_wall",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 1.4210854715202004e-14,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 8289.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 8289.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 6.394884621840902e-13,
+              "symmetric_difference_ratio": 7.714904839957656e-17
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "horizontal_divider",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 7.105427357601002e-15,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 7506.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 7506.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "left_wall",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 2.842170943040401e-14,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 791.4,
+              "legacy_index": 0,
+              "rust_area_mm2": 791.4000000000001,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 1.5774048733874224e-12,
+              "symmetric_difference_ratio": 1.9931828069085445e-15
+            },
+            {
+              "boundary_hausdorff_mm": 2.842170943040401e-14,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 791.4,
+              "legacy_index": 1,
+              "rust_area_mm2": 791.4000000000001,
+              "rust_index": 2,
+              "symmetric_difference_mm2": 1.5774048733874224e-12,
+              "symmetric_difference_ratio": 1.9931828069085445e-15
+            },
+            {
+              "boundary_hausdorff_mm": 2.842170943040401e-14,
+              "dimension_delta_mm": 1.4210854715202004e-14,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 485.4000000000001,
+              "legacy_index": 2,
+              "rust_area_mm2": 485.4,
+              "rust_index": 1,
+              "symmetric_difference_mm2": 1.0231815394945443e-12,
+              "symmetric_difference_ratio": 2.107914172835896e-15
+            },
+            {
+              "boundary_hausdorff_mm": 2.842170943040401e-14,
+              "dimension_delta_mm": 1.4210854715202004e-14,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 485.4000000000001,
+              "legacy_index": 3,
+              "rust_area_mm2": 485.4,
+              "rust_index": 3,
+              "symmetric_difference_mm2": 1.0231815394945443e-12,
+              "symmetric_difference_ratio": 2.107914172835896e-15
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 4,
+          "role": "lid_brim",
+          "rust_count": 4
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 7.32410687763558e-15,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 22644.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 22644.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 6.687983500341943e-13,
+              "symmetric_difference_ratio": 2.953534490523734e-17
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "lid_top",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 7.105427357601002e-15,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 7506.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 7506.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "right_wall",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 0.0,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 5584.5,
+              "legacy_index": 0,
+              "rust_area_mm2": 5584.5,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            },
+            {
+              "boundary_hausdorff_mm": 0.0,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 5584.5,
+              "legacy_index": 1,
+              "rust_area_mm2": 5584.5,
+              "rust_index": 1,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 2,
+          "role": "vertical_divider",
+          "rust_count": 2
+        }
+      ]
+    },
+    {
+      "all_equivalent_within_tolerance": true,
+      "case": "lid-flatfang",
+      "equivalent_role_count": 9,
+      "max_boundary_hausdorff_mm": 1.4210854715202004e-14,
+      "max_symmetric_difference_mm2": 1.3642420526593924e-12,
+      "role_count": 9,
+      "roles": [
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 1.4210854715202004e-14,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 11052.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 11052.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 5.115907697472721e-13,
+              "symmetric_difference_ratio": 4.628942903974594e-17
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "back_wall",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 1.4210854715202004e-14,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 22212.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 22212.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 1.3642420526593924e-12,
+              "symmetric_difference_ratio": 6.141914517645383e-17
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "floor",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 1.4210854715202004e-14,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 11052.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 11052.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 5.115907697472721e-13,
+              "symmetric_difference_ratio": 4.628942903974594e-17
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "front_wall",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 1.4210854715202004e-14,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 8289.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 8289.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 6.394884621840902e-13,
+              "symmetric_difference_ratio": 7.714904839957656e-17
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "horizontal_divider",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 7.105427357601002e-15,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 7506.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 7506.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "left_wall",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 0.0,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 18.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 18.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            },
+            {
+              "boundary_hausdorff_mm": 0.0,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 18.0,
+              "legacy_index": 1,
+              "rust_area_mm2": 18.0,
+              "rust_index": 1,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            },
+            {
+              "boundary_hausdorff_mm": 0.0,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 18.0,
+              "legacy_index": 2,
+              "rust_area_mm2": 18.0,
+              "rust_index": 2,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            },
+            {
+              "boundary_hausdorff_mm": 0.0,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 18.0,
+              "legacy_index": 3,
+              "rust_area_mm2": 18.0,
+              "rust_index": 3,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 4,
+          "role": "lid_fang",
+          "rust_count": 4
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 2.5121479338940403e-15,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 23400.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 23400.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 3.197442310920451e-14,
+              "symmetric_difference_ratio": 1.3664283380001927e-18
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "lid_top",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 7.105427357601002e-15,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 7506.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 7506.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "right_wall",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 0.0,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 5584.5,
+              "legacy_index": 0,
+              "rust_area_mm2": 5584.5,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            },
+            {
+              "boundary_hausdorff_mm": 0.0,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 5584.5,
+              "legacy_index": 1,
+              "rust_area_mm2": 5584.5,
+              "rust_index": 1,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 2,
+          "role": "vertical_divider",
+          "rust_count": 2
+        }
+      ]
+    },
+    {
+      "all_equivalent_within_tolerance": true,
+      "case": "lid-inset",
+      "equivalent_role_count": 8,
+      "max_boundary_hausdorff_mm": 0.0003726771140385531,
+      "max_symmetric_difference_mm2": 0.01140600202504857,
+      "role_count": 8,
+      "roles": [
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 1.4210854715202004e-14,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 11052.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 11052.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 5.115907697472721e-13,
+              "symmetric_difference_ratio": 4.628942903974594e-17
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "back_wall",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 1.4210854715202004e-14,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 22212.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 22212.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 1.3642420526593924e-12,
+              "symmetric_difference_ratio": 6.141914517645383e-17
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "floor",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 1.4210854715202004e-14,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 11052.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 11052.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 5.115907697472721e-13,
+              "symmetric_difference_ratio": 4.628942903974594e-17
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "front_wall",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 1.4210854715202004e-14,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 8289.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 8289.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 6.394884621840902e-13,
+              "symmetric_difference_ratio": 7.714904839957656e-17
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "horizontal_divider",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 7.105427357601002e-15,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 7506.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 7506.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "left_wall",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 0.0003726771140385531,
+              "dimension_delta_mm": 1.4210854715202004e-14,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 20668.811689722577,
+              "legacy_index": 0,
+              "rust_area_mm2": 20668.804058944937,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 0.01140600202504857,
+              "symmetric_difference_ratio": 5.518460468978061e-07
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "lid_top",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 7.105427357601002e-15,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 7506.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 7506.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "right_wall",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 0.0,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 5584.5,
+              "legacy_index": 0,
+              "rust_area_mm2": 5584.5,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            },
+            {
+              "boundary_hausdorff_mm": 0.0,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 5584.5,
+              "legacy_index": 1,
+              "rust_area_mm2": 5584.5,
+              "rust_index": 1,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 2,
+          "role": "vertical_divider",
+          "rust_count": 2
+        }
+      ]
+    },
+    {
+      "all_equivalent_within_tolerance": true,
+      "case": "partition-tree",
+      "equivalent_role_count": 7,
+      "max_boundary_hausdorff_mm": 7.105427357601002e-15,
+      "max_symmetric_difference_mm2": 0.0,
+      "role_count": 7,
+      "roles": [
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 0.0,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 11106.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 11106.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "back_wall",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 0.0,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 22464.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 22464.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "floor",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 0.0,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 11106.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 11106.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "front_wall",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 0.0,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 4198.5,
+              "legacy_index": 0,
+              "rust_area_mm2": 4198.5,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "horizontal_divider",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 0.0,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 7560.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 7560.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "left_wall",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 7.105427357601002e-15,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 7506.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 7506.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "right_wall",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 7.105427357601002e-15,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 5598.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 5598.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "vertical_divider",
+          "rust_count": 1
+        }
+      ]
+    },
+    {
+      "all_equivalent_within_tolerance": true,
+      "case": "wall-mask",
+      "equivalent_role_count": 7,
+      "max_boundary_hausdorff_mm": 7.105427357601002e-15,
+      "max_symmetric_difference_mm2": 0.0,
+      "role_count": 7,
+      "roles": [
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 0.0,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 11160.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 11160.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "back_wall",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 0.0,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 22428.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 22428.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "floor",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 0.0,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 11106.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 11106.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "front_wall",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 0.0,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 8370.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 8370.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "horizontal_divider",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 7.105427357601002e-15,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 7506.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 7506.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "left_wall",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 7.105427357601002e-15,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 7506.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 7506.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "right_wall",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 0.0,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 2812.5,
+              "legacy_index": 0,
+              "rust_area_mm2": 2812.5,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "vertical_divider",
+          "rust_count": 1
+        }
+      ]
+    },
+    {
+      "all_equivalent_within_tolerance": true,
+      "case": "joint-clearance",
+      "equivalent_role_count": 7,
+      "max_boundary_hausdorff_mm": 4.263256414560601e-14,
+      "max_symmetric_difference_mm2": 2.8137492336099935e-12,
+      "role_count": 7,
+      "roles": [
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 4.263256414560601e-14,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 11040.96,
+              "legacy_index": 0,
+              "rust_area_mm2": 11040.96,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 2.2325252757582303e-12,
+              "symmetric_difference_ratio": 2.0220390942075965e-16
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "back_wall",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 2.1316282072803006e-14,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 22136.480000000058,
+              "legacy_index": 0,
+              "rust_area_mm2": 22136.479999999945,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 2.8137492336099935e-12,
+              "symmetric_difference_ratio": 1.271091534701988e-16
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "floor",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 1.5888218580782548e-14,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 11040.96,
+              "legacy_index": 0,
+              "rust_area_mm2": 11040.96,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 7.787548383930679e-13,
+              "symmetric_difference_ratio": 7.053325420915102e-17
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "front_wall",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 1.4210854715202004e-14,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 8289.0,
+              "legacy_index": 0,
+              "rust_area_mm2": 8289.0,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 6.394884621840902e-13,
+              "symmetric_difference_ratio": 7.714904839957656e-17
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "horizontal_divider",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 1.0048591735576161e-14,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 7495.679999999998,
+              "legacy_index": 0,
+              "rust_area_mm2": 7495.68,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 5.876188424736025e-13,
+              "symmetric_difference_ratio": 7.83943341329409e-17
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "left_wall",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 2.842170943040401e-14,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 7495.679999999998,
+              "legacy_index": 0,
+              "rust_area_mm2": 7495.68,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 1.3805845355818725e-12,
+              "symmetric_difference_ratio": 1.841840280777558e-16
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 1,
+          "role": "right_wall",
+          "rust_count": 1
+        },
+        {
+          "comparisons": [
+            {
+              "boundary_hausdorff_mm": 0.0,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 5584.5,
+              "legacy_index": 0,
+              "rust_area_mm2": 5584.5,
+              "rust_index": 0,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            },
+            {
+              "boundary_hausdorff_mm": 0.0,
+              "dimension_delta_mm": 0.0,
+              "equivalent_within_tolerance": true,
+              "legacy_area_mm2": 5584.5,
+              "legacy_index": 1,
+              "rust_area_mm2": 5584.5,
+              "rust_index": 1,
+              "symmetric_difference_mm2": 0.0,
+              "symmetric_difference_ratio": 0.0
+            }
+          ],
+          "equivalent_within_tolerance": true,
+          "legacy_count": 2,
+          "role": "vertical_divider",
+          "rust_count": 2
+        }
+      ]
+    }
+  ],
+  "legacy_revision": "d09a07ea464f674fc320a88426c033ee7ddfe691",
+  "method": "material polygons: outer boundary minus cut contours; best rigid/reflected alignment per semantic role",
+  "runtime": "operator-configured legacy Python (historical local runtime path redacted)",
+  "tolerances": {
+    "boundary_hausdorff_mm": 0.001,
+    "dimension_mm": 0.001,
+    "sampling_step_mm": 0.05,
+    "symmetric_difference_mm2": 0.02
+  }
+}

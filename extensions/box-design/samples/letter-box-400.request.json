@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "operation_id": "sample-letter-box-400",
+  "document_id": "synthetic-sample",
+  "document_revision": 1,
+  "generation": 1,
+  "definition": {
+    "width": 396.0,
+    "depth": 396.0,
+    "height": 70.0,
+    "thickness": 4.0,
+    "compartments": true,
+    "columns": 7,
+    "rows": 5,
+    "divider_height": 60.0,
+    "finger_width": 8.0,
+    "finger_space": 8.0,
+    "joint_clearance": 0.15,
+    "lid_style": "inset",
+    "lid_handle": "none",
+    "lid_clearance": 0.2,
+    "inset_openings": ["center"],
+    "assembly_references": true,
+    "reference_height": 3.0,
+    "reference_margin": 2.0
+  }
+}
