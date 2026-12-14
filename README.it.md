@@ -9,7 +9,11 @@ nesting e controlla l’anteprima. Le connessioni AI sono facoltative e il diseg
 funziona offline. La beta è in attesa di riscontri degli utenti. Conserva gli
 originali e verifica i livelli e le lavorazioni dopo ogni importazione.
 
-[Download](https://github.com/FerX/sparkline-studio/releases) · [Guida](https://ferx.github.io/sparkline-studio-site/) · [Mappa dei sorgenti](docs/README.it.md) · [Contributi](CONTRIBUTING.it.md) · [Sicurezza](SECURITY.it.md)
+[Download](https://ferx.github.io/sparkline-studio-site/download/) · [Guida](https://ferx.github.io/sparkline-studio-site/) · [Mappa dei sorgenti](docs/README.it.md) · [Contributi](CONTRIBUTING.it.md) · [Sicurezza](SECURITY.it.md)
+
+[Verifiche della beta 770](docs/releases/770.it.md) · [Sorgenti della build](https://github.com/FerX/sparkline-studio/tree/v0.2.0-beta.770)
+
+![Disegno di una targa con orologio, testo e forme su un foglio di compensato](https://ferx.github.io/sparkline-studio-site/static/img/screens/it/light/main.jpg)
 
 ## Prova la beta
 
@@ -22,6 +26,11 @@ spiegano come scegliere l’architettura, controllare le firme e aggiornare.
 sistema operativo e passi per riprodurlo. Usa un progetto di esempio senza dati personali.
 
 ## Avvio dai sorgenti
+
+```sh
+git clone https://github.com/FerX/sparkline-studio.git
+cd sparkline-studio
+```
 
 Installa Git, Rustup e un compilatore C. Su macOS servono gli strumenti da
 riga di comando di Xcode. Su Debian installa build-essential, pkg-config,

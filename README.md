@@ -9,7 +9,11 @@ preview. AI connections are optional. The drawing tools work offline.
 This beta needs user feedback. Keep original files and check imported layers and
 processing settings before use.
 
-[Downloads](https://github.com/FerX/sparkline-studio/releases) · [User guide](https://ferx.github.io/sparkline-studio-site/en/) · [Source map](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+[Downloads](https://ferx.github.io/sparkline-studio-site/en/download/) · [User guide](https://ferx.github.io/sparkline-studio-site/en/) · [Source map](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+
+[Beta 770 verification](docs/releases/770.md) · [Exact build source](https://github.com/FerX/sparkline-studio/tree/v0.2.0-beta.770)
+
+![Plywood layout with a clock face, lettering and vector shapes in SparkLine Studio](https://ferx.github.io/sparkline-studio-site/static/img/screens/en/light/main.jpg)
 
 ## Try the beta
 
@@ -22,6 +26,11 @@ for architectures, signatures and update instructions.
 operating system and steps to reproduce it. Use a sample project without personal data.
 
 ## Run from source
+
+```sh
+git clone https://github.com/FerX/sparkline-studio.git
+cd sparkline-studio
+```
 
 Install Git, Rustup and a C toolchain. On macOS, install the Xcode command line
 tools. On Debian, install build-essential, pkg-config, libdbus-1-dev and libudev-dev.
