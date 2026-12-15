@@ -26,6 +26,7 @@ pub mod daily_options;
 pub(crate) mod placement;
 mod raster;
 use raster::{affine_raster, raster_request};
+mod fill_order;
 pub(crate) mod resources;
 mod route_context;
 pub mod scope;
@@ -650,18 +651,27 @@ fn dist(a: [i32; 2], b: [i32; 2]) -> f64 {
 pub(crate) fn motion_seconds(from: [i32; 2], motion: Motion) -> f64 {
     duration(from, motion)
 }
+const RAPID_MM_MIN: f64 = 6000.;
 fn duration(a: [i32; 2], m: Motion) -> f64 {
     dist(a, m.end)
         / 1000.
         / if m.kind == 0 {
-            6000.
+            RAPID_MM_MIN
         } else {
             m.feed as f64 / 1000.
         }
         * 60.
 }
+pub(crate) const OUTSIDE_PAGE_SUFFIX: &str = " exceeds the page; no partial plan was adopted";
+pub(crate) const PAGE_MOTION_ERROR: &str = "Plan coordinates exceed the page";
 fn validate_motion(m: Motion, a: [i32; 2], page: [f64; 2]) -> Result<(), String> {
-    validate_motion_policy(m, a, page, CoordinatePolicy::DeclaredBounds)
+    validate_motion_policy(m, a, page, CoordinatePolicy::DeclaredBounds).map_err(|error| {
+        if error == coordinate_policy::WORKSPACE_ERROR {
+            PAGE_MOTION_ERROR.into()
+        } else {
+            error
+        }
+    })
 }
 fn validate_motion_policy(
     m: Motion,
@@ -1625,6 +1635,10 @@ fn u32_scaled(v: f64, s: f64, label: &str, max: u32) -> Result<u32, String> {
         Ok(n as u32)
     }
 }
+// Only the f64 artwork preflight absorbs arithmetic noise. Packed motions,
+// the physical workspace and the controller retain their exact limits.
+pub(crate) const PAGE_ROUNDOFF_MM: f64 = 1e-9;
+
 fn source_bounds(d: &Document, o: &crate::document::Object) -> Result<(), String> {
     // A semantic code's quiet zone is reserved physical artwork even though it
     // has no powered geometry. Keep the complete footprint on the page.
@@ -1639,15 +1653,12 @@ fn source_bounds(d: &Document, o: &crate::document::Object) -> Result<(), String
         o.bounds()
     };
     if [b.x0, b.y0, b.x1, b.y1].iter().any(|v| !v.is_finite())
-        || b.x0 < 0.
-        || b.y0 < 0.
-        || b.x1 > d.page_size()[0]
-        || b.y1 > d.page_size()[1]
+        || b.x0 < -PAGE_ROUNDOFF_MM
+        || b.y0 < -PAGE_ROUNDOFF_MM
+        || b.x1 > d.page_size()[0] + PAGE_ROUNDOFF_MM
+        || b.y1 > d.page_size()[1] + PAGE_ROUNDOFF_MM
     {
-        Err(format!(
-            "{} exceeds the page; no partial plan was adopted",
-            o.name
-        ))
+        Err(format!("{}{OUTSIDE_PAGE_SUFFIX}", o.name))
     } else {
         Ok(())
     }
@@ -2352,71 +2363,37 @@ fn prepare_optimized_reported(
                             Some(ContentSource::Code(_))
                         ));
                     }
-                    let shared_source_id = objects.first().map_or(stable, |o| o.id);
-                    let shared_priority = objects
-                        .iter()
-                        .filter_map(|object| settings.priorities.get(&object.id))
-                        .copied()
-                        .max()
-                        .unwrap_or(0);
                     match l.fill.method {
                         FillMethod::Scan => {
-                            let proposal =
-                                fill::generate(&paths, &l.fill, 0.01, cancel).map_err(|error| {
-                                    match fill_contact_detail(&objects, &error) {
-                                        Some(detail) => stage_error(layer, stage, detail),
-                                        None => stage_error(layer, stage, error),
-                                    }
-                                })?;
-                            for region in &proposal.regions {
-                                let mut captured = Builder::capture(page);
-                                append_fill_region(
-                                    &mut captured,
-                                    region,
-                                    page[1],
-                                    l.passes,
-                                    feed,
-                                    power,
-                                    cancel,
-                                )?;
-                                let source =
-                                    region.source_path.and_then(|index| objects.get(index));
-                                let source_id = source.map_or(shared_source_id, |object| object.id);
-                                let group_id =
-                                    source.and_then(|object| source_group(doc, object.id));
-                                let priority = source
-                                    .and_then(|object| settings.priorities.get(&object.id).copied())
-                                    .unwrap_or(shared_priority);
-                                for (pass, captured, initial_start) in
-                                    split_capture_by_pass(&captured)?
-                                {
-                                    let bucket = ExecutionBucket {
-                                        layer_order: layer_order as u32,
-                                        global_repeat,
-                                        stage_order: stage_order as u32,
-                                        sub_layer_order: 0,
-                                        pass,
-                                    };
-                                    push_fixed_unit(
-                                        &mut units,
-                                        captured,
-                                        RunIdentity {
-                                            stable_id: stable,
-                                            source_id,
-                                            group_id,
-                                            priority,
-                                        },
-                                        bucket,
-                                        UnitProvenance::new(layer, stage, bucket),
-                                        FixedRouteInput {
-                                            class: AtomicClass::FillArea,
-                                            containment_outline: None,
-                                            initial_start,
-                                        },
-                                    )?;
-                                    stable += 1;
-                                }
-                            }
+                            let scan = fill_order::Scan {
+                                doc,
+                                layer,
+                                stage,
+                                paths: &paths,
+                                objects: &objects,
+                                settings: &settings,
+                                feed,
+                                power,
+                                stable,
+                                cancel,
+                                bucket: ExecutionBucket {
+                                    layer_order: layer_order as u32,
+                                    global_repeat,
+                                    stage_order: stage_order as u32,
+                                    sub_layer_order: 0,
+                                    pass: 1,
+                                },
+                            };
+                            let chosen = scan.choose(
+                                units.last(),
+                                placement,
+                                resources::sum(&[
+                                    prepared_memory.account(&units)?,
+                                    raster_thumbnail.thumb.capacity(),
+                                ])?,
+                            )?;
+                            stable += chosen.len() as u64;
+                            units.extend(chosen);
                         }
                         FillMethod::Offset => {
                             if contacts.iter().any(|trusted| *trusted) {
@@ -2450,7 +2427,11 @@ fn prepare_optimized_reported(
                                     None => stage_error(layer, stage, error),
                                 }
                             })?;
-                            for level in &proposal.levels {
+                            for (sequence, level) in proposal.levels.iter().enumerate() {
+                                let source_id = objects[level.source_path].id;
+                                let group_id = source_group(doc, source_id);
+                                let priority =
+                                    settings.priorities.get(&source_id).copied().unwrap_or(0);
                                 for path in &level.paths {
                                     for contour in split_subpaths(path)? {
                                         let points =
@@ -2461,15 +2442,15 @@ fn prepare_optimized_reported(
                                                 layer_order: layer_order as u32,
                                                 global_repeat,
                                                 stage_order: stage_order as u32,
-                                                sub_layer_order: level.index as u32,
+                                                sub_layer_order: sequence as u32,
                                                 pass,
                                             };
                                             units.push(PreparedUnit {
                                                 run: AtomicRun {
                                                     stable_id: stable,
-                                                    source_id: shared_source_id,
-                                                    group_id: None,
-                                                    priority: shared_priority,
+                                                    source_id,
+                                                    group_id,
+                                                    priority,
                                                     bucket,
                                                     kind: AtomicRunKind::Line(LineRun {
                                                         vertices: Arc::clone(&points),

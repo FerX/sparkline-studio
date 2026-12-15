@@ -164,6 +164,8 @@ pub enum Action {
     OpenRecent,
     ClearRecentProjects,
     SeparateContours,
+    ToggleEngravingAreas,
+    AdvancedDuplicate,
 }
 
 #[cfg(any(target_os = "macos", test))]
@@ -320,6 +322,8 @@ impl Action {
         Self::OpenRecent,
         Self::ClearRecentProjects,
         Self::SeparateContours,
+        Self::ToggleEngravingAreas,
+        Self::AdvancedDuplicate,
     ];
 
     pub(crate) fn from_tag(tag: isize) -> Option<Self> {

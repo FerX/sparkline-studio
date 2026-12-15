@@ -6,6 +6,7 @@
 
 use crate::{
     document::Document,
+    lbrn_import::PageFormat,
     project_storage::{self, LoadedProject, ProjectSource, SaveReceipt},
 };
 use eframe::egui;
@@ -96,6 +97,7 @@ pub(super) enum ProjectIoEvent {
 
 enum Request {
     Lbrn {
+        format: PageFormat,
         path: PathBuf,
         revision: u64,
         epoch: u64,
@@ -196,7 +198,7 @@ pub(super) struct ProjectIoController {
 }
 
 impl ProjectIoController {
-    /// Route startup, file dialog and recent paths through the same format check.
+    #[cfg(test)]
     pub(super) fn request_project(
         &mut self,
         path: PathBuf,
@@ -204,8 +206,21 @@ impl ProjectIoController {
         epoch: u64,
         purpose: OpenPurpose,
     ) {
+        self.request_with_format(path, revision, epoch, purpose, PageFormat::Drawing)
+    }
+
+    /// Route startup, file dialog and recent paths through the same format check.
+    pub(super) fn request_with_format(
+        &mut self,
+        path: PathBuf,
+        revision: u64,
+        epoch: u64,
+        purpose: OpenPurpose,
+        format: PageFormat,
+    ) {
         if is_lbrn(&path) {
             self.submit(Request::Lbrn {
+                format,
                 path,
                 revision,
                 epoch,
@@ -409,6 +424,7 @@ impl ProjectIoController {
             }
             let result = match request {
                 Request::Lbrn {
+                    format,
                     path,
                     revision,
                     epoch,
@@ -417,6 +433,7 @@ impl ProjectIoController {
                     revision,
                     epoch,
                     result: crate::lbrn_import::proposal::prepare(&path, &worker_cancel)
+                        .and_then(|proposal| proposal.with_format(format, &worker_cancel))
                         .map(Box::new),
                     path,
                     recent,

@@ -207,6 +207,36 @@ pub fn stage_svg_export(
         })
         .count();
     let svg = svg_io::export_checked(&document, || checkpoint(cancel))?;
+    stage_svg_text(
+        &svg,
+        review,
+        target_expectation,
+        omitted_reference_count,
+        cancel,
+    )
+}
+
+/// Stage a bounded standalone educational sheet, independent of production artwork.
+pub(crate) fn stage_illustration(
+    svg: &str,
+    review: SvgExportReview,
+    cancel: &AtomicBool,
+) -> Result<StagedSvgExport, String> {
+    checkpoint(cancel)?;
+    if svg.len() > MAX_SVG_EXPORT_BYTES {
+        return Err("Illustration exceeds SVG size limit".into());
+    }
+    let target = capture_target(&review.target, cancel)?;
+    stage_svg_text(svg, review, target, 0, cancel)
+}
+
+fn stage_svg_text(
+    svg: &str,
+    review: SvgExportReview,
+    target_expectation: TargetExpectation,
+    omitted_reference_count: usize,
+    cancel: &AtomicBool,
+) -> Result<StagedSvgExport, String> {
     checkpoint(cancel)?;
     let bytes = svg.as_bytes();
     let summary = SvgExportSummary {

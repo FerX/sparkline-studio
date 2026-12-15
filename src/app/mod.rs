@@ -1,3 +1,4 @@
+mod advanced_duplicate;
 mod arrangement_controls;
 mod artwork;
 mod artwork_clipboard;
@@ -302,6 +303,7 @@ pub(crate) struct Studio {
     rectangle_input: Option<primitive_drawing::RectangleInput>,
     pan_last: Option<Pos2>,
     textures: ArtworkTextures,
+    engraving_areas: canvas::EngravingAreas,
     group_scope: Option<crate::document::GroupId>,
     revision: u64,
     editor_epoch: u64,
@@ -377,6 +379,7 @@ pub(crate) struct Studio {
     calibration_editor: Option<calibration_editor::CalibrationEditor>,
     box_editor: Option<box_editor::BoxEditor>,
     carton_editor: Option<box_editor::CartonEditor>,
+    poly_editor: Option<box_editor::PolyEditor>,
     assembly_renderer: Option<box_surface_gpu::Shared>,
     reference_sheet_viewer: Option<reference_sheets::ReferenceSheetViewer>,
     nesting_editor: Option<nesting_editor::NestingEditor>,
@@ -388,6 +391,7 @@ pub(crate) struct Studio {
     feedback: feedback::FeedbackState,
     diagnostics: crate::diagnostics::Recorder,
     settings_editor: Option<settings_editor::SettingsEditor>,
+    advanced_duplicate: Option<advanced_duplicate::DuplicateEditor>,
     preferences: crate::preferences::Preferences,
     preferences_path: PathBuf,
     quick_view_error: Option<crate::preferences::PreferenceError>,
@@ -553,6 +557,7 @@ impl Studio {
             rectangle_input: None,
             pan_last: None,
             textures: HashMap::new(),
+            engraving_areas: Default::default(),
             group_scope: None,
             rotation_handles: Default::default(),
             numeric_edit: None,
@@ -651,6 +656,7 @@ impl Studio {
             calibration_editor: None,
             box_editor: None,
             carton_editor: None,
+            poly_editor: None,
             assembly_renderer: None,
             reference_sheet_viewer: None,
             nesting_editor: None,
@@ -665,6 +671,7 @@ impl Studio {
                 preferences.debug_mode,
             ),
             settings_editor: None,
+            advanced_duplicate: None,
             preferences,
             preferences_path,
             quick_view_error: None,
@@ -673,12 +680,7 @@ impl Studio {
             modifier_job: None,
         };
         if let Some(path) = project {
-            studio.project_io.request_project(
-                path,
-                studio.revision,
-                studio.project_epoch,
-                project_io::OpenPurpose::Startup,
-            );
+            studio.request_project_file(path, project_io::OpenPurpose::Startup);
         } else {
             studio.queue_link_resolution();
         }
@@ -907,7 +909,7 @@ impl Studio {
         self.cancel_primitive_drag();
         self.cancel_artwork_drag();
         self.clear_resolved_assignment_error();
-        self.clear_raster_workspace_feedback();
+        self.clear_page_boundary_feedback();
         self.live_shapes.invalidate();
         if let Some(conic) = &mut self.conic {
             conic.reset();
@@ -1850,10 +1852,15 @@ impl Studio {
         } else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, Key::Z)) {
             self.dispatch_menu(ctx, Action::Undo);
         }
-        for (key, action) in [(Key::A, Action::SelectAll), (Key::D, Action::Duplicate)] {
-            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, key)) {
-                self.dispatch_menu(ctx, action);
-            }
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, Key::A)) {
+            self.dispatch_menu(ctx, Action::SelectAll);
+        }
+        if ctx
+            .input_mut(|i| i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, Key::D))
+        {
+            self.dispatch_menu(ctx, Action::AdvancedDuplicate);
+        } else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, Key::D)) {
+            self.dispatch_menu(ctx, Action::Duplicate);
         }
         if ctx.input(|i| i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace)) {
             self.dispatch_menu(ctx, Action::Delete);
@@ -2008,6 +2015,7 @@ impl eframe::App for Studio {
         self.recovery_review_modal(ctx);
         self.recovery_close_modal(ctx);
         self.settings_editor_modal(ctx);
+        self.advanced_duplicate_modal(ctx);
         self.feedback_modal(ctx);
         self.devices_modal(ctx);
         self.machine_connection_picker_modal(ctx);

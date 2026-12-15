@@ -73,6 +73,7 @@ pub struct DisplayPreferences {
     /// Display-only fills read from imported files. Off shows outlines only and
     /// clicks select on the outline; geometry, export, Preview and output are unchanged.
     pub file_fills: bool,
+    pub engraving_areas: bool,
     pub minimum_path_stroke_px: f32,
     pub theme: ThemePreference,
     pub language: LanguagePreference,
@@ -89,6 +90,7 @@ impl Default for DisplayPreferences {
             white_page: true,
             image_colors: true,
             file_fills: true,
+            engraving_areas: false,
             minimum_path_stroke_px: 0.5,
             theme: ThemePreference::System,
             language: LanguagePreference::System,
@@ -96,9 +98,20 @@ impl Default for DisplayPreferences {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LbrnPage {
+    #[default]
+    Drawing,
+    Machine,
+    Custom,
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct CreationPreferences {
+    pub lbrn_page: LbrnPage,
+    pub lbrn_page_size_mm: [f64; 2],
     /// Copied into a newly created standalone project. Existing Pages are untouched.
     pub new_project_page_size_mm: [f64; 2],
     /// Copied into a newly created Job. Existing Jobs and Pages are untouched.
@@ -108,6 +121,8 @@ pub struct CreationPreferences {
 impl Default for CreationPreferences {
     fn default() -> Self {
         Self {
+            lbrn_page: LbrnPage::Drawing,
+            lbrn_page_size_mm: [300., 220.],
             new_project_page_size_mm: [300.0, 220.0],
             new_job_page_size_mm: [120.0, 80.0],
         }
@@ -171,6 +186,76 @@ pub struct NamedPreset {
     value: serde_json::Value,
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DuplicatePosition {
+    #[default]
+    Same,
+    Relative,
+    Absolute,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DuplicateChoice {
+    pub position: DuplicatePosition,
+    pub point_mm: [f64; 2],
+    pub layer: Option<crate::palette::DuplicateLayer>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DuplicatePreferences {
+    pub in_place: bool,
+    pub offset_mm: [f64; 2],
+    pub recent: Vec<DuplicateChoice>,
+}
+
+impl Default for DuplicatePreferences {
+    fn default() -> Self {
+        Self {
+            in_place: false,
+            offset_mm: [5., 5.],
+            recent: Vec::new(),
+        }
+    }
+}
+
+impl DuplicatePreferences {
+    pub const HISTORY_LIMIT: usize = 3;
+    pub const LIMIT_MM: f64 = 1e9;
+
+    pub fn remember(&mut self, mut choice: DuplicateChoice) {
+        if choice.position == DuplicatePosition::Same {
+            choice.point_mm = [0.; 2];
+        }
+        self.recent.retain(|entry| *entry != choice);
+        self.recent.insert(0, choice);
+        self.recent.truncate(Self::HISTORY_LIMIT);
+    }
+
+    fn validate(&self) -> Result<(), PreferenceError> {
+        if self.recent.len() > Self::HISTORY_LIMIT {
+            return Err(PreferenceError::Invalid(
+                "Too many recent duplicate choices".into(),
+            ));
+        }
+        for point in
+            std::iter::once(self.offset_mm).chain(self.recent.iter().map(|choice| choice.point_mm))
+        {
+            for coordinate in point {
+                validate_finite_range(
+                    coordinate,
+                    -Self::LIMIT_MM,
+                    Self::LIMIT_MM,
+                    "duplicate position",
+                )?;
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Preferences {
@@ -183,6 +268,7 @@ pub struct Preferences {
     pub snapping: SnapPreferences,
     pub panels: PanelPreferences,
     pub creation: CreationPreferences,
+    pub duplication: DuplicatePreferences,
     pub motion: MotionPreferences,
     pub assistant: AssistantPreferences,
     pub layer_defaults: crate::layer_defaults::LayerProgramDefaults,
@@ -199,6 +285,7 @@ impl Default for Preferences {
             snapping: SnapPreferences::default(),
             panels: PanelPreferences::default(),
             creation: CreationPreferences::default(),
+            duplication: DuplicatePreferences::default(),
             motion: MotionPreferences::default(),
             assistant: AssistantPreferences::default(),
             layer_defaults: crate::layer_defaults::LayerProgramDefaults::default(),
@@ -278,6 +365,7 @@ impl Preferences {
                 "new project Page size",
                 self.creation.new_project_page_size_mm,
             ),
+            ("LightBurn Page size", self.creation.lbrn_page_size_mm),
             ("new Job Page size", self.creation.new_job_page_size_mm),
         ] {
             validate_finite_range(size[0], 0.001, crate::document::MAX_PAGE_DIMENSION_MM, name)?;
@@ -289,6 +377,7 @@ impl Preferences {
             10_000.0,
             "default jog feed",
         )?;
+        self.duplication.validate()?;
         if self.motion.frame_feed_by_device.len() > 200 {
             return Err(PreferenceError::Invalid(
                 "Too many device Frame speed overrides".into(),
@@ -608,7 +697,12 @@ pub fn recover_preferences_with_backup(
 }
 
 fn decode_preferences(bytes: &[u8]) -> Result<Preferences, PreferenceError> {
-    let preferences: Preferences = serde_json::from_slice(bytes)?;
+    let mut preferences: Preferences = serde_json::from_slice(bytes)?;
+    // A shorter recent list must not invalidate unrelated settings on disk.
+    preferences
+        .duplication
+        .recent
+        .truncate(DuplicatePreferences::HISTORY_LIMIT);
     preferences.validate()?;
     Ok(preferences)
 }
@@ -913,6 +1007,25 @@ mod tests {
         let decoded = decode_preferences(&encoded).unwrap();
 
         assert_eq!(decoded, preferences);
+    }
+
+    #[test]
+    fn lightburn_page_choices_and_engraving_areas_are_independent_legacy_defaults() {
+        let mut prefs = decode_preferences(br#"{"schema_version":1}"#).unwrap();
+        assert_eq!(prefs.creation.lbrn_page, LbrnPage::Drawing);
+        assert!(prefs.display.file_fills && !prefs.display.engraving_areas);
+        prefs.display.file_fills = false;
+        prefs.display.engraving_areas = true;
+        prefs.creation.lbrn_page_size_mm = [105., 80.];
+        for format in [LbrnPage::Drawing, LbrnPage::Machine, LbrnPage::Custom] {
+            prefs.creation.lbrn_page = format;
+            assert_eq!(
+                decode_preferences(&serde_json::to_vec(&prefs).unwrap()).unwrap(),
+                prefs
+            );
+        }
+        prefs.creation.lbrn_page_size_mm[0] = 0.;
+        assert!(prefs.validate().is_err());
     }
 
     #[test]

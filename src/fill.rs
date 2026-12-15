@@ -32,6 +32,7 @@ pub enum FillMethod {
 #[serde(rename_all = "snake_case")]
 pub enum FillOrder {
     #[default]
+    Automatic,
     Together,
     Individual,
 }
@@ -47,7 +48,7 @@ pub struct FillSettings {
     pub rule: FillRule,
     #[serde(default, skip_serializing_if = "is_scan_method")]
     pub method: FillMethod,
-    #[serde(default, skip_serializing_if = "is_together_order")]
+    #[serde(skip_serializing_if = "is_automatic_order")]
     pub order: FillOrder,
 }
 
@@ -55,8 +56,8 @@ fn is_scan_method(method: &FillMethod) -> bool {
     *method == FillMethod::Scan
 }
 
-fn is_together_order(order: &FillOrder) -> bool {
-    *order == FillOrder::Together
+fn is_automatic_order(order: &FillOrder) -> bool {
+    *order == FillOrder::Automatic
 }
 
 impl Default for FillSettings {
@@ -69,7 +70,7 @@ impl Default for FillSettings {
             overscan_mm: 0.0,
             rule: FillRule::EvenOdd,
             method: FillMethod::Scan,
-            order: FillOrder::Together,
+            order: FillOrder::default(),
         }
     }
 }
@@ -202,18 +203,26 @@ impl fmt::Display for FillError {
 
 impl std::error::Error for FillError {}
 
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct ConcentricRegion {
+    pub owner: usize,
+    pub sources: Vec<BezPath>,
+    pub material: BezPath,
+}
+
 /// Validate closed Fill artwork with the strict topology policy: no two contours
 /// may cross, touch or overlap, including contours of the same source path and a
-/// contour with itself. No rows are generated and nothing is normalized.
+/// contour with itself. Orient a private copy for the NonZero offset service.
+/// Nesting is defined by the whole layer, independent of object boundaries.
 ///
 /// Contour Fill uses this narrow adapter before offsetting so crossings, touches
 /// and overlaps cannot be silently converted into a Boolean union. Scan Fill
 /// admits contacts inside one source path; see [`generate`].
-pub(crate) fn validate_closed_topology(
+pub(crate) fn concentric_material(
     paths: &[BezPath],
     tolerance_mm: f64,
     cancel: &AtomicBool,
-) -> Result<(), FillError> {
+) -> Result<Vec<ConcentricRegion>, FillError> {
     if !tolerance_mm.is_finite() || !(0.000_001..=0.1).contains(&tolerance_mm) {
         return Err(FillError::InvalidSettings(
             "Fill curve tolerance must be finite and between 0.000001 and 0.1 mm".into(),
@@ -222,7 +231,71 @@ pub(crate) fn validate_closed_topology(
     checkpoint(cancel)?;
     let contours = flatten_closed_contours(paths, tolerance_mm, cancel)?;
     let segments = build_segments(&contours, tolerance_mm)?;
-    validate_topology(&segments, tolerance_mm, SamePathContacts::Refused, cancel)
+    validate_topology(&segments, tolerance_mm, SamePathContacts::Refused, cancel)?;
+    use kurbo::Shape;
+    let layout = contour_regions(&contours, &mut ContourSets::new(contours.len()), cancel)?;
+    let mut regions: Vec<_> = layout
+        .owners
+        .into_iter()
+        .map(|owner| ConcentricRegion {
+            owner,
+            ..Default::default()
+        })
+        .collect();
+    let mut previous_source = vec![None; regions.len()];
+    let mut originals = paths.iter().flat_map(|p| {
+        p.elements()
+            .split_inclusive(|el| matches!(el, PathEl::ClosePath))
+    });
+    for (index, contour) in contours.iter().enumerate() {
+        checkpoint(cancel)?;
+        let group = layout.group[index];
+        let region = &mut regions[group];
+        let source = originals.next().ok_or(FillError::Empty)?;
+        let path = BezPath::from_vec(source.to_vec());
+        if (path.area() < 0.) == layout.holes[index] {
+            region.material.extend(source.iter().copied());
+        } else {
+            region
+                .material
+                .extend(path.reverse_subpaths().elements().iter().copied());
+        }
+        // Keep the exact, unoriented source level, including compound paths.
+        if previous_source[group] == Some(contour.path) {
+            region
+                .sources
+                .last_mut()
+                .ok_or(FillError::Empty)?
+                .extend(source.iter().copied());
+        } else {
+            region.sources.push(path);
+            previous_source[group] = Some(contour.path);
+        }
+    }
+    if originals.next().is_some() {
+        return Err(FillError::InvalidGeometry(
+            "Inconsistent closed path count".into(),
+        ));
+    }
+    Ok(regions)
+}
+
+/// Validate a display region with the same contact rules as preparation, without
+/// generating rows, insets, or a second machine plan.
+pub(crate) fn display_rule(
+    paths: &[BezPath],
+    settings: &FillSettings,
+    cancel: &AtomicBool,
+) -> Result<FillRule, FillError> {
+    settings.validate()?;
+    let (contacts, rule) = match settings.method {
+        FillMethod::Offset => (SamePathContacts::Refused, FillRule::EvenOdd),
+        FillMethod::Scan => (SamePathContacts::Admitted(None), settings.rule),
+    };
+    let contours = flatten_closed_contours(paths, 0.01, cancel)?;
+    let segments = build_segments(&contours, 0.01)?;
+    validate_topology(&segments, 0.01, contacts, cancel)?;
+    Ok(rule)
 }
 
 #[derive(Clone, Copy)]
@@ -247,6 +320,8 @@ struct Event {
 }
 
 /// Generates scan Fill rows for closed source paths under `settings.rule`.
+/// Geometry-only callers get joint rows for Automatic. The preparation worker
+/// compares the two explicit orders with the stage feed and machine placement.
 ///
 /// Contours of one source path may touch, cross and overlap, and a contour may
 /// intersect itself: the fill rule defines the region and the source is not
@@ -271,7 +346,7 @@ pub fn generate(
     let mut sets = ContourSets::new(contours.len());
     let same_path = match settings.order {
         // Rows of the whole layer never need to know which contours touch.
-        FillOrder::Together => SamePathContacts::Admitted(None),
+        FillOrder::Automatic | FillOrder::Together => SamePathContacts::Admitted(None),
         FillOrder::Individual => SamePathContacts::Admitted(Some(&mut sets)),
     };
     validate_topology(&segments, tolerance_mm, same_path, cancel)?;
@@ -357,11 +432,38 @@ fn segment_groups(
     mut sets: ContourSets,
     cancel: &AtomicBool,
 ) -> Result<Vec<SegmentGroup>, FillError> {
-    if order == FillOrder::Together {
+    if order != FillOrder::Individual {
         return Ok(vec![(None, segments.to_vec())]);
     }
+    let regions = contour_regions(contours, &mut sets, cancel)?;
+    let mut groups: Vec<SegmentGroup> = regions
+        .owners
+        .iter()
+        .map(|&owner| (Some(owner), Vec::new()))
+        .collect();
+    for (index, segment) in segments.iter().enumerate() {
+        if index.is_multiple_of(4096) {
+            checkpoint(cancel)?;
+        }
+        groups[regions.group[segment.contour]].1.push(*segment);
+    }
+    Ok(groups)
+}
+
+struct ContourRegions {
+    owners: Vec<usize>,
+    group: Vec<usize>,
+    holes: Vec<bool>,
+}
+
+fn contour_regions(
+    contours: &[Contour],
+    sets: &mut ContourSets,
+    cancel: &AtomicBool,
+) -> Result<ContourRegions, FillError> {
     let bounds: Vec<kurbo::Rect> = contours.iter().map(contour_bounds).collect();
     let mut enclosed = vec![false; contours.len()];
+    let mut holes = vec![false; contours.len()];
     for (index, contour) in contours.iter().enumerate() {
         checkpoint(cancel)?;
         let sample = contour.points[0];
@@ -374,6 +476,7 @@ fn segment_groups(
             {
                 sets.union(index, candidate);
                 enclosed[index] = true;
+                holes[index] = !holes[index];
             }
         }
     }
@@ -393,20 +496,19 @@ fn segment_groups(
     let mut owners: Vec<usize> = owner.iter().flatten().copied().collect();
     owners.sort_by_key(|owner| (contours[*owner].path, *owner));
     let mut group_of_root = vec![usize::MAX; contours.len()];
-    let mut groups: Vec<SegmentGroup> = Vec::with_capacity(owners.len());
-    for (group, owner) in owners.iter().enumerate() {
-        group_of_root[sets.find(*owner)] = group;
-        groups.push((Some(contours[*owner].path), Vec::new()));
+    for (group, &owner) in owners.iter().enumerate() {
+        group_of_root[sets.find(owner)] = group;
     }
-    for (index, segment) in segments.iter().enumerate() {
-        if index.is_multiple_of(4096) {
-            checkpoint(cancel)?;
-        }
-        groups[group_of_root[sets.find(segment.contour)]]
-            .1
-            .push(*segment);
-    }
-    Ok(groups)
+    Ok(ContourRegions {
+        owners: owners
+            .into_iter()
+            .map(|index| contours[index].path)
+            .collect(),
+        group: (0..contours.len())
+            .map(|index| group_of_root[sets.find(index)])
+            .collect(),
+        holes,
+    })
 }
 
 fn contour_bounds(contour: &Contour) -> kurbo::Rect {
@@ -1759,7 +1861,7 @@ mod tests {
 
         // Contour Fill keeps the strict policy and reports the single source.
         assert!(matches!(
-            validate_closed_topology(
+            concentric_material(
                 &[corner[0].clone(), diagonal],
                 0.01,
                 &AtomicBool::new(false)
@@ -1771,7 +1873,7 @@ mod tests {
             })
         ));
         assert!(matches!(
-            validate_closed_topology(
+            concentric_material(
                 &[polygon(&[
                     (0.0, 0.0),
                     (20.0, 10.0),

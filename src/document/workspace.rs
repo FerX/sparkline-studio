@@ -286,6 +286,7 @@ impl Document {
             .ok_or("Page does not exist")?;
         let new_page_id = take(&mut self.next_page_id, "Page")?;
         self.pages.push(Page {
+            polyhedron: source.polyhedron.clone(),
             id: new_page_id,
             job_id: target_job,
             name,

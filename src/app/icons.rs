@@ -67,6 +67,7 @@ fn source(key: &str) -> String {
     }
 
     let path = match key {
+        "duplicate-advanced" => "M10 5H4v19h5 M15 5h7v4 M12 9h16v18H12z M16 18h8 M20 14v8",
         "joinery" => "M3 4H29V10H24V15H19V10H13V15H8V10H3Z M3 16H6V21H15V16H17V21H26V16H29V28H3Z",
         "cad" => "M16 2v3 M12 9a4 4 0 1 1 8 0a4 4 0 1 1-8 0 M14 13L6 29 M18 13l8 16 M4 17q12 11 24 0 M22 17l4 7",
         "position-reference" => "M5 5h22v22H5z M16 10v12 M10 16h12",

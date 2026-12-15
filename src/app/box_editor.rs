@@ -5,6 +5,8 @@
 //! cancellable and revision guarded; only a reviewed proposal can be published.
 
 mod carton_editor;
+mod poly_editor;
+pub(super) use poly_editor::PolyEditor;
 mod compartment_dimensions;
 mod draft;
 mod review_window;
@@ -403,7 +405,7 @@ pub(super) struct BoxEditor {
     create_assembly_page: bool,
     open_nesting_after: bool,
     /// The operator picked the other box type in the header.
-    switch_type: bool,
+    switch_type: Option<BoxType>,
     preset_state: PresetControlsState,
     preset_before: Option<Preferences>,
     preset_persistence_error: Option<String>,
@@ -457,7 +459,7 @@ impl BoxEditor {
             show_part_ids: true,
             create_assembly_page: false,
             open_nesting_after: false,
-            switch_type: false,
+            switch_type: None,
             preset_state: PresetControlsState::menu(),
             preset_before: None,
             preset_persistence_error: None,
@@ -738,17 +740,15 @@ impl BoxEditor {
                                     if heading_width < 365. {
                                         ui.heading(&title);
                                         ui.horizontal(|ui| {
-                                            self.switch_type |=
-                                                box_type_selector(ui, BoxType::Rectangular)
-                                                    == Some(BoxType::FoldingCarton);
+                                            self.switch_type =
+                                                box_type_selector(ui, BoxType::Rectangular);
                                         });
                                     } else {
                                         ui.horizontal(|ui| {
                                             ui.heading(&title);
                                             ui.add_space(HEADER_GROUP_GAP);
-                                            self.switch_type |=
-                                                box_type_selector(ui, BoxType::Rectangular)
-                                                    == Some(BoxType::FoldingCarton);
+                                            self.switch_type =
+                                                box_type_selector(ui, BoxType::Rectangular);
                                         });
                                     }
                                 },
@@ -864,9 +864,17 @@ impl BoxEditor {
         if self.coupon_editor.is_some() {
             return self.coupon_window(ctx, source);
         }
-        if std::mem::take(&mut self.switch_type) && self.publication_job.is_none() {
+        if let Some(kind) = self
+            .switch_type
+            .take()
+            .filter(|_| self.publication_job.is_none())
+        {
             self.cancel();
-            return BoxAction::SwitchToCarton;
+            return if kind == BoxType::Polyhedra {
+                BoxAction::SwitchToPolyhedra
+            } else {
+                BoxAction::SwitchToCarton
+            };
         }
         if fullscreen && !response.any_popup_open && review_window::consume_escape(ctx) {
             // The first Escape only leaves full screen.
@@ -2862,6 +2870,7 @@ enum BoxAction {
     ApplyCoupon(Box<BoxDocumentProposal>),
     /// Leave the rectangular box for the folding carton, in the same window.
     SwitchToCarton,
+    SwitchToPolyhedra,
 }
 
 impl Studio {
@@ -3087,9 +3096,14 @@ impl Studio {
             editor.cancel();
         }
         self.carton_editor = None;
+        self.poly_editor = None;
     }
 
     pub(super) fn box_window(&mut self, ctx: &egui::Context) {
+        if self.poly_editor.is_some() {
+            self.poly_window(ctx);
+            return;
+        }
         if self.carton_editor_open() {
             self.carton_window(ctx);
             return;
@@ -3138,6 +3152,10 @@ impl Studio {
         match action {
             BoxAction::None => self.box_editor = Some(editor),
             BoxAction::Cancel => editor.cancel(),
+            BoxAction::SwitchToPolyhedra => {
+                editor.cancel();
+                self.open_poly_editor(ctx, None);
+            }
             BoxAction::SwitchToCarton => {
                 editor.cancel();
                 self.open_carton_editor(ctx);
@@ -3268,11 +3286,12 @@ fn box_publication_notice_text(ctx: &egui::Context, notices: &[BoxPublicationNot
         .join(" · ")
 }
 
-/// What the Box Designer builds: finger-jointed panels or one folded blank.
+/// Independent families of the Box Designer.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum BoxType {
     Rectangular,
     FoldingCarton,
+    Polyhedra,
 }
 
 impl BoxType {
@@ -3280,6 +3299,7 @@ impl BoxType {
         match self {
             Self::Rectangular => "box.type.rectangular",
             Self::FoldingCarton => "box.type.folding_carton",
+            Self::Polyhedra => "poly.title",
         }
     }
 }
@@ -3294,7 +3314,11 @@ fn box_type_selector(ui: &mut egui::Ui, current: BoxType) -> Option<BoxType> {
         .selected_text(&shown)
         .show_ui(ui, |ui| {
             let mut chosen = false;
-            for box_type in [BoxType::Rectangular, BoxType::FoldingCarton] {
+            for box_type in [
+                BoxType::Rectangular,
+                BoxType::FoldingCarton,
+                BoxType::Polyhedra,
+            ] {
                 let label = tr(ui.ctx(), box_type.key());
                 chosen |= ui.selectable_value(&mut picked, box_type, label).clicked();
             }

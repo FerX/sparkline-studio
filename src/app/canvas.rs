@@ -7,6 +7,8 @@ use crate::native_menu::Action as MenuAction;
 use kurbo::Shape;
 
 mod display_paths;
+mod engraving_areas;
+pub(super) use engraving_areas::EngravingAreas;
 mod grid;
 mod observation;
 mod page_pick;
@@ -1844,6 +1846,9 @@ impl Studio {
                         painter.circle_stroke(pointer, 5.0, stroke);
                     }
                 }
+                let highlighted = self.paint_engraving_areas(
+                    ctx, &painter, rect, active_frame.is_some_and(|frame| frame.visible),
+                );
                 self.paint_canvas_rulers(ui, outer, rect);
                 for path in [self.text_preview_path(), self.text_path_preview_path()]
                     .into_iter()
@@ -1984,7 +1989,9 @@ impl Studio {
                             145,
                         )
                     };
-                    let texture = if !o.is_no_go() && (matches!(o.geometry, Geometry::Image { .. }) || shows_file_fill(o, self.preferences.display.file_fills)) {
+                    let graphic_fill = shows_file_fill(o, self.preferences.display.file_fills)
+                        && !highlighted.as_ref().is_some_and(|ids| ids.contains(&o.id));
+                    let texture = if !o.is_no_go() && (matches!(o.geometry, Geometry::Image { .. }) || graphic_fill) {
                         object_texture(&mut self.textures,ctx,o,self.preferences.display.image_colors)
                     } else { None };
                     let subpaths = if !matches!(o.geometry, Geometry::Image { .. }) {

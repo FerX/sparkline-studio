@@ -32,6 +32,19 @@ impl<K: Clone + PartialEq, V: Send + 'static> Latest<K, V> {
         ctx: &egui::Context,
         work: impl FnOnce(&AtomicBool) -> Option<V> + Send + 'static,
     ) -> Option<&V> {
+        self.ask_lazy(key, ctx, || work)
+    }
+
+    /// Take an immutable snapshot only on a cache miss, after the previous job exits.
+    pub fn ask_lazy<W>(
+        &mut self,
+        key: K,
+        ctx: &egui::Context,
+        snapshot: impl FnOnce() -> W,
+    ) -> Option<&V>
+    where
+        W: FnOnce(&AtomicBool) -> Option<V> + Send + 'static,
+    {
         if let Some((asked, cancel, receiver)) = &self.job {
             if *asked != key {
                 cancel.store(true, Ordering::Release);
@@ -49,6 +62,7 @@ impl<K: Clone + PartialEq, V: Send + 'static> Latest<K, V> {
         }
         let answered = self.answer.as_ref().is_some_and(|(held, _)| *held == key);
         if !answered && self.job.is_none() {
+            let work = snapshot();
             let cancel = Arc::new(AtomicBool::new(false));
             let worker = Arc::clone(&cancel);
             let (sender, receiver) = mpsc::sync_channel(1);
@@ -66,12 +80,17 @@ impl<K: Clone + PartialEq, V: Send + 'static> Latest<K, V> {
             .map(|(_, value)| value)
     }
 
-    pub fn clear(&mut self) {
+    /// Leave the receiver in place until the cancelled worker exits.
+    pub fn retire(&mut self) {
         if let Some((_, cancel, _)) = &self.job {
             cancel.store(true, Ordering::Release);
         }
-        self.job = None;
         self.answer = None;
+    }
+
+    pub fn clear(&mut self) {
+        self.retire();
+        self.job = None;
     }
 }
 impl<K, V> Drop for Latest<K, V> {
@@ -249,6 +268,34 @@ mod tests {
         assert_eq!(answer, 20);
         latest.clear();
         assert!(latest.ask(2, &ctx, |_| Some(21)).is_none());
+    }
+
+    #[test]
+    fn retired_worker_discards_even_a_same_key_result_and_only_snapshots_on_miss() {
+        let ctx = egui::Context::default();
+        let mut latest = Latest::<u32, u32>::default();
+        assert!(latest
+            .ask(1, &ctx, |cancel| {
+                while !cancel.load(Ordering::Acquire) {
+                    std::thread::yield_now();
+                }
+                Some(10)
+            })
+            .is_none());
+        latest.retire();
+        let mut snapshots = 0;
+        for _ in 0..3 {
+            let answer = wait(|| {
+                latest
+                    .ask_lazy(1, &ctx, || {
+                        snapshots += 1;
+                        |_| Some(20)
+                    })
+                    .copied()
+            });
+            assert_eq!(answer, 20);
+        }
+        assert_eq!(snapshots, 1);
     }
 
     #[test]

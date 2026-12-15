@@ -118,16 +118,16 @@ impl TransformSelection {
     }
 }
 
-struct SelectionIdentity {
+pub(super) struct SelectionIdentity {
     epoch: u64,
     revision: u64,
     location: ArtworkLocation,
     group_scope: Option<GroupId>,
-    ids: Arc<[u64]>,
+    pub(super) ids: Arc<[u64]>,
 }
 
 impl SelectionIdentity {
-    fn capture(app: &Studio) -> Self {
+    pub(super) fn capture(app: &Studio) -> Self {
         let mut selected = app.selection.clone();
         selected.extend(app.selected);
         Self {
@@ -139,7 +139,7 @@ impl SelectionIdentity {
         }
     }
 
-    fn current(&self, app: &Studio) -> bool {
+    pub(super) fn current(&self, app: &Studio) -> bool {
         let selected_count = app.selection.len()
             + usize::from(app.selected.is_some_and(|id| !app.selection.contains(&id)));
         self.epoch == app.project_epoch
@@ -257,11 +257,13 @@ impl Studio {
             || self.calibration_editor.is_some()
             || self.box_editor.is_some()
             || self.carton_editor.is_some()
+            || self.poly_editor.is_some()
             || self.nesting_editor.is_some()
             || self.code_editor.is_some()
             || self.symbol_browser.is_some()
             || self.symbol_placement.is_some()
             || self.pending.is_some()
+            || self.advanced_duplicate.is_some()
             || self.settings_editor.is_some()
             || self.import_review.is_some()
             || self.export_review.is_some()

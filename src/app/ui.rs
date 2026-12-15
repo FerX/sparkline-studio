@@ -2502,6 +2502,7 @@ mod tests {
                     ("deform", "nesting"),
                     ("boolean", "offset"),
                     ("move", "duplicate"),
+                    ("duplicate-advanced", "clone"),
                     ("mirror-horizontal", "mirror-vertical"),
                     ("group", "align"),
                     ("ungroup", "distribute"),

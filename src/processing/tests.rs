@@ -1585,6 +1585,64 @@ fn filled(mode: LayerMode, passes: u32, with_hole: bool) -> Document {
 }
 
 #[test]
+fn concentric_motion_never_burns_across_a_separate_hole() {
+    let mut document = filled(LayerMode::Fill, 1, true);
+    update_layer(&mut document, 0, |stage| {
+        stage.fill.method = crate::fill::FillMethod::Offset;
+        stage.fill.overscan_mm = 0.;
+        stage.fill.spacing_mm = 1.;
+    });
+    let before = document.clone();
+    let plan = prepare(&document, &AtomicBool::new(false), |_, _| {}).unwrap();
+    let mut start = [0, 0];
+    let mut powered = 0;
+    for index in 0..plan.count {
+        let motion = plan.motion(index).unwrap();
+        if motion.kind == 1 {
+            powered += 1;
+            // Clip each powered segment against the open interior, in output units.
+            let page_y = document.page_size()[1] * 1000.;
+            let mut range = [0_f64, 1_f64];
+            for (axis, low, high) in [(0, 20000., 30000.), (1, page_y - 25000., page_y - 15000.)] {
+                let origin = f64::from(start[axis]);
+                let delta = f64::from(motion.end[axis]) - origin;
+                if delta == 0. {
+                    if origin <= low || origin >= high {
+                        range = [1., 0.];
+                    }
+                } else {
+                    let a = (low - origin) / delta;
+                    let b = (high - origin) / delta;
+                    range = [range[0].max(a.min(b)), range[1].min(a.max(b))];
+                }
+            }
+            assert!(range[0] >= range[1], "motion {index} crosses the hole");
+        }
+        start = motion.end;
+    }
+    assert!(powered > 8);
+    assert_eq!(document, before);
+    assert_export_matches_plan(&plan);
+}
+
+#[test]
+fn page_roundoff_does_not_relax_real_page_or_machine_limits() {
+    let mut doc = filled(LayerMode::Line, 1, false);
+    doc.objects[0].origin[0] = -f64::EPSILON;
+    source_bounds(&doc, &doc.objects[0]).unwrap();
+    doc.objects[0].origin[0] = -0.001;
+    assert!(source_bounds(&doc, &doc.objects[0])
+        .unwrap_err()
+        .contains("exceeds the page"));
+    assert_eq!(
+        CoordinatePolicy::DeclaredBounds
+            .validate_point([40001, 0], [40., 20.])
+            .unwrap_err(),
+        coordinate_policy::WORKSPACE_ERROR
+    );
+}
+
+#[test]
 fn fill_plan_preserves_sources_passes_hole_gaps_and_export() {
     let document = filled(LayerMode::Fill, 2, true);
     let before = document.clone();
@@ -1894,9 +1952,10 @@ fn fill_rejects_cancelled_open_or_out_of_page_results_without_partial_plan() {
 
     let mut overscan = filled(LayerMode::Fill, 1, false);
     update_layer(&mut overscan, 0, |stage| stage.fill.overscan_mm = 20.0);
-    assert!(prepare(&overscan, &AtomicBool::new(false), |_, _| {})
-        .unwrap_err()
-        .contains("coordinates"));
+    assert_eq!(
+        prepare(&overscan, &AtomicBool::new(false), |_, _| {}).unwrap_err(),
+        PAGE_MOTION_ERROR
+    );
 }
 #[test]
 fn motion_steps_match_every_start_and_interior_across_checkpoints() {
@@ -2471,4 +2530,191 @@ fn plan_admission_independently_rejects_fill_only_on_non_fill_program() {
     document.objects[0].processing_policy = ArtworkProcessingPolicy::FillOnly;
     let error = prepare(&document, &AtomicBool::new(false), |_, _| {}).unwrap_err();
     assert!(error.contains("incompatible with its processing layer"));
+}
+
+fn paired_fill(gap: f64, method: FillMethod) -> Document {
+    let mut document = Document::default();
+    document.set_page_size([160., 40.]).unwrap();
+    update_layer(&mut document, 0, |s| {
+        s.set_mode(LayerMode::Fill).unwrap();
+        s.speed_mm_min = 1200.;
+        s.power_percent = 20.;
+        s.fill.method = method;
+        s.fill.spacing_mm = 0.2;
+        s.fill.overscan_mm = if method == FillMethod::Scan { 1. } else { 0. };
+    });
+    for x in [10., 30. + gap] {
+        document.add("Square", Geometry::Rectangle, [x, 10.], [20., 20.]);
+    }
+    document
+}
+
+#[test]
+fn automatic_scan_selects_the_faster_manual_plan_with_identical_marking() {
+    use crate::fill::FillOrder;
+    let cancel = AtomicBool::new(false);
+    for (gap, cross, passes, bidirectional) in [
+        (1., false, 1, true),
+        (80., false, 1, true),
+        (80., true, 2, false),
+    ] {
+        for enabled in [false, true] {
+            let mut d = paired_fill(gap, FillMethod::Scan);
+            update_layer(&mut d, 0, |s| {
+                s.fill.cross_hatch = cross;
+                s.fill.bidirectional = bidirectional;
+                s.passes = passes;
+            });
+            assert_eq!(
+                d.layers[0].program.stages()[0].recipe.fill.order,
+                FillOrder::Automatic
+            );
+            let plan = |d: &Document| {
+                prepare_with_optimization(
+                    d,
+                    path_optimization::OptimizationSettings {
+                        enabled,
+                        ..Default::default()
+                    },
+                    &cancel,
+                    |_, _| {},
+                )
+                .unwrap()
+            };
+            let auto = plan(&d);
+            let powered = |p: &Plan| {
+                let mut pos = [0, 0];
+                let mut on = vec![];
+                for index in 0..p.count {
+                    let m = p.motion(index).unwrap();
+                    if m.kind == 1 {
+                        on.push((pos.min(m.end), pos.max(m.end), m.feed, m.power, m.pass));
+                    }
+                    pos = m.end;
+                }
+                on.sort_unstable();
+                on
+            };
+            update_layer(&mut d, 0, |s| s.fill.order = FillOrder::Together);
+            let together = plan(&d);
+            update_layer(&mut d, 0, |s| s.fill.order = FillOrder::Individual);
+            let individual = plan(&d);
+            assert!(powered(&together) == powered(&individual));
+            let best = if together.seconds <= individual.seconds {
+                &together
+            } else {
+                &individual
+            };
+            println!("SCAN gap={gap} cross={cross} enabled={enabled} joint={:.2} individual={:.2} auto={:.2}",together.seconds, individual.seconds,auto.seconds);
+            assert_eq!(auto.id, best.id);
+            assert_eq!(auto.data, best.data);
+            assert_eq!(auto.seconds, best.seconds);
+            assert_eq!(gap == 1., best.id == together.id);
+            assert_export_matches_plan(&auto);
+        }
+    }
+}
+
+#[test]
+fn concentric_finishes_each_figure_before_crossing_the_gap_even_in_one_path() {
+    use crate::fill::FillOrder;
+    for compound in [true, false] {
+        let mut d = paired_fill(80., FillMethod::Offset);
+        if compound {
+            d.objects.clear();
+            let mut ops = Vec::new();
+            for x in [0., 5. / 6.] {
+                ops.extend([
+                    Op::M([x, 0.]),
+                    Op::L([x + 1. / 6., 0.]),
+                    Op::L([x + 1. / 6., 1.]),
+                    Op::L([x, 1.]),
+                    Op::Z,
+                ]);
+            }
+            d.add(
+                "Two letters",
+                Geometry::Path { ops },
+                [10., 10.],
+                [120., 20.],
+            );
+        }
+        for enabled in [false, true] {
+            let mut reference = None;
+            for order in [
+                FillOrder::Automatic,
+                FillOrder::Together,
+                FillOrder::Individual,
+            ] {
+                update_layer(&mut d, 0, |s| {
+                    s.fill.order = order;
+                    s.passes = 2;
+                });
+                let plan = prepare_with_optimization(
+                    &d,
+                    path_optimization::OptimizationSettings {
+                        enabled,
+                        best_start: true,
+                        ..Default::default()
+                    },
+                    &AtomicBool::new(false),
+                    |_, _| {},
+                )
+                .unwrap();
+                let mut pos = [0, 0];
+                let mut jumps = 0;
+                let mut off = 0.;
+                for i in 0..plan.count {
+                    let m = plan.motion(i).unwrap();
+                    if m.kind != 1 {
+                        off += dist(pos, m.end) / 1000.;
+                    }
+                    if (pos[0] < 70000) != (m.end[0] < 70000) {
+                        jumps += 1;
+                        assert_ne!(m.kind, 1);
+                    }
+                    pos = m.end;
+                }
+                println!("OFFSET compound={compound} enabled={enabled} jumps={jumps} air={off:.2}");
+                assert_eq!(jumps, 1);
+                if let Some(previous) = &reference {
+                    assert_eq!(previous, &plan.id);
+                } else {
+                    reference = Some(plan.id.clone());
+                    assert_export_matches_plan(&plan);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn automatic_keeps_valid_joint_route_when_separate_topology_exceeds_budget() {
+    use crate::fill::FillOrder;
+    let mut document = paired_fill(80., FillMethod::Scan);
+    document.objects.clear();
+    let mut ops = Vec::new();
+    for index in 0..800 {
+        let x = index as f64 / 800.;
+        let end = x + 0.5 / 800.;
+        ops.extend([
+            Op::M([x, 0.]),
+            Op::L([end, 0.]),
+            Op::L([end, 1.]),
+            Op::L([x, 1.]),
+            Op::Z,
+        ]);
+    }
+    document.add(
+        "Long compound",
+        Geometry::Path { ops },
+        [10., 10.],
+        [140., 0.4],
+    );
+    let run = |d: &Document| prepare(d, &AtomicBool::new(false), |_, _| {});
+    let auto = run(&document).unwrap();
+    update_layer(&mut document, 0, |s| s.fill.order = FillOrder::Together);
+    assert_eq!(auto.id, run(&document).unwrap().id);
+    update_layer(&mut document, 0, |s| s.fill.order = FillOrder::Individual);
+    assert!(run(&document).unwrap_err().contains("edge comparisons"));
 }

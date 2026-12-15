@@ -36,7 +36,8 @@ use std::{
     sync::Arc,
 };
 
-pub const CURRENT_VERSION: u32 = 39;
+pub const CURRENT_VERSION: u32 = 40;
+pub const POLYHEDRON_VERSION: u32 = 40;
 pub const DRAFTING_VERSION: u32 = 39;
 /// Longest note a Job may carry.
 pub const MAX_JOB_NOTES_CHARS: usize = 4_000;
@@ -79,6 +80,9 @@ pub struct Job {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Page {
+    /// Immutable construction inputs for generating a fresh page after free edits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub polyhedron: Option<sparkline_box_design::polyhedron::Design>,
     pub id: PageId,
     pub job_id: JobId,
     pub name: String,
@@ -751,6 +755,7 @@ impl Default for Document {
                 notes: String::new(),
             }],
             pages: vec![Page {
+                polyhedron: None,
                 id: DEFAULT_PAGE_ID,
                 job_id: DEFAULT_JOB_ID,
                 name: "Page 1".into(),
@@ -935,6 +940,7 @@ impl Document {
             material_links: MaterialLinks::default(),
         });
         self.pages.push(Page {
+            polyhedron: None,
             id: page_id,
             job_id,
             name: "Page 1".into(),
@@ -969,6 +975,7 @@ impl Document {
         let page_id = self.next_page_id;
         let next_page_id = page_id.checked_add(1).ok_or("Page identifier overflow")?;
         self.pages.push(Page {
+            polyhedron: None,
             id: page_id,
             job_id,
             name: name.into(),
@@ -1550,6 +1557,13 @@ impl Document {
         }
         if self.version >= 28 && self.snapping.inherited_defaults {
             return Err("Current project is missing Snap settings".into());
+        }
+        for page in &self.pages {
+            if let Some(design) = &page.polyhedron {
+                if self.version < POLYHEDRON_VERSION || !design.valid_parameters() {
+                    return Err("Invalid polyhedron page parameters or schema".into());
+                }
+            }
         }
         self.snapping.validate()?;
         if self.version < 37
@@ -2668,6 +2682,7 @@ fn compatibility_jobs() -> Vec<Job> {
 
 fn compatibility_pages(size: [f64; 2]) -> Vec<Page> {
     vec![Page {
+        polyhedron: None,
         id: DEFAULT_PAGE_ID,
         job_id: DEFAULT_JOB_ID,
         name: "Page 1".into(),

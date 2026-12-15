@@ -12,6 +12,7 @@ struct Capture {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) enum Action {
     Duplicate,
+    AdvancedDuplicate,
     Clone,
     Array,
     EditLink,
@@ -36,6 +37,7 @@ impl Action {
     fn key(self) -> &'static str {
         match self {
             Self::Duplicate => "context.duplicate",
+            Self::AdvancedDuplicate => "duplicate.advanced",
             Self::Clone => "copy_editor.clone_menu",
             Self::Array => "copy_editor.linear_menu",
             Self::EditLink => "copy_editor.edit_link",
@@ -61,6 +63,7 @@ impl Action {
     fn menu_action(self) -> MenuAction {
         match self {
             Self::Duplicate => MenuAction::Duplicate,
+            Self::AdvancedDuplicate => MenuAction::AdvancedDuplicate,
             Self::Clone => MenuAction::Clone,
             Self::Array => MenuAction::LinearArray,
             Self::EditLink => MenuAction::EditLink,
@@ -205,6 +208,7 @@ impl Studio {
                 count > 0 && objects.iter().all(|o| o.is_no_go()),
             ),
             (Action::Duplicate, count > 0),
+            (Action::AdvancedDuplicate, count > 0),
             (Action::Clone, vector && one_layer && count <= 100),
             (Action::Array, vector && count == 1),
             (Action::EditLink, count == 1 && any_linked),

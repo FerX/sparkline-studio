@@ -15,6 +15,17 @@ pub(super) struct ToolbarActions<'a> {
     editors_idle: bool,
 }
 
+const DUPLICATE: SelectionButton = SelectionButton {
+    action: crate::native_menu::Action::Duplicate,
+    title: "duplicate_action",
+    icon: "duplicate",
+};
+const ADVANCED_DUPLICATE: SelectionButton = SelectionButton {
+    action: crate::native_menu::Action::AdvancedDuplicate,
+    title: "duplicate.advanced",
+    icon: "duplicate-advanced",
+};
+
 const MEASURE: SelectionButton = SelectionButton {
     action: crate::native_menu::Action::Measurement,
     title: "measure",
@@ -162,6 +173,14 @@ impl Studio {
         {
             self.change_view_preference(ctx, ViewPreference::FileFills(file_fills));
         }
+        let mut areas = self.preferences.display.engraving_areas;
+        if ui
+            .checkbox(&mut areas, text(ctx, "engraving_areas"))
+            .on_hover_text(text(ctx, "engraving_areas_help"))
+            .changed()
+        {
+            self.change_view_preference(ctx, ViewPreference::EngravingAreas(areas));
+        }
         let mut snap = self.snap;
         if ui.checkbox(&mut snap, text(ctx, "snap")).changed() {
             self.change_view_preference(ctx, ViewPreference::Snap(snap));
@@ -297,25 +316,16 @@ impl Studio {
                 actions.selection.disabled_hint(kind),
             ));
         }
-        let action = crate::native_menu::Action::Duplicate;
-        let duplicate = actions
-            .document
-            .admission(document_actions::definition(action).unwrap());
-        let duplicate = ui
-            .add_enabled(
-                duplicate.allowed(),
-                egui::Button::new(text(ctx, "duplicate_action")),
-            )
-            .on_disabled_hover_text(text(
+        for entry in [DUPLICATE, ADVANCED_DUPLICATE] {
+            let admission = actions
+                .document
+                .admission(document_actions::definition(entry.action).unwrap());
+            remember_first(&self.selection_overflow_button(
+                ui,
                 ctx,
-                duplicate
-                    .disabled_hint()
-                    .unwrap_or("toolbar.need_selection"),
+                entry,
+                admission.disabled_hint(),
             ));
-        remember_first(&duplicate);
-        if duplicate.clicked() {
-            self.dispatch_menu(ctx, action);
-            ui.close_menu();
         }
         let copies =
             menu_style::disclosure(ui, &text(ctx, "copies.title"), "toolbar-copies", |ui| {
@@ -700,7 +710,13 @@ impl Studio {
                 }
                 if upper {
                     self.transform_toolbar_button(ui, ctx, PRECISE_MOVE, actions.transforms, size);
-                    ui.allocate_space(size);
+                }
+                let entry = if upper { ADVANCED_DUPLICATE } else { DUPLICATE };
+                let admission = actions
+                    .document
+                    .admission(document_actions::definition(entry.action).unwrap());
+                self.selection_icon_button(ui, ctx, entry, admission.disabled_hint(), false, size);
+                if upper {
                     self.transform_toolbar_button(
                         ui,
                         ctx,
@@ -709,30 +725,6 @@ impl Studio {
                         size,
                     );
                 } else {
-                    let action = crate::native_menu::Action::Duplicate;
-                    let duplicate = actions
-                        .document
-                        .admission(document_actions::definition(action).unwrap());
-                    if icons::button(
-                        ui,
-                        "duplicate",
-                        &toolbar_action_tooltip(
-                            ctx,
-                            "duplicate_action",
-                            duplicate.allowed(),
-                            duplicate
-                                .disabled_hint()
-                                .unwrap_or("toolbar.need_selection"),
-                        ),
-                        duplicate.allowed(),
-                        false,
-                        TOOL_BLUE,
-                        size,
-                    )
-                    .clicked()
-                    {
-                        self.dispatch_menu(ctx, action);
-                    }
                     self.copies_toolbar(ui, ctx, size);
                     self.transform_toolbar_button(
                         ui,

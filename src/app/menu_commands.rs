@@ -33,6 +33,7 @@ pub(super) struct MenuKey {
     camera: bool,
     grid: bool,
     file_fills: bool,
+    engraving_areas: bool,
     snap: bool,
     revision: u64,
     ids: Vec<u64>,
@@ -68,11 +69,13 @@ impl Studio {
             || self.materials_program_editor.is_some()
             || self.materials_panel.has_modal()
             || self.symbol_browser.is_some()
+            || self.advanced_duplicate.is_some()
             || self.settings_editor.is_some()
             || self.workspace_dialog.is_some()
             || self.calibration_editor.is_some()
             || self.box_editor.is_some()
             || self.carton_editor.is_some()
+            || self.poly_editor.is_some()
             || self.reference_sheet_viewer.is_some()
             || self.nesting_editor.is_some()
             || self.variable_text_editor.is_some()
@@ -110,6 +113,7 @@ impl Studio {
             camera: input.focused && (!input.modal || self.chat_owns_project_input()),
             grid: self.grid,
             file_fills: self.preferences.display.file_fills,
+            engraving_areas: self.preferences.display.engraving_areas,
             snap: self.snap,
             revision: self.revision,
             ids,
@@ -245,6 +249,15 @@ impl Studio {
                             Some(state.file_fills),
                         ),
                         item(
+                            Action::ToggleEngravingAreas,
+                            "engraving_areas",
+                            state.view,
+                            "",
+                            false,
+                            false,
+                            Some(state.engraving_areas),
+                        ),
+                        item(
                             Action::ToggleSnap,
                             "snap",
                             state.view,
@@ -273,7 +286,8 @@ impl Studio {
                             (state.view || self.chat_owns_project_input())
                                 && !self.feedback.open
                                 && !self.about_open
-                                && self.settings_editor.is_none(),
+                                && self.settings_editor.is_none()
+                                && self.advanced_duplicate.is_none(),
                             "",
                             false,
                             false,
@@ -547,8 +561,10 @@ impl Studio {
             Action::Undo => self.undo_action(),
             Action::Redo => self.redo_action(),
             Action::Duplicate => {
-                self.apply_artwork(crate::commands::ArtworkCommand::Duplicate { offset: [5., 5.] });
+                let offset = self.quick_duplicate_offset();
+                self.apply_artwork(crate::commands::ArtworkCommand::Duplicate { offset });
             }
+            Action::AdvancedDuplicate => return self.open_advanced_duplicate(ctx),
             Action::Delete => self.delete(),
             Action::SelectAll => {
                 self.selection = self
@@ -594,6 +610,14 @@ impl Studio {
                     ctx,
                     view_preferences::ViewPreference::FileFills(
                         !self.preferences.display.file_fills,
+                    ),
+                );
+            }
+            Action::ToggleEngravingAreas => {
+                self.change_view_preference(
+                    ctx,
+                    view_preferences::ViewPreference::EngravingAreas(
+                        !self.preferences.display.engraving_areas,
                     ),
                 );
             }
@@ -1209,6 +1233,17 @@ mod tests {
             item(&app.menu_snapshot(&ctx), Action::ToggleFileFills).checked,
             Some(!fills)
         );
+        assert!(!app.preferences.display.engraving_areas);
+        assert!(app.dispatch_menu(&ctx, Action::ToggleEngravingAreas));
+        assert_eq!(
+            item(&app.menu_snapshot(&ctx), Action::ToggleEngravingAreas).checked,
+            Some(true)
+        );
+        let display = crate::preferences::load_preferences(&app.preferences_path)
+            .preferences
+            .display;
+        assert!(display.engraving_areas);
+        assert_eq!(display.file_fills, !fills);
         let zoom = app.zoom;
         app.dispatch_menu(&ctx, Action::ZoomIn);
         app.dispatch_menu(&ctx, Action::ZoomOut);

@@ -9,6 +9,7 @@ mod geometry;
 mod layout;
 pub mod migration;
 pub mod partition;
+pub mod polyhedron;
 pub mod split;
 pub mod svg;
 pub mod types;

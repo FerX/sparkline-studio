@@ -171,6 +171,33 @@ pub struct Proposal {
     pub selection: Vec<u64>,
 }
 
+/// Resolve the destination on the private draft so a failed assignment publishes nothing.
+pub fn propose_duplicate(
+    source: &Document,
+    ids: &[u64],
+    offset: [f64; 2],
+    destination: Option<crate::palette::DuplicateLayer>,
+    defaults: &crate::layer_defaults::LayerProgramDefaults,
+) -> Result<Proposal, String> {
+    let mut proposal = propose(source, ids, ArtworkCommand::Duplicate { offset })?;
+    if let Some(destination) = destination {
+        use crate::palette::DuplicateLayer;
+        let layer = match destination {
+            DuplicateLayer::Palette(key) => proposal
+                .document
+                .resolve_palette_layer_with_defaults(key, defaults)?,
+            DuplicateLayer::Custom { id, .. } => source
+                .active_job_layers()
+                .find(|layer| layer.id == id && layer.palette_key.is_none())
+                .map(|layer| layer.id)
+                .ok_or("The custom layer is no longer available in this Job")?,
+        };
+        proposal.document.assign_layer(&proposal.selection, layer)?;
+        proposal.document.validate()?;
+    }
+    Ok(proposal)
+}
+
 pub fn propose(
     source: &Document,
     ids: &[u64],

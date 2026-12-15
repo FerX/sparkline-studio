@@ -563,6 +563,7 @@ impl Studio {
         let action = match request["dialog"].as_str() {
             Some("layer_editor") => None,
             Some("settings") => Some(Action::Settings),
+            Some("advanced_duplicate") => Some(Action::AdvancedDuplicate),
             Some("devices") => Some(Action::Devices),
             Some("optimization") => Some(Action::Optimization),
             // Needs a selection of vector objects, like its menu entry.
@@ -703,6 +704,23 @@ impl Studio {
                 }
             }
             if action == Action::BoxDesigner {
+                if let Some(value) = request.get("polyhedron").filter(|v| !v.is_null()) {
+                    if self.box_editor.is_none() && self.poly_editor.is_none() {
+                        return Err("The Box Designer did not open");
+                    }
+                    let design = serde_json::from_value(value.clone())
+                        .map_err(|_| "Invalid diagnostic polyhedron")?;
+                    let progress = request
+                        .get("progress")
+                        .and_then(|p| p.as_f64())
+                        .unwrap_or(1.);
+                    if !(0.0..=1.0).contains(&progress) {
+                        return Err("Invalid fold progress");
+                    }
+                    self.cancel_box_editor();
+                    self.open_poly_editor(ctx, Some((design, progress)));
+                    return Ok(());
+                }
                 // `carton`: true shows the folding-carton type; a definition
                 // also loads it as the draft.
                 if let Some(carton) = request
@@ -982,6 +1000,7 @@ impl Studio {
             "preview_preparation":preview_preparation,"effects":self.effect_observation_snapshot(),
             "preview_last_observation":self.preview_observation.as_ref().map(|observation|observation.snapshot("adopted")).or_else(||self.preview_last_observation.clone()),
             "preview":self.preview.as_ref().map(|p|serde_json::json!({"moves":p.moves,"elapsed":p.elapsed,"plan_id":p.plan.id,"position":self.preview_time,"playing":self.preview_playing})),
+            "engraving_areas": self.preferences.display.engraving_areas,
             "notice":self.notice,
             "preparation_error":self.daily_error_detail(),
             "chat":self.chat_observation(),
@@ -1456,6 +1475,10 @@ mod tests {
                     .unwrap();
             assert_eq!(receipt["request_id"], command);
             assert!(receipt["diagnostic_error"].is_null());
+            assert_eq!(
+                receipt["engraving_areas"],
+                app.preferences.display.engraving_areas
+            );
             if command == "document" {
                 assert_eq!(
                     serde_json::from_value::<Document>(receipt["document"].clone()).unwrap(),

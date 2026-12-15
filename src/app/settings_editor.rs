@@ -294,6 +294,9 @@ fn general_settings(ui: &mut egui::Ui, preferences: &mut Preferences) {
         "settings_new_project_page",
         "settings_new_job_page",
         "settings_default_jog_feed",
+        "settings_lbrn_page",
+        "settings_lbrn_size",
+        "move.delta",
     ]
     .map(|key| tr(language, key));
     let label_width =
@@ -389,6 +392,55 @@ fn general_settings(ui: &mut egui::Ui, preferences: &mut Preferences) {
         });
     }
     ui.separator();
+    use crate::preferences::LbrnPage;
+    let choices = [
+        (LbrnPage::Drawing, "settings_lbrn_drawing"),
+        (LbrnPage::Machine, "settings_lbrn_machine"),
+        (LbrnPage::Custom, "settings_lbrn_custom"),
+    ];
+    let current = &mut preferences.creation.lbrn_page;
+    field_row(ui, label_width, &captions[5], |ui, caption| {
+        let value = tr(
+            language,
+            choices
+                .iter()
+                .find(|(choice, _)| choice == current)
+                .unwrap()
+                .1,
+        );
+        let selector = egui::ComboBox::from_id_salt("settings-lbrn-page")
+            .width(2. * FIELD_WIDTH + ui.spacing().item_spacing.x)
+            .selected_text(&value)
+            .show_ui(ui, |ui| {
+                let mut chosen = false;
+                for (choice, key) in choices {
+                    chosen |= ui
+                        .selectable_value(current, choice, tr(language, key))
+                        .clicked();
+                }
+                chosen
+            });
+        super::form_controls::finish_combo_choice(selector, caption, &value);
+    });
+    if *current == LbrnPage::Custom {
+        field_row(ui, label_width, &captions[6], |ui, caption| {
+            ui.horizontal(|ui| {
+                for value in &mut preferences.creation.lbrn_page_size_mm {
+                    numeric_field(
+                        ui,
+                        crate::app::numeric_stepper::DragValue::new(value)
+                            .range(0.001..=crate::document::MAX_PAGE_DIMENSION_MM)
+                            .clamp_existing_to_range(false)
+                            .suffix(" mm"),
+                        FIELD_WIDTH,
+                    )
+                    .labelled_by(caption);
+                }
+            });
+        });
+    }
+    note(ui, tr(language, "settings_lbrn_help"));
+    ui.separator();
     section_title(ui, tr(language, "ui_review.manual_motion"));
     field_row(ui, label_width, &captions[4], |ui, caption| {
         numeric_field(
@@ -401,6 +453,28 @@ fn general_settings(ui: &mut egui::Ui, preferences: &mut Preferences) {
         .labelled_by(caption);
     });
     note(ui, tr(language, "settings_default_jog_feed_help"));
+    ui.separator();
+    section_title(ui, tr(language, "duplicate.settings"));
+    let duplicate = &mut preferences.duplication;
+    ui.checkbox(&mut duplicate.in_place, tr(language, "duplicate.in_place"));
+    ui.add_enabled_ui(!duplicate.in_place, |ui| {
+        field_row(ui, label_width, &captions[7], |ui, _| {
+            ui.horizontal(|ui| {
+                for (axis, value) in ["X", "Y"].into_iter().zip(&mut duplicate.offset_mm) {
+                    let caption = ui.label(axis);
+                    numeric_field(
+                        ui,
+                        super::advanced_duplicate::position_field(
+                            value,
+                            preferences.display.decimal_places,
+                        ),
+                        FIELD_WIDTH,
+                    )
+                    .labelled_by(caption.id);
+                }
+            });
+        });
+    });
 }
 
 fn snap_settings(ui: &mut egui::Ui, preferences: &mut Preferences) {
@@ -661,6 +735,11 @@ fn display_settings(ui: &mut egui::Ui, preferences: &mut Preferences) {
         tr(language, "settings_file_fills"),
     )
     .on_hover_text(tr(language, "settings_file_fills_help"));
+    ui.checkbox(
+        &mut preferences.display.engraving_areas,
+        tr(language, "engraving_areas"),
+    )
+    .on_hover_text(tr(language, "engraving_areas_help"));
     field_row(ui, label_width, &captions[0], |ui, caption| {
         ui.horizontal(|ui| {
             let width = &mut preferences.display.minimum_path_stroke_px;
@@ -1173,6 +1252,76 @@ mod quick_preference_draft_tests {
             inspect_dialog(&reopened, "Settings", english),
             (dialog, ids)
         );
+    }
+
+    #[test]
+    fn lightburn_page_and_engraving_controls_edit_only_the_settings_draft() {
+        use crate::preferences::LbrnPage;
+        use egui::accesskit::{Action, ActionRequest, Role, TreeUpdate};
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        super::super::typography::configure(&ctx);
+        let mut app = Studio::initialize(&ctx, false, None);
+        app.preferences.display.language = LanguagePreference::English;
+        let before = app.preferences.clone();
+        app.open_settings_editor();
+        let frame = |app: &mut Studio, events| {
+            ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280., 900.))),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| app.settings_editor_modal(ctx),
+            )
+            .platform_output
+            .accesskit_update
+            .unwrap()
+        };
+        let click = |tree: &TreeUpdate, text: &str| {
+            let target = tree
+                .nodes
+                .iter()
+                .find(|(_, node)| {
+                    (node.role() == Role::ComboBox && node.value() == Some(text))
+                        || node.label() == Some(text)
+                })
+                .unwrap_or_else(|| panic!("missing control {text}"))
+                .0;
+            vec![egui::Event::AccessKitActionRequest(ActionRequest {
+                action: Action::Click,
+                target,
+                data: None,
+            })]
+        };
+        frame(&mut app, vec![]);
+        let open = frame(&mut app, vec![]);
+        frame(&mut app, click(&open, "Fit to artwork"));
+        let popup = frame(&mut app, vec![]);
+        frame(&mut app, click(&popup, "Custom size"));
+        frame(&mut app, vec![]);
+        assert_eq!(
+            app.settings_editor
+                .as_ref()
+                .unwrap()
+                .draft
+                .creation
+                .lbrn_page,
+            LbrnPage::Custom
+        );
+        assert!(app.select_settings_section("display"));
+        frame(&mut app, vec![]);
+        let display = frame(&mut app, vec![]);
+        frame(&mut app, click(&display, "Show engraving areas"));
+        assert!(
+            app.settings_editor
+                .as_ref()
+                .unwrap()
+                .draft
+                .display
+                .engraving_areas
+        );
+        assert_eq!(before, app.preferences);
     }
 
     #[test]

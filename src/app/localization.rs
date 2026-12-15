@@ -165,11 +165,31 @@ pub(crate) fn preparation_resource_summary(ctx: &egui::Context, detail: &str) ->
 
 pub(super) const RASTER_WORKSPACE_ERROR: &str = "Raster exceeds the available workspace";
 
+pub(super) fn page_boundary_error(detail: &str) -> bool {
+    matches!(
+        detail,
+        RASTER_WORKSPACE_ERROR | crate::processing::PAGE_MOTION_ERROR
+    ) || detail.ends_with(crate::processing::OUTSIDE_PAGE_SUFFIX)
+}
+
 pub(crate) fn preparation_boundary_feedback(
     ctx: &egui::Context,
     detail: &str,
 ) -> Option<(String, String)> {
+    if let Some(name) = detail.strip_suffix(crate::processing::OUTSIDE_PAGE_SUFFIX) {
+        return Some((
+            text_with(
+                ctx,
+                "preview_ui.outside_page",
+                &[("object", name.to_owned())],
+            ),
+            text(ctx, "preview_ui.outside_page_help"),
+        ));
+    }
     let (summary, guidance) = match detail {
+        crate::processing::PAGE_MOTION_ERROR => {
+            ("preview_ui.page_motion", "preview_ui.page_motion_help")
+        }
         RASTER_WORKSPACE_ERROR => (
             "preview_ui.raster_workspace",
             "preview_ui.raster_workspace_guidance",

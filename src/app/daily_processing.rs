@@ -47,13 +47,13 @@ pub(super) struct DailyState {
     pub action_epoch: Option<u64>,
     pub accepted: Option<Context>,
     pub error: Option<String>,
-    raster_workspace_notice: Option<String>,
+    page_boundary_notice: Option<String>,
 }
 impl Studio {
     pub(super) fn publish_preview_preparation_error(&mut self, ctx: &egui::Context, error: String) {
         self.notice = localization::preparation_failure_feedback(ctx, &self.doc, &error).0;
-        self.daily.raster_workspace_notice =
-            (error == localization::RASTER_WORKSPACE_ERROR).then(|| self.notice.clone());
+        self.daily.page_boundary_notice =
+            localization::page_boundary_error(&error).then(|| self.notice.clone());
         self.diagnostics
             .record(crate::diagnostics::EventKind::Failure {
                 key: "preview_ui.preparation_failed".into(),
@@ -61,11 +61,16 @@ impl Studio {
         self.daily.error = Some(error);
     }
 
-    pub(super) fn clear_raster_workspace_feedback(&mut self) {
-        if self.daily.error.as_deref() == Some(localization::RASTER_WORKSPACE_ERROR) {
+    pub(super) fn clear_page_boundary_feedback(&mut self) {
+        if self
+            .daily
+            .error
+            .as_deref()
+            .is_some_and(localization::page_boundary_error)
+        {
             self.daily.error = None;
         }
-        if self.daily.raster_workspace_notice.take().as_deref() == Some(self.notice.as_str()) {
+        if self.daily.page_boundary_notice.take().as_deref() == Some(self.notice.as_str()) {
             self.notice.clear();
         }
     }
@@ -363,7 +368,7 @@ impl Studio {
             .clone()
     }
     pub(super) fn invalidate_daily_preview(&mut self) {
-        self.clear_raster_workspace_feedback();
+        self.clear_page_boundary_feedback();
         if self.preview.is_some() {
             self.notice = localization::text_for(
                 localization::locale_for_preference(self.preferences.display.language),

@@ -5,6 +5,9 @@
 //! coordinates, extrudes only their boundaries for display, and applies one
 //! explicitly audited Rx -> Ry -> Rz rigid transform.
 
+mod solid_view;
+pub(super) use solid_view::DepthView;
+
 use eframe::egui::{self, Color32, Pos2, Rect, Response, Sense, Stroke, Ui, Vec2};
 use sparkline_box_design::{AssemblyFrameV1, PanelRole};
 

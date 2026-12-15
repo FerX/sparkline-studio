@@ -141,14 +141,18 @@ fn outline_bez_path(path: &CartonPath, placement: Placement) -> Result<BezPath, 
     Ok(bez)
 }
 
-struct PlacedGeometry {
+pub(crate) struct PlacedGeometry {
     geometry: Geometry,
     origin: [f64; 2],
     size: [f64; 2],
 }
 
 /// Store paths as a document Path normalized to their own bounds.
-fn normalized(paths: &[BezPath], offset: [f64; 2], what: &str) -> Result<PlacedGeometry, String> {
+pub(crate) fn normalized(
+    paths: &[BezPath],
+    offset: [f64; 2],
+    what: &str,
+) -> Result<PlacedGeometry, String> {
     let mut bounds: Option<kurbo::Rect> = None;
     for path in paths {
         for element in path.elements() {
@@ -235,7 +239,7 @@ fn fold_layer(document: &mut Document, fold: FoldProcessing) -> Result<(LayerId,
     Ok((id, true))
 }
 
-fn place_on_layer(
+pub(crate) fn place_on_layer(
     document: &mut Document,
     name: &str,
     placed: PlacedGeometry,

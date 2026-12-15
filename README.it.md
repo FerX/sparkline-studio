@@ -70,8 +70,9 @@ cargo +1.96.0-x86_64-pc-windows-gnu run --locked --target x86_64-pc-windows-gnu 
 
 La demo utilizza preferenze temporanee. Per importare PDF, usare script o
 dettatura compila il [pacchetto completo](packaging/README.it.md) con i processi
-di supporto. I progetti nativi usano il formato .spark, contenitore 5 e schema
-documento 39.
+di supporto. La versione di sviluppo 789 salva i file `.spark` nel contenitore 5
+con schema 40. La beta 783 legge fino allo schema 39. Usa **Salva con nome**
+e conserva l’originale se vuoi riaprirlo con la beta.
 
 ## Licenza
 

@@ -130,6 +130,7 @@ impl Studio {
             || self.calibration_editor.is_some()
             || self.box_editor.is_some()
             || self.carton_editor.is_some()
+            || self.poly_editor.is_some()
             || self.reference_sheet_viewer.is_some()
             || self.nesting_editor.is_some()
             || self.modifier.is_some()
@@ -229,12 +230,7 @@ impl Studio {
             "demo" => self.adopt_project(Document::demo(), None),
             "open-recent" => {
                 if let Some(path) = self.pending_recent.take() {
-                    self.project_io.request_project(
-                        path,
-                        self.revision,
-                        self.project_epoch,
-                        OpenPurpose::Recent,
-                    );
+                    self.request_project_file(path, OpenPurpose::Recent);
                 }
             }
             _ => {
@@ -245,12 +241,7 @@ impl Studio {
                     )
                     .pick_file()
                 {
-                    self.project_io.request_project(
-                        path,
-                        self.revision,
-                        self.project_epoch,
-                        OpenPurpose::User,
-                    );
+                    self.request_project_file(path, OpenPurpose::User);
                 }
             }
         }
@@ -355,7 +346,18 @@ impl Studio {
                         self.notice = self.notice_text("project.notice.open_discarded_machine");
                     } else {
                         self.adopt_project(loaded.document, Some(loaded.source));
-                        if purpose == OpenPurpose::Startup {
+                        if self.doc.layers.iter().any(|layer| {
+                            layer.is_processing_output()
+                                && layer.program.stages().iter().any(|stage| {
+                                    stage.enabled
+                                        && stage.recipe.mode == crate::document::LayerMode::Fill
+                                        && stage.recipe.fill.method
+                                            == crate::fill::FillMethod::Offset
+                                })
+                        }) {
+                            self.notice =
+                                localization::text(ctx, "project.review_concentric_holes");
+                        } else if purpose == OpenPurpose::Startup {
                             self.notice = localization::text(ctx, "project.reopened");
                         }
                     }

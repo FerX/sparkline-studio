@@ -434,30 +434,41 @@ fn fill_controls(
         if pairs == 1 {
             ui.end_row();
         }
-        let label = field_label(ui, selectors[1], (pairs == 1).then_some(axis));
-        ui.add_enabled_ui(recipe.fill.method == FillMethod::Scan, |ui| {
-            egui::ComboBox::from_id_salt("fill-order")
+        if recipe.fill.method == FillMethod::Scan {
+            let label = field_label(ui, selectors[1], (pairs == 1).then_some(axis));
+            let selected = tr(
+                ui.ctx(),
+                match recipe.fill.order {
+                    FillOrder::Automatic => "layer_editor.scan_automatic",
+                    FillOrder::Together => "layer_editor.together",
+                    FillOrder::Individual => "layer_editor.individual",
+                },
+            );
+            let order = egui::ComboBox::from_id_salt("fill-order")
                 .width(axis.field())
                 .truncate()
-                .selected_text(match recipe.fill.order {
-                    FillOrder::Together => tr(ui.ctx(), "layer_editor.together"),
-                    FillOrder::Individual => tr(ui.ctx(), "layer_editor.individual"),
-                })
+                .selected_text(&selected)
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(
-                        &mut recipe.fill.order,
-                        FillOrder::Together,
-                        tr(ui.ctx(), "layer_editor.together"),
-                    );
-                    ui.selectable_value(
-                        &mut recipe.fill.order,
-                        FillOrder::Individual,
-                        tr(ui.ctx(), "layer_editor.individual"),
-                    );
-                })
-                .response
-                .labelled_by(label.id);
-        });
+                    let mut chosen = false;
+                    for (order, key) in [
+                        (FillOrder::Automatic, "layer_editor.scan_automatic"),
+                        (FillOrder::Together, "layer_editor.together"),
+                        (FillOrder::Individual, "layer_editor.individual"),
+                    ] {
+                        chosen |= ui
+                            .selectable_value(&mut recipe.fill.order, order, tr(ui.ctx(), key))
+                            .clicked();
+                    }
+                    chosen
+                });
+            let order = form_controls::finish_combo_choice(order, label.id, &selected)
+                .on_hover_text(tr(ui.ctx(), "layer_editor.automatic_help"));
+            #[cfg(test)]
+            remember_field(selectors[1], &order);
+            reveal_field(reveal, selectors[1], &order);
+        } else {
+            ui.weak(tr(ui.ctx(), "layer_editor.by_region"));
+        }
         ui.end_row();
     });
     if recipe.fill.method != previous_method && recipe.fill.method == FillMethod::Offset {
@@ -581,6 +592,72 @@ fn remember_field(key: &str, response: &egui::Response) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scan_order_is_selectable_and_hidden_for_concentric_fill() {
+        use egui::accesskit::{Action, ActionRequest, Role, TreeUpdate};
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut recipe = StageRecipe::line(1000., 20.);
+        recipe.set_mode(LayerMode::Fill).unwrap();
+        let frame = |recipe: &mut StageRecipe, events| {
+            ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        Vec2::new(900., 720.),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        let axis = FieldAxis::measure(ui);
+                        show(ui, recipe, None, axis);
+                    });
+                },
+            )
+            .platform_output
+            .accesskit_update
+            .unwrap()
+        };
+        let find = |tree: &TreeUpdate, key: &str| {
+            let text = tr(&ctx, key);
+            tree.nodes
+                .iter()
+                .find(|(_, node)| {
+                    (matches!(node.role(), Role::ComboBox | Role::Label)
+                        && node.value() == Some(text.as_ref()))
+                        || node.label() == Some(text.as_ref())
+                })
+                .map(|(id, _)| *id)
+        };
+        let click = |tree: &TreeUpdate, key: &str| {
+            vec![egui::Event::AccessKitActionRequest(ActionRequest {
+                action: Action::Click,
+                target: find(tree, key).unwrap_or_else(|| panic!("missing {key}")),
+                data: None,
+            })]
+        };
+        frame(&mut recipe, vec![]);
+        let start = frame(&mut recipe, vec![]);
+        frame(&mut recipe, click(&start, "layer_editor.scan_automatic"));
+        let popup = frame(&mut recipe, vec![]);
+        assert!(find(&popup, "layer_editor.together").is_some());
+        frame(&mut recipe, click(&popup, "layer_editor.individual"));
+        let closed = frame(&mut recipe, vec![]);
+        assert!(find(&closed, "layer_editor.together").is_none());
+        assert_eq!(recipe.fill.order, FillOrder::Individual);
+        recipe.fill.method = FillMethod::Offset;
+        let offset = frame(&mut recipe, vec![]);
+        assert!(find(&offset, "layer_editor.individual").is_none());
+        assert!(find(&offset, "layer_editor.fill_order").is_none());
+        assert!(find(&offset, "layer_editor.by_region").is_some());
+        recipe.fill.method = FillMethod::Scan;
+        let restored = frame(&mut recipe, vec![]);
+        assert!(find(&restored, "layer_editor.individual").is_some());
+        assert_eq!(recipe.fill.order, FillOrder::Individual);
+    }
 
     #[test]
     fn drawing_fill_fields_does_not_repair_an_invalid_draft() {

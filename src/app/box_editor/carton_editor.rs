@@ -27,13 +27,13 @@ use std::sync::mpsc;
 const PREVIEW_FLATTEN_MM: f64 = 0.05;
 /// Gap between the blanks of one carton in the flat preview.
 const PREVIEW_PIECE_GAP_MM: f64 = 10.0;
-const PREVIEW_MARGIN: f32 = 18.0;
-const CUT_STROKE: Color32 = Color32::from_rgb(0, 170, 210);
+pub(super) const PREVIEW_MARGIN: f32 = 18.0;
+pub(super) const CUT_STROKE: Color32 = Color32::from_rgb(0, 170, 210);
 /// Seconds a played erection takes from flat to closed.
-const FOLD_PLAY_SECONDS: f32 = 5.0;
+pub(super) const FOLD_PLAY_SECONDS: f32 = 5.0;
 const FOLD_CONTROLS_HEIGHT: f32 = 34.0;
 /// The two faces of the board in the folded view.
-const BOARD_OUTSIDE: [f32; 3] = [196.0, 154.0, 108.0];
+pub(super) const BOARD_OUTSIDE: [f32; 3] = [196.0, 154.0, 108.0];
 const BOARD_INSIDE: [f32; 3] = [226.0, 204.0, 170.0];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -118,6 +118,7 @@ pub(in crate::app) enum CartonAction {
     None,
     Cancel,
     SwitchToBox,
+    SwitchToPolyhedra,
     Apply(Box<CartonPublication>),
 }
 
@@ -545,10 +546,14 @@ impl CartonEditor {
                                 ui.set_min_width(heading_width);
                                 ui.heading(&title);
                                 ui.add_space(super::HEADER_GROUP_GAP);
-                                if super::box_type_selector(ui, BoxType::FoldingCarton)
-                                    == Some(BoxType::Rectangular)
-                                {
-                                    action = CartonAction::SwitchToBox;
+                                match super::box_type_selector(ui, BoxType::FoldingCarton) {
+                                    Some(BoxType::Rectangular) => {
+                                        action = CartonAction::SwitchToBox
+                                    }
+                                    Some(BoxType::Polyhedra) => {
+                                        action = CartonAction::SwitchToPolyhedra
+                                    }
+                                    _ => {}
                                 }
                             },
                         );
@@ -1670,6 +1675,10 @@ impl Studio {
         match action {
             CartonAction::None => self.carton_editor = Some(editor),
             CartonAction::Cancel => editor.cancel(),
+            CartonAction::SwitchToPolyhedra => {
+                editor.cancel();
+                self.open_poly_editor(ctx, None);
+            }
             CartonAction::SwitchToBox => {
                 editor.cancel();
                 self.begin_box_editor(ctx);

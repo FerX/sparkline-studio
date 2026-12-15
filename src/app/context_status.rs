@@ -7,7 +7,10 @@ impl Studio {
             Some("content_placement.hint")
         } else if self.nesting_editor.is_some() {
             Some("status.nesting_hint")
-        } else if self.box_editor.is_some() || self.carton_editor.is_some() {
+        } else if self.box_editor.is_some()
+            || self.carton_editor.is_some()
+            || self.poly_editor.is_some()
+        {
             Some("status.box_hint")
         } else if self.image_editor.is_some() {
             Some("status.image_hint")

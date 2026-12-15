@@ -171,6 +171,41 @@ pub fn instantiate(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scan_order_defaults_to_automatic_and_preserves_manual_choices() {
+        use crate::fill::FillOrder;
+        let mut recipe = FamilyProgramDefaults::default().fill.stages()[0]
+            .recipe
+            .clone();
+        let mut stored = serde_json::to_value(&recipe).unwrap();
+        assert_eq!(recipe.fill.order, FillOrder::Automatic);
+        assert!(stored["fill"].get("order").is_none());
+        assert_eq!(
+            serde_json::from_value::<StageRecipe>(stored.clone()).unwrap(),
+            recipe
+        );
+        stored.as_object_mut().unwrap().remove("fill");
+        assert_eq!(
+            serde_json::from_value::<StageRecipe>(stored).unwrap(),
+            recipe
+        );
+
+        for order in [FillOrder::Together, FillOrder::Individual] {
+            recipe.fill.order = order;
+            recipe.set_mode(LayerMode::Line).unwrap();
+            recipe.set_mode(LayerMode::Fill).unwrap();
+            let stored = serde_json::to_value(&recipe).unwrap();
+            assert_eq!(
+                serde_json::from_value::<StageRecipe>(stored)
+                    .unwrap()
+                    .fill
+                    .order,
+                order
+            );
+        }
+    }
+
     #[test]
     fn complete_program_roundtrip_preserves_settings_and_allocates_fresh_ids() {
         let mut stage = FamilyProgramDefaults::default().line.stages()[0].clone();

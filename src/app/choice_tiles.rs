@@ -28,6 +28,9 @@ pub(super) enum ChoiceDrawing {
     PatternFill,
     PatternKeep,
     PatternSingle,
+    DuplicateInPlace,
+    DuplicateRelative,
+    DuplicateAbsolute,
     Carton(sparkline_box_design::carton::CartonModel),
     JoinRound,
     JoinBevel,
@@ -447,6 +450,32 @@ fn paint(ui: &Ui, area: Rect, drawing: ChoiceDrawing) {
     };
     match drawing {
         Carton(model) => carton::paint(ui, area, model, source, output),
+        DuplicateInPlace => {
+            // Coincident contours with a shared center.
+            outline(17., 5., 47., 35., 3., Stroke::new(5., source.color));
+            outline(17., 5., 47., 35., 3., output);
+            line(&[(25., 20.), (39., 20.)], output);
+            line(&[(32., 13.), (32., 27.)], output);
+        }
+        DuplicateRelative => {
+            outline(4., 17., 22., 35., 2., source);
+            outline(42., 5., 60., 23., 2., output);
+            line(&[(18., 24.), (36., 15.)], output);
+            line(&[(28., 12.), (36., 15.), (33., 23.)], output);
+        }
+        DuplicateAbsolute => {
+            line(&[(9., 4.), (9., 34.), (59., 34.)], source);
+            line(&[(5., 9.), (9., 4.), (13., 9.)], source);
+            line(&[(54., 30.), (59., 34.), (54., 38.)], source);
+            for x in [12., 18., 24.] {
+                line(&[(x, 14.), (x + 3., 14.)], source);
+            }
+            for y in [25., 30.] {
+                line(&[(40., y), (40., y + 2.)], source);
+            }
+            outline(31., 5., 49., 23., 2., output);
+            painter.circle_filled(at(40., 14.), 2.4 * scale, result);
+        }
         RoundedRect | Capsule => {
             outline(
                 5.,

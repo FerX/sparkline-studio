@@ -211,6 +211,14 @@ pub(super) const EDIT: &[Definition] = &[
         Requirement::Selection,
     ),
     define(
+        Action::AdvancedDuplicate,
+        "duplicate.advanced",
+        "d",
+        true,
+        false,
+        Requirement::Selection,
+    ),
+    define(
         Action::Delete,
         "delete_selection",
         "",

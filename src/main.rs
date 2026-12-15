@@ -71,6 +71,7 @@ mod pdf_export;
 mod pdf_io;
 pub mod placement;
 pub mod plan_export;
+mod polyhedron_host;
 pub mod preferences;
 mod preview;
 mod process_window;

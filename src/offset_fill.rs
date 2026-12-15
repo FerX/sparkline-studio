@@ -38,6 +38,8 @@ impl Default for ContourFillOptions {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ContourFillLevel {
+    /// Index of the source path owning the region's outer contour.
+    pub source_path: usize,
     pub index: usize,
     pub inset_mm: f64,
     pub paths: Vec<BezPath>,
@@ -110,9 +112,8 @@ impl From<FillError> for ContourFillError {
 
 /// Build a complete, atomic contour Fill proposal.
 ///
-/// `sources` contains independent material compounds. An outer contour and all
-/// of its holes must be subpaths of the same `BezPath`, with valid orientation.
-/// Overlapping independent compounds are invalid input and are not unioned here.
+/// The layer's nested contours alternate material, holes and islands. Contact
+/// and crossing remain errors. Only derived levels use the oriented compound.
 pub fn generate(
     sources: &[BezPath],
     options: ContourFillOptions,
@@ -128,15 +129,45 @@ pub fn generate(
         validate_closed(source)?;
     }
 
-    crate::fill::validate_closed_topology(sources, options.planar.flatten_tolerance_mm, cancel)?;
+    let regions =
+        crate::fill::concentric_material(sources, options.planar.flatten_tolerance_mm, cancel)?;
+    let mut result = ContourFillProposal {
+        levels: Vec::new(),
+        bounds: union_bounds(sources).ok_or(GeometryError::EmptyPath)?,
+        contour_count: 0,
+        max_error_mm: 0.,
+    };
+    for region in regions {
+        checkpoint(cancel)?;
+        let remaining = ContourFillOptions {
+            max_levels: options.max_levels - result.levels.len(),
+            max_contours: options.max_contours - result.contour_count,
+            ..options
+        };
+        if remaining.max_levels == 0 {
+            return Err(ContourFillError::LevelBudgetExceeded);
+        }
+        let proposal = generate_region(region, remaining, cancel)?;
+        result.levels.extend(proposal.levels);
+        result.contour_count += proposal.contour_count;
+        result.max_error_mm = result.max_error_mm.max(proposal.max_error_mm);
+    }
+    Ok(result)
+}
 
-    let source_paths = sources.to_vec();
+fn generate_region(
+    region: crate::fill::ConcentricRegion,
+    options: ContourFillOptions,
+    cancel: &AtomicBool,
+) -> Result<ContourFillProposal, ContourFillError> {
+    let source_paths = region.sources;
+    let material = region.material;
     let source_contours = contour_count(&source_paths);
     if source_contours > options.max_contours {
         return Err(ContourFillError::ContourBudgetExceeded);
     }
     let source_bounds = union_bounds(&source_paths).ok_or(GeometryError::EmptyPath)?;
-    let source_area = material_area(&source_paths);
+    let source_area = material.area().abs();
     let area_epsilon = (options.planar.grid_mm * options.planar.grid_mm)
         .max(options.planar.flatten_tolerance_mm * options.planar.flatten_tolerance_mm);
     if !source_area.is_finite() || source_area <= area_epsilon {
@@ -144,6 +175,7 @@ pub fn generate(
     }
 
     let mut levels = vec![ContourFillLevel {
+        source_path: region.owner,
         index: 0,
         inset_mm: 0.0,
         paths: source_paths,
@@ -159,14 +191,14 @@ pub fn generate(
     let geometric_limit = (diagonal / options.spacing_mm).ceil() as usize + 2;
     let attempt_limit = options.max_levels.min(geometric_limit.max(1));
 
-    for index in 1..attempt_limit {
+    for index in 1..=attempt_limit {
         checkpoint(cancel)?;
         let distance = options.spacing_mm * index as f64;
         if !distance.is_finite() {
             return Err(ContourFillError::InvalidSpacing);
         }
         let level = match geometry_services::offset_closed(
-            sources,
+            std::slice::from_ref(&material),
             -distance,
             options.join,
             options.planar,
@@ -185,6 +217,9 @@ pub fn generate(
         if area >= previous_area - area_epsilon {
             return Err(ContourFillError::NonShrinkingResult { level: index });
         }
+        if index == options.max_levels {
+            return Err(ContourFillError::LevelBudgetExceeded);
+        }
         let added = contour_count(&level.paths);
         total_contours = total_contours
             .checked_add(added)
@@ -193,6 +228,7 @@ pub fn generate(
             return Err(ContourFillError::ContourBudgetExceeded);
         }
         levels.push(ContourFillLevel {
+            source_path: region.owner,
             index,
             inset_mm: distance,
             paths: level.paths,
@@ -337,6 +373,64 @@ mod tests {
             join: LineJoin::Miter,
             ..ContourFillOptions::default()
         }
+    }
+
+    #[test]
+    fn independent_regions_keep_holes_and_share_work_budgets() {
+        let cancel = AtomicBool::new(false);
+        let mut compound = rectangle(0., 0., 4., 4., false);
+        compound.extend(rectangle(20., 0., 24., 4., true));
+        let paths = [compound];
+        let mut limits = options(1.);
+        limits.max_levels = 4;
+        limits.max_contours = 4;
+        let result = generate(&paths, limits, &cancel).unwrap();
+        assert_eq!(
+            result
+                .levels
+                .iter()
+                .map(|l| (l.index, l.source_path))
+                .collect::<Vec<_>>(),
+            [(0, 0), (1, 0), (0, 0), (1, 0)]
+        );
+        assert_eq!(result.levels[0].paths[0], rectangle(0., 0., 4., 4., false));
+        assert_eq!(result.levels[2].paths[0], rectangle(20., 0., 24., 4., true));
+        assert_eq!(
+            generate(
+                &paths,
+                ContourFillOptions {
+                    max_levels: 3,
+                    ..limits
+                },
+                &cancel
+            ),
+            Err(ContourFillError::LevelBudgetExceeded)
+        );
+        assert_eq!(
+            generate(
+                &paths,
+                ContourFillOptions {
+                    max_contours: 3,
+                    ..limits
+                },
+                &cancel
+            ),
+            Err(ContourFillError::ContourBudgetExceeded)
+        );
+        let hole = rectangle(3., 3., 7., 7., false);
+        let frame = rectangle(0., 0., 10., 10., false);
+        let other = rectangle(20., 0., 24., 4., false);
+        let result = generate(
+            &[hole.clone(), other.clone(), frame.clone()],
+            options(1.),
+            &cancel,
+        )
+        .unwrap();
+        assert_eq!(result.levels[0].source_path, 1);
+        assert_eq!(result.levels[0].paths, [other]);
+        assert_eq!(result.levels[2].source_path, 2);
+        assert_eq!(result.levels[2].paths, [hole, frame]);
+        assert_eq!(contour_count(&result.levels[3].paths), 2);
     }
 
     #[test]
@@ -495,5 +589,35 @@ mod tests {
             generate(&[source], bad_spacing, &AtomicBool::new(false)),
             Err(ContourFillError::InvalidSpacing)
         );
+    }
+}
+
+#[cfg(test)]
+mod nesting_tests {
+    use super::*;
+    #[test]
+    fn separated_holes_and_islands_match_a_compound_in_either_direction() {
+        let rect = |a: f64, b: f64| Rect::new(a, a, b, b).to_path(0.001);
+        let counter = rect(6., 34.);
+        let outer = rect(0., 40.);
+        let island = rect(13., 27.);
+        let mut compound = outer.clone();
+        compound.extend(counter.reverse_subpaths().elements().iter().copied());
+        compound.extend(island.elements().iter().copied());
+        let cancel = AtomicBool::new(false);
+        let expected = generate(&[compound], Default::default(), &cancel).unwrap();
+        for inner in [counter.clone(), counter.reverse_subpaths()] {
+            let paths = [outer.clone(), inner, island.clone()];
+            let result = generate(&paths, Default::default(), &cancel).unwrap();
+            assert_eq!(result.levels[0].paths, paths);
+            assert_eq!(result.levels[1..], expected.levels[1..]);
+            let level = &result.levels[1].paths;
+            let inside = |x| {
+                level
+                    .iter()
+                    .any(|p| p.winding(kurbo::Point::new(x, 20.)) != 0)
+            };
+            assert!(inside(3.) && !inside(10.) && inside(20.));
+        }
     }
 }

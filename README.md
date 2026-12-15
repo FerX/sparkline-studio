@@ -70,7 +70,9 @@ cargo +1.96.0-x86_64-pc-windows-gnu run --locked --target x86_64-pc-windows-gnu 
 
 The demo uses a temporary preferences file. For PDF import, scripting or
 dictation, build a [complete package](packaging/README.md) with its workers.
-Native projects use the .spark format, container 5 and document schema 39.
+Development build 789 saves `.spark` files in container 5 with document
+schema 40. Beta 783 reads up to schema 39. Use **Save As** and keep the
+original if you need to reopen it in the beta.
 
 ## License
 

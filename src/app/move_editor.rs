@@ -126,6 +126,9 @@ impl Studio {
             .map(|editor| editor.phase)
     }
     pub(super) fn move_preview(&self) -> Option<MovePreview> {
+        if self.advanced_duplicate.is_some() {
+            return self.advanced_duplicate_preview();
+        }
         let editor = self.move_editor.as_ref()?;
         if !self.move_binding_current(editor) {
             return None;

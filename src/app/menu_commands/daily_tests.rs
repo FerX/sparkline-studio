@@ -39,6 +39,7 @@ fn selection_edits_wait_for_an_arrangement_to_be_adopted() {
         Action::BooleanUnion,
         Action::ContinuousScissors,
         Action::Duplicate,
+        Action::AdvancedDuplicate,
         Action::Delete,
         Action::DrawRectangle,
         Action::SelectTool,

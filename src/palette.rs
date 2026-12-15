@@ -68,6 +68,17 @@ pub enum PaletteKey {
     #[serde(rename = "T2")]
     Tool2,
 }
+/// Only palette keys are portable. Custom IDs are local to the originating project and Job.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DuplicateLayer {
+    Palette(PaletteKey),
+    Custom {
+        id: crate::document::LayerId,
+        scope: [u8; 32],
+    },
+}
+
 impl PaletteKey {
     pub const ALL: [Self; 32] = [
         Self::Gray,

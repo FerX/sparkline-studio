@@ -2,13 +2,38 @@
 use super::*;
 
 impl Studio {
+    fn lbrn_format(&self) -> crate::lbrn_import::PageFormat {
+        use crate::{lbrn_import::PageFormat, preferences::LbrnPage};
+        match self.preferences.creation.lbrn_page {
+            LbrnPage::Drawing => PageFormat::Drawing,
+            LbrnPage::Machine => {
+                PageFormat::Machine(self.active_machine_profile().map(|p| p.workspace_mm))
+            }
+            LbrnPage::Custom => PageFormat::Custom(self.preferences.creation.lbrn_page_size_mm),
+        }
+    }
+
+    pub(super) fn request_project_file(&mut self, path: PathBuf, purpose: project_io::OpenPurpose) {
+        self.project_io.request_with_format(
+            path,
+            self.revision,
+            self.project_epoch,
+            purpose,
+            self.lbrn_format(),
+        );
+    }
+
     pub(super) fn adopt_lbrn_result(
         &mut self,
         prepared: crate::lbrn_import::proposal::PreparedLbrn,
         revision: u64,
         epoch: u64,
     ) -> bool {
-        if revision != self.revision || epoch != self.project_epoch || self.machine_busy() {
+        if revision != self.revision
+            || epoch != self.project_epoch
+            || self.machine_busy()
+            || prepared.format != self.lbrn_format()
+        {
             self.notice = self.notice_text("lbrn.stale");
             return false;
         }
@@ -19,6 +44,9 @@ impl Studio {
         };
         self.adopt_imported_project(prepared.document);
         self.notice = self.notice_text(notice);
+        if prepared.fallback {
+            self.notice = format!("{} {}", self.notice_text("lbrn.page_fallback"), self.notice);
+        }
         true
     }
 }
@@ -200,14 +228,15 @@ mod tests {
     }
 
     #[test]
-    fn lbrn_stale_revision_and_epoch_never_replace_artwork() {
-        for cause in 0..2 {
+    fn lbrn_stale_revision_epoch_and_page_choice_never_replace_artwork() {
+        for cause in 0..3 {
             let ctx = egui::Context::default();
             let mut studio = Studio::initialize(&ctx, false, None);
             let (prepared, revision, epoch) = ready(&mut studio);
             match cause {
                 0 => studio.changed(),
                 1 => studio.project_epoch += 1,
+                2 => studio.preferences.creation.lbrn_page = crate::preferences::LbrnPage::Custom,
                 _ => unreachable!(),
             }
             let before = studio.doc.clone();

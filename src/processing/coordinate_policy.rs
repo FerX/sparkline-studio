@@ -1,3 +1,5 @@
+pub(super) const WORKSPACE_ERROR: &str = "Plan coordinates exceed the declared machine workspace";
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CoordinatePolicy {
     #[default]
@@ -19,7 +21,7 @@ impl CoordinatePolicy {
                 if point.iter().enumerate().any(|(axis, value)| {
                     *value < 0 || f64::from(*value) > workspace[axis] * 1_000.0
                 }) {
-                    return Err("Plan coordinates exceed the declared machine workspace".into());
+                    return Err(WORKSPACE_ERROR.into());
                 }
             }
             Self::ManualPositioning => {

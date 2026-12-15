@@ -6,6 +6,7 @@ use crate::preferences::{LanguagePreference, PreferenceError, ThemePreference};
 pub(super) enum ViewPreference {
     Grid(bool),
     FileFills(bool),
+    EngravingAreas(bool),
     Snap(bool),
     SnapSettings(crate::snap_settings::SnapPreferences),
     Theme(ThemePreference),
@@ -75,6 +76,7 @@ impl Studio {
         let mut draft = self.preferences.clone();
         match change {
             ViewPreference::Grid(value) => draft.display.grid_visible = value,
+            ViewPreference::EngravingAreas(value) => draft.display.engraving_areas = value,
             ViewPreference::FileFills(value) => draft.display.file_fills = value,
             ViewPreference::Snap(_) | ViewPreference::SnapSettings(_) => unreachable!(),
             ViewPreference::Theme(value) => draft.display.theme = value,

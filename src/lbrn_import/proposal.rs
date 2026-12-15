@@ -16,6 +16,8 @@ use std::{
 pub(crate) struct PreparedLbrn {
     pub document: Document,
     pub partial: bool,
+    pub format: PageFormat,
+    pub fallback: bool,
 }
 
 pub(crate) fn prepare(path: &Path, cancel: &AtomicBool) -> Result<PreparedLbrn, String> {
@@ -264,13 +266,16 @@ pub(crate) fn from_project(
     let bounds = source
         .source_bounds
         .ok_or("LBRN project has no finite artwork extent")?;
-    let width = bounds.width().max(1.);
-    let height = bounds.height().max(1.);
-    document.set_page_size([width, height])?;
+    super::page::fit(&mut document, [bounds.width(), bounds.height()], cancel)?;
     let partial = settings_partial || source.compatibility.is_partial();
     document.validate()?;
     check(cancel)?;
-    Ok(PreparedLbrn { document, partial })
+    Ok(PreparedLbrn {
+        document,
+        partial,
+        format: PageFormat::Drawing,
+        fallback: false,
+    })
 }
 fn check(cancel: &AtomicBool) -> Result<(), String> {
     if cancel.load(std::sync::atomic::Ordering::Relaxed) {

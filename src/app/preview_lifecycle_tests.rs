@@ -133,6 +133,36 @@ fn raster_page_boundary_has_bilingual_recovery_without_relaxing_or_mutating_the_
 }
 
 #[test]
+fn vector_page_rejections_name_the_object_or_path_and_expire_on_edit() {
+    for locale in [
+        localization::UiLocale::English,
+        localization::UiLocale::Italian,
+    ] {
+        let ctx = egui::Context::default();
+        let mut app = Studio::initialize(&ctx, false, None);
+        localization::set_locale(&ctx, locale);
+        for (detail, expected) in [
+            (
+                format!("Panel A{}", crate::processing::OUTSIDE_PAGE_SUFFIX),
+                "Panel A".to_owned(),
+            ),
+            (
+                crate::processing::PAGE_MOTION_ERROR.into(),
+                localization::text(&ctx, "preview_ui.page_motion"),
+            ),
+        ] {
+            app.publish_preview_preparation_error(&ctx, detail.clone());
+            assert!(app.notice.contains(&expected));
+            assert_ne!(app.notice, detail);
+            assert!(localization::preparation_boundary_feedback(&ctx, &detail).is_some());
+            app.changed();
+            assert!(app.notice.is_empty());
+            assert_eq!(app.daily_error_detail(), None);
+        }
+    }
+}
+
+#[test]
 fn raster_rejection_expires_on_history_and_project_changes() {
     for locale in [
         localization::UiLocale::English,
