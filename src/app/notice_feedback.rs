@@ -23,6 +23,15 @@ impl Studio {
         )
     }
 
+    pub(super) fn report_history_page(&mut self, key: &str) {
+        if self.current_notice_failure().is_some() || self.daily.error.is_some() {
+            return;
+        }
+        if let Ok(page) = self.doc.active_page_record() {
+            self.notice = self.notice_with(key, &[("page", page.name.clone())]);
+        }
+    }
+
     pub(super) fn fail_notice(&mut self, key: &'static str, detail: impl Into<String>) {
         self.diagnostics
             .record(crate::diagnostics::EventKind::Failure { key: key.into() });

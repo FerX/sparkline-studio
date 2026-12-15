@@ -404,8 +404,37 @@ pub struct ObjectMeasure {
     pub width_mm: f64,
     pub height_mm: f64,
     pub path_length_mm: f64,
-    pub signed_area_mm2: f64,
+    pub signed_area_mm2: Option<f64>,
 }
+
+// Green's theorem applies only to entire closed contours. Neither the last
+// command nor the first and last points of the whole path suffice for holes.
+fn has_closed_contours(path: &BezPath) -> bool {
+    let mut start = None;
+    let mut last = None;
+    let mut drawn = false;
+    for &el in path.elements() {
+        match el {
+            PathEl::MoveTo(p) => {
+                if last != start {
+                    return false;
+                }
+                start = Some(p);
+                last = start;
+            }
+            PathEl::LineTo(p) | PathEl::QuadTo(_, p) | PathEl::CurveTo(_, _, p) => {
+                if start.is_none() {
+                    return false;
+                }
+                drawn = true;
+                last = Some(p);
+            }
+            PathEl::ClosePath => last = start,
+        }
+    }
+    drawn && last == start
+}
+
 pub fn measure_object(path: &BezPath) -> Result<ObjectMeasure, MeasureError> {
     if path.elements().is_empty() {
         return Err(MeasureError::NonFinite);
@@ -423,7 +452,7 @@ pub fn measure_object(path: &BezPath) -> Result<ObjectMeasure, MeasureError> {
         width_mm: bounds.width(),
         height_mm: bounds.height(),
         path_length_mm,
-        signed_area_mm2: path.area(),
+        signed_area_mm2: has_closed_contours(path).then(|| path.area()),
     })
 }
 
@@ -573,6 +602,50 @@ fn finite(point: Point) -> Result<(), MeasureError> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn translating_a_segment_or_open_arc_never_invents_a_surface() {
+        for x in [0., 12., 800.] {
+            let mut path = BezPath::new();
+            path.move_to((x, 62.));
+            path.line_to((
+                x + 40. * 12_f64.to_radians().cos(),
+                62. - 40. * 12_f64.to_radians().sin(),
+            ));
+            let line = measure_object(&path).unwrap();
+            assert!(line.signed_area_mm2.is_none());
+            assert!((line.path_length_mm - 40.).abs() < 1e-10);
+            path.quad_to((x + 40., 1.), (x, 62. + 1e-9));
+            assert!(measure_object(&path).unwrap().signed_area_mm2.is_none());
+            path.close_path();
+            assert!(measure_object(&path).unwrap().signed_area_mm2.is_some());
+        }
+    }
+
+    #[test]
+    fn signed_area_requires_all_drawn_contours_closed_and_honors_hole_winding() {
+        let mut path = BezPath::new();
+        path.move_to((12., 50.));
+        path.move_to((15., 25.));
+        path.line_to((45., 25.));
+        path.line_to((45., 45.));
+        path.line_to((15., 45.));
+        path.close_path();
+        assert_eq!(measure_object(&path).unwrap().signed_area_mm2, Some(600.));
+        path.move_to((20., 30.));
+        path.line_to((20., 35.));
+        path.line_to((25., 35.));
+        path.line_to((25., 30.));
+        assert_eq!(measure_object(&path).unwrap().signed_area_mm2, None);
+        path.line_to((20., 30.));
+        assert_eq!(measure_object(&path).unwrap().signed_area_mm2, Some(575.));
+        path.move_to((20., 30.));
+        path.curve_to((23., 31.), (23., 29.), (25., 30.));
+        path.move_to((0., 0.));
+        path.line_to((10., 0.));
+        path.close_path();
+        assert_eq!(measure_object(&path).unwrap().signed_area_mm2, None);
+    }
+
     #[test]
     fn a_side_is_the_stretch_between_two_nodes_with_its_angle() {
         let mut path = BezPath::new();

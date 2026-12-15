@@ -1,5 +1,5 @@
 //! Transient pointer acquisition of analytic shapes.
-use super::{Studio, Tool};
+use super::{cad_tools::field, localization::text, ui, Studio, Tool};
 use crate::document::{ArtworkLocation, LayerId};
 use crate::geometry::{PrimitiveFrame, PrimitiveKind};
 use crate::measurement::{SnapKind, SnapResult};
@@ -13,6 +13,13 @@ enum Mode {
     CircleDiameter,
     EllipseCorners,
     EllipseAxes { ratio: f64 },
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct RectangleInput {
+    location: ArtworkLocation,
+    center: [f64; 2],
+    size: [f64; 2],
 }
 
 pub(super) struct Draft {
@@ -146,6 +153,62 @@ impl Studio {
             && self.primitive_mode() == Some(draft.mode)
     }
 
+    fn insert_rectangle(&mut self, input: RectangleInput) -> bool {
+        if input.location != self.doc.active_page.into() || self.primitive_drag.is_some() {
+            return false;
+        }
+        let [x, y] = self.page_device_point(input.location, input.center, true);
+        let [w, h] = input.size;
+        let frame = PrimitiveFrame::axis_aligned(
+            PrimitiveKind::Rectangle,
+            [x - w / 2., y - h / 2.],
+            input.size,
+        );
+        self.commit_primitive(
+            Mode::Rectangle.name(),
+            input.location,
+            self.doc.active_layer_id(),
+            frame,
+        )
+    }
+
+    pub(super) fn rectangle_sidebar(&mut self, ctx: &egui::Context) {
+        let location = self.doc.active_page.into();
+        let [w, h] = self.doc.page_size();
+        let mut input = self
+            .rectangle_input
+            .filter(|input| input.location == location)
+            .unwrap_or_else(|| RectangleInput {
+                location,
+                center: self.page_device_point(location, [w / 2., h / 2.], false),
+                size: [30_f64.min(w), 20_f64.min(h)],
+            });
+        ui::side_panel(ctx, &self.preferences.panels, "preparation").show(ctx, |ui| {
+            ui::header(ui, &text(ctx, "rectangle"));
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                ui.label(text(ctx, "cad.rectangle_hint"));
+                ui.separator();
+                field(ui, "cad.center_x", &mut input.center[0], " mm");
+                field(ui, "cad.center_y", &mut input.center[1], " mm");
+                ui.separator();
+                field(ui, "common.width", &mut input.size[0], " mm");
+                field(ui, "common.height", &mut input.size[1], " mm");
+                let valid = input.size.iter().all(|v| v.is_finite() && *v > 0.);
+                ui.separator();
+                if ui
+                    .add_enabled(
+                        valid && self.primitive_drag.is_none(),
+                        egui::Button::new(text(ctx, "cad.insert_rectangle")),
+                    )
+                    .clicked()
+                {
+                    self.insert_rectangle(input);
+                }
+            });
+        });
+        self.rectangle_input = Some(input);
+    }
+
     pub(super) fn start_primitive_drag(&mut self, pointer_start: Pos2, start: [f64; 2]) {
         let Some(mode) = self.primitive_mode() else {
             return;
@@ -231,6 +294,26 @@ impl Studio {
         };
         if let Some(frame) = draft.frame {
             self.paint_overlay_path(painter, rect, &frame.path());
+            if draft.mode == Mode::Rectangle {
+                let [x, y] = frame.origin;
+                let [w, h] = frame.size;
+                let a = self.screen([x, y], rect);
+                let b = self.screen([x + w, y + h], rect);
+                let label = format!(
+                    "{} × {} mm",
+                    ui::format_measurement(painter.ctx(), w),
+                    ui::format_measurement(painter.ctx(), h)
+                );
+                let at = egui::pos2(
+                    (a.x + b.x) / 2.,
+                    if a.y >= rect.top() + 28. {
+                        a.y - 15.
+                    } else {
+                        a.y + 15.
+                    },
+                );
+                super::measure_editor::paint_dimension(painter, at, 0., label, super::BLUE);
+            }
         }
     }
 

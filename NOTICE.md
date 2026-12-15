@@ -2,7 +2,7 @@
 
 English · [Italiano](NOTICE.it.md)
 
-SparkLine Studio · SparkLine contributors · v0.2.0-beta.770
+SparkLine Studio · SparkLine contributors · v0.2.0-beta.783
 
 The desktop application, engine, Python and PDF workers, and box generator
 use [AGPL-3.0-only](LICENSE). Individual components retain their own licenses.

@@ -6,6 +6,7 @@
 
 | Area | Punto di ingresso |
 | --- | --- |
+| Costruzioni e incastri | [Geometria](../src/cad.rs), [comandi](../src/commands/cad.rs) e [interfaccia](../src/app/cad_tools.rs) |
 | Applicazione e finestre | [src/app](../src/app) |
 | Modello e comandi annullabili | [src/document](../src/document) e [src/commands](../src/commands) |
 | Motore | [engine](../engine) |

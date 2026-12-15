@@ -25,12 +25,13 @@ impl Studio {
     }
 
     fn snap_override_hint_active(&self) -> bool {
-        (matches!(self.tool, Tool::Drawing(_))
-            && self
-                .drawing_session
-                .as_ref()
-                .and_then(|session| session.reference_point())
-                .is_some())
+        (self.tool == Tool::Cad && self.cad.snap_hint_active())
+            || (matches!(self.tool, Tool::Drawing(_))
+                && self
+                    .drawing_session
+                    .as_ref()
+                    .and_then(|session| session.reference_point())
+                    .is_some())
             || self.drag.is_some()
             || self.primitive_drag.is_some()
             || self.scale_handles.drag.is_some()
@@ -161,6 +162,18 @@ impl Studio {
             None if notice_is_selection_hint => localization::text(ui.ctx(), "status.select_hint"),
             None => notice,
         };
+        if matches!(
+            self.tool,
+            Tool::Rectangle | Tool::Circle | Tool::Ellipse | Tool::Drawing(_)
+        ) {
+            if let Some(layer) = self.doc.layer(self.doc.active_layer_id()) {
+                content = format!(
+                    "{content} · {} {}",
+                    localization::text(ui.ctx(), "cad.draw_on"),
+                    layer.palette_label()
+                );
+            }
+        }
         if let Some(key) = snap_hint.filter(|_| numeric_hint.is_none()) {
             content.push_str(" · ");
             content.push_str(
@@ -310,9 +323,17 @@ mod tests {
                 app.zoom *= factor;
                 let zoom = app.zoom;
                 let label = app.page_zoom_label();
-                for tool in [Tool::Rectangle, Tool::Circle, Tool::Select] {
-                    app.activate_tool(tool);
+                let offset = app.offset;
+                let center_x = wide.width() * 0.5 - offset.x;
+                for tool in [Tool::Rectangle, Tool::Circle, Tool::Cad, Tool::Select] {
+                    if tool == Tool::Cad {
+                        app.activate_cad(crate::cad::Mode::Through);
+                    } else {
+                        app.activate_tool(tool);
+                    }
                     frame(&mut app, initial);
+                    let current = app.view_zoom_rect.unwrap().width() * 0.5 - app.offset.x;
+                    assert!((center_x - current).abs() < 0.001);
                     assert_eq!(app.zoom, zoom);
                     assert_eq!(app.page_zoom_label(), label);
                     if tool != Tool::Select {

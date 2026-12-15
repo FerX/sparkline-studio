@@ -11,4 +11,4 @@ printf 'int main(void){return 0;}\n' >/tmp/smoke.c
 x86_64-w64-mingw32-gcc /tmp/smoke.c -o /tmp/smoke.exe -Wl,--whole-archive -lgcc_eh -Wl,--no-whole-archive
 echo 'UCRT smoke test passed'
 export CARGO_BUILD_JOBS=1
-python3 -B scripts/build-windows-app.py --output /out/SparkLine-Studio-Windows-x64-770.zip
+python3 -B scripts/build-windows-app.py --output /out/SparkLine-Studio-Windows-x64-783.zip

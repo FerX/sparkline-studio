@@ -1,4 +1,5 @@
-//! Exclusive choices shown as drawings: grey is the original, blue the result.
+//! Illustrated controls: grey is the original, blue the result.
+mod carton;
 use eframe::egui::{
     self, Color32, CornerRadius, InnerResponse, Pos2, Rect, Response, Sense, Stroke, StrokeKind,
     Ui, Vec2,
@@ -14,6 +15,20 @@ const LIST_GAP: f32 = 4.;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ChoiceDrawing {
+    Circle,
+    Ring,
+    Sector,
+    Spiral,
+    Rosette,
+    Gear,
+    RoundedRect,
+    RoundedPolygon,
+    Capsule,
+    StepStar,
+    PatternFill,
+    PatternKeep,
+    PatternSingle,
+    Carton(sparkline_box_design::carton::CartonModel),
     JoinRound,
     JoinBevel,
     JoinMiter,
@@ -53,6 +68,31 @@ pub(super) enum ChoiceDrawing {
     CornerChamfer,
     CornerInverse,
     CornerDogbone,
+}
+
+/// A checkbox retains its own focus and accessible name. The small sketch
+/// next to it shares the click target without adding another keyboard stop.
+pub(super) fn illustrated_switch(
+    ui: &mut Ui,
+    checked: &mut bool,
+    label: String,
+    drawing: ChoiceDrawing,
+) -> Response {
+    ui.horizontal(|ui| {
+        let size = DRAWING * 0.65;
+        let (rect, hit) = ui.allocate_exact_size(
+            size,
+            Sense::click().difference(Sense::focusable_noninteractive()),
+        );
+        paint(ui, rect, drawing);
+        let mut response = ui.checkbox(checked, label);
+        if hit.clicked() {
+            *checked = !*checked;
+            response.mark_changed();
+        }
+        response
+    })
+    .inner
 }
 
 /// One row of equally wide tiles. Returns true when the choice changed.
@@ -331,8 +371,18 @@ fn row<T: Copy + PartialEq>(
 }
 
 fn frame(ui: &Ui, rect: Rect, response: &Response, active: bool) {
+    frame_with_accent(ui, rect, response, active, super::ui::TOOL_BLUE);
+}
+
+pub(super) fn frame_with_accent(
+    ui: &Ui,
+    rect: Rect,
+    response: &Response,
+    active: bool,
+    color: Color32,
+) {
     let visuals = ui.visuals();
-    let accent = super::icons::semantic_color(visuals.dark_mode, super::ui::TOOL_BLUE);
+    let accent = super::icons::semantic_color(visuals.dark_mode, color);
     let fill = if active {
         accent.gamma_multiply(0.16)
     } else {
@@ -396,6 +446,104 @@ fn paint(ui: &Ui, area: Rect, drawing: ChoiceDrawing) {
         );
     };
     match drawing {
+        Carton(model) => carton::paint(ui, area, model, source, output),
+        RoundedRect | Capsule => {
+            outline(
+                5.,
+                5.,
+                59.,
+                35.,
+                if drawing == Capsule { 15. } else { 6. },
+                output,
+            );
+        }
+        RoundedPolygon | StepStar => {
+            let vertex = |i: usize| {
+                let angle = std::f32::consts::TAU * i as f32 / 5.;
+                at(32. + 19. * angle.sin(), 21. - 19. * angle.cos())
+            };
+            let mut points = Vec::new();
+            for i in 0..5 {
+                if drawing == StepStar {
+                    points.push(vertex(2 * i % 5));
+                } else {
+                    let p = vertex(i);
+                    let a = p.lerp(vertex((i + 4) % 5), 0.26);
+                    let b = p.lerp(vertex((i + 1) % 5), 0.26);
+                    for j in 0..=6 {
+                        let t = j as f32 / 6.;
+                        points.push(a.lerp(p, t).lerp(p.lerp(b, t), t));
+                    }
+                }
+            }
+            painter.add(egui::Shape::closed_line(points, output));
+        }
+        PatternFill | PatternKeep | PatternSingle => {
+            line(&[(3., 31.), (61., 31.)], source);
+            line(&[(3., 27.), (3., 35.)], source);
+            line(&[(61., 27.), (61., 35.)], source);
+            let (count, width) = match drawing {
+                PatternFill => (3, 18.),
+                PatternKeep => (3, 12.),
+                _ => (1, 58.),
+            };
+            let start = 32. - (count as f32 * (width + 2.) - 2.) * 0.5;
+            for i in 0..count {
+                let x = start + i as f32 * (width + 2.);
+                line(
+                    &[(x, 25.), (x + width * 0.5, 7.), (x + width, 25.), (x, 25.)],
+                    output,
+                );
+            }
+        }
+        Circle | Ring | Sector | Spiral | Rosette | Gear => {
+            // Samples are screen illustrations. Only the live-shape command builds artwork.
+            let polar = |turns: f32, radius: f32| {
+                let (s, c) = (turns * std::f32::consts::TAU).sin_cos();
+                (32. + radius * c, 20. - radius * s)
+            };
+            let radius = 17.;
+            match drawing {
+                Circle | Ring => {
+                    painter.circle_stroke(at(32., 20.), radius * scale, output);
+                    if drawing == Ring {
+                        painter.circle_stroke(at(32., 20.), radius * 0.5 * scale, output);
+                    }
+                }
+                Sector => {
+                    let mut slice = vec![(32., 20.)];
+                    slice.extend((0..=32).map(|i| polar(i as f32 / 48., radius)));
+                    slice.push((32., 20.));
+                    line(&slice, output);
+                }
+                Spiral | Rosette => {
+                    let points: Vec<_> = (0..=96)
+                        .map(|i| {
+                            let t = i as f32 / 96.;
+                            if drawing == Spiral {
+                                polar(t * 2.5, 2. + (radius - 2.) * t)
+                            } else {
+                                polar(t, 12.5 + 4.5 * (6. * std::f32::consts::TAU * t).cos())
+                            }
+                        })
+                        .collect();
+                    line(&points, output);
+                }
+                Gear => {
+                    let mut teeth = Vec::with_capacity(33);
+                    for i in 0..8 {
+                        for (offset, r) in
+                            [(-0.15, radius), (0.15, radius), (0.35, 12.), (0.65, 12.)]
+                        {
+                            teeth.push(polar((i as f32 + offset) / 8., r));
+                        }
+                    }
+                    teeth.push(teeth[0]);
+                    line(&teeth, output);
+                }
+                _ => unreachable!(),
+            }
+        }
         JoinRound | JoinBevel | JoinMiter => {
             line(&[(22., 36.), (22., 18.), (58., 18.)], source);
             match drawing {

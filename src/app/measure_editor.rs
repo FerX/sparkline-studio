@@ -1,3 +1,4 @@
+mod dimensions;
 use super::localization::text;
 use super::ui::format_measurement;
 use super::*;
@@ -14,6 +15,7 @@ enum MeasureMode {
 }
 
 pub(super) struct MeasureEditor {
+    dimensions: Option<dimensions::Edit>,
     mode: MeasureMode,
     points: Vec<Point>,
     hover: Option<Point>,
@@ -62,6 +64,10 @@ impl Studio {
         };
 
         self.measure_editor = Some(MeasureEditor {
+            dimensions: match selected_ids.as_slice() {
+                [id] => dimensions::Edit::new(&self.doc, *id),
+                _ => None,
+            },
             mode,
             points: Vec::new(),
             hover: None,
@@ -237,6 +243,7 @@ impl Studio {
         self.poll_measure_worker(ctx);
 
         let mut close = false;
+        let mut update = None;
         super::ui::side_panel(ctx, &self.preferences.panels, "preparation").show(ctx, |ui| {
             super::ui::header(ui, &text(ctx, "measure.title"));
             let footer = super::editor_footer::EditorFooter::reserve(ui);
@@ -275,7 +282,12 @@ impl Studio {
                     .show(ui, |ui| {
                         match editor.mode {
                             MeasureMode::TwoPoints => two_point_result(ui, editor),
-                            MeasureMode::Object => object_result(ui, editor),
+                            MeasureMode::Object => {
+                                object_result(ui, editor);
+                                if let Some(edit) = editor.dimensions.as_mut() {
+                                    update = edit.controls(ui);
+                                }
+                            }
                             MeasureMode::TwoObjects => two_object_result(ui, editor),
                         }
                         side_result(ui, editor);
@@ -283,6 +295,10 @@ impl Studio {
             });
             close = footer.close(ui);
         });
+        if let Some((id, draft)) = update {
+            self.commit_dimensions(id, draft);
+            close = true;
+        }
         if close {
             self.measure_editor = None;
             self.snap_feedback = None;
@@ -370,7 +386,7 @@ const MIN_DIMENSIONED_SIDE: f32 = 24.;
 const AXIS_ALIGNED_MM: f64 = 0.005;
 
 /// A value on a small plate centred on `center`, turned by `angle`.
-fn paint_dimension(
+pub(super) fn paint_dimension(
     painter: &egui::Painter,
     center: Pos2,
     angle: f32,
@@ -647,9 +663,9 @@ fn object_result(ui: &mut egui::Ui, editor: &MeasureEditor) {
                     ),
                     (
                         text(ui.ctx(), "measure.area"),
-                        format!(
-                            "{} mm²",
-                            format_measurement(ui.ctx(), measure.signed_area_mm2.abs())
+                        measure.signed_area_mm2.map_or_else(
+                            || text(ui.ctx(), "measure.open_path"),
+                            |area| format!("{} mm²", format_measurement(ui.ctx(), area.abs())),
                         ),
                     ),
                 ],

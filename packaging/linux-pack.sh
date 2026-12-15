@@ -3,7 +3,7 @@ cpu=$1
 case "$cpu" in aarch64) arch=arm64;; x86_64) arch=amd64;; *) exit 2;; esac
 tmp=$(mktemp -d)
 cd "$tmp"
-dir=SparkLine-Studio-Linux-$cpu-770
+dir=SparkLine-Studio-Linux-$cpu-783
 tar xzf "/out/$dir.tar.gz"
 app=deb/opt/sparkline-studio
 mkdir -p "$app" deb/DEBIAN deb/usr/share/applications deb/usr/share/icons/hicolor/256x256/apps deb/usr/bin
@@ -13,7 +13,7 @@ ln -s /opt/sparkline-studio/sparkline-studio deb/usr/bin/sparkline-studio
 cp /checkout/assets/icons/SparkLine.png deb/usr/share/icons/hicolor/256x256/apps/sparkline-studio.png
 cat > deb/DEBIAN/control <<END
 Package: sparkline-studio
-Version: 0.2.0~beta.770
+Version: 0.2.0~beta.783
 Architecture: $arch
 Maintainer: SparkLine Studio <noreply@github.com>
 Section: graphics
@@ -32,7 +32,7 @@ Categories=Graphics;2DGraphics;VectorGraphics;
 Terminal=false
 END
 desktop-file-validate deb/usr/share/applications/*.desktop
-deb=/out/sparkline-studio_0.2.0~beta.770_$arch.deb
+deb=/out/sparkline-studio_0.2.0~beta.783_$arch.deb
 dpkg-deb --root-owner-group -Zxz -z4 --threads-max=2 -b deb "$deb"
 dpkg-deb -x "$deb" check
 diff -qr deb/opt check/opt

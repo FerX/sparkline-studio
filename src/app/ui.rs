@@ -502,10 +502,13 @@ impl Studio {
             data.insert_temp(egui::Id::new(super::machine_ui::MACHINE_SURFACE_ID), false)
         });
         self.inspector(ctx);
+        // Only the primary rail extends beside the footer. The layer palette
+        // stays put when a family opens or switches between one and two columns.
+        self.primary_tools(ctx);
         self.processing_palette(ctx);
         let canvas_guidance = self.canvas_guidance_keys(ctx);
         self.workspace_status(ctx);
-        self.tools(ctx);
+        self.secondary_tools(ctx);
         let machine_surface = ctx
             .data_mut(|data| {
                 data.get_temp::<bool>(egui::Id::new(super::machine_ui::MACHINE_SURFACE_ID))
@@ -516,6 +519,7 @@ impl Studio {
                 .show(ctx, |ui| self.running_machine_strip(ui));
         }
         self.canvas(ctx);
+        self.cad_quick_menu(ctx);
         if canvas_guidance != self.canvas_guidance_keys(ctx) {
             ctx.request_repaint();
         }
@@ -812,7 +816,13 @@ impl Studio {
             && self.node_editor.is_none()
     }
 
+    #[cfg(test)]
     pub(super) fn tools(&mut self, ctx: &egui::Context) {
+        self.primary_tools(ctx);
+        self.secondary_tools(ctx);
+    }
+
+    fn primary_tools(&mut self, ctx: &egui::Context) {
         egui::SidePanel::left("sparkline-drawing-tools")
             .exact_width(ui_metrics::get(ctx).rail_width)
             .resizable(false)
@@ -835,6 +845,8 @@ impl Studio {
                     .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing = ui_metrics::RAIL_ITEM_SPACING;
+                        let divider =
+                            || egui::Separator::default().spacing(form_controls::FOCUS_CLEARANCE);
                         let text_owned = text_owned_primary_press(ctx);
                         let document = self.document_commands_available(ctx) && !text_owned;
                         let tool_switch = self.tool_switch_available(ctx) && !text_owned;
@@ -876,11 +888,11 @@ impl Studio {
                         {
                             self.dispatch_menu(ctx, crate::native_menu::Action::ContinuousScissors);
                         }
-                        ui.separator();
+                        ui.add(divider());
                         for family in super::contextual_rail::Family::DRAWING {
                             self.contextual_family_button(ui, family);
                         }
-                        ui.separator();
+                        ui.add(divider());
                         self.contextual_family_button(ui, super::contextual_rail::Family::Text);
                         self.contextual_family_button(ui, super::contextual_rail::Family::Image);
                         use crate::native_menu::Action;
@@ -892,7 +904,7 @@ impl Studio {
                             ("test", "tests_calibration", Action::Calibration),
                         ] {
                             if action == Action::BoxDesigner {
-                                ui.separator();
+                                ui.add(divider());
                             }
                             let entry = EditorAction::for_action(action).expect("generator action");
                             let enabled = self.editor_input_admits(input, entry);
@@ -917,6 +929,9 @@ impl Studio {
                         }
                     });
             });
+    }
+
+    fn secondary_tools(&mut self, ctx: &egui::Context) {
         if self.node_editor.is_some() {
             self.node_workbench_rail(ctx);
         } else {
@@ -938,7 +953,15 @@ impl Studio {
             self.optimization_sidebar(ctx);
             return;
         }
+        if self.tool == Tool::Cad {
+            self.cad_sidebar(ctx);
+            return;
+        }
         if self.live_shape_sidebar(ctx) {
+            return;
+        }
+        if self.tool == Tool::Rectangle && self.editing_pool.is_none() {
+            self.rectangle_sidebar(ctx);
             return;
         }
         if self.conic_sidebar(ctx) {

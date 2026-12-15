@@ -378,6 +378,29 @@ mod tests {
         }
     }
     #[test]
+    fn measurement_projection_keeps_open_path_length_and_explicit_null_area() {
+        use crate::geometry::{Geometry, Op};
+        let mut doc = Document::default();
+        doc.add(
+            "Line",
+            Geometry::Path {
+                ops: vec![Op::M([0., 0.]), Op::L([1., 1.])],
+            },
+            [10., 20.],
+            [30., 40.],
+        );
+        doc.add("Plate", Geometry::Rectangle, [10., 20.], [30., 20.]);
+        let request = request(ReadFamily::Measurements, ArtworkQuery::default());
+        let before = doc.clone();
+        let data = capture(&doc, &request, &AtomicBool::new(false)).unwrap();
+        let line = &data["items"][0];
+        assert_eq!(line["path_length_mm"], json!(50.));
+        assert_eq!(line.get("signed_area_mm2"), Some(&Value::Null));
+        assert_eq!(data["items"][1]["signed_area_mm2"], json!(600.));
+        assert_eq!(before, doc);
+    }
+
+    #[test]
     fn predicates_filter_real_artwork_and_source_metadata_omits_font_binary() {
         let mut document = Document::default();
         let id = document.add(

@@ -662,18 +662,31 @@ fn display_settings(ui: &mut egui::Ui, preferences: &mut Preferences) {
     )
     .on_hover_text(tr(language, "settings_file_fills_help"));
     field_row(ui, label_width, &captions[0], |ui, caption| {
-        numeric_field(
-            ui,
-            crate::app::numeric_stepper::DragValue::new(
-                &mut preferences.display.minimum_path_stroke_px,
+        ui.horizontal(|ui| {
+            let width = &mut preferences.display.minimum_path_stroke_px;
+            let field = numeric_field(
+                ui,
+                crate::app::numeric_stepper::DragValue::new(width)
+                    .range(0.5..=6.0)
+                    .speed(0.1)
+                    .suffix(" px")
+                    .fixed_decimals(1),
+                FIELD_WIDTH,
             )
-            .range(0.5..=6.0)
-            .speed(0.1)
-            .suffix(" px")
-            .fixed_decimals(1),
-            FIELD_WIDTH,
-        )
-        .labelled_by(caption);
+            .labelled_by(caption);
+            // Preview the draft at screen scale without applying it to the canvas.
+            let length = ui.available_width().min(FIELD_WIDTH);
+            if length >= field.rect.height() {
+                let (sample, _) = ui.allocate_exact_size(
+                    egui::vec2(length, field.rect.height()),
+                    egui::Sense::hover(),
+                );
+                ui.painter().line_segment(
+                    [sample.left_center(), sample.right_center()],
+                    egui::Stroke::new(*width, ui.visuals().text_color()),
+                );
+            }
+        });
     });
     note(ui, tr(language, "settings_minimum_path_stroke_help"));
     ui.separator();
@@ -819,6 +832,25 @@ mod tests {
         assert!(app.snap);
         let next = super::super::project_integration::new_project_document(&app.preferences);
         assert_eq!(next.snapping.grid_step_mm, 5.);
+    }
+
+    #[test]
+    fn stroke_sample_tracks_the_draft_only_771() {
+        let ctx = egui::Context::default();
+        let preferences = Preferences::default();
+        let mut editor = SettingsEditor::new(&preferences, None);
+        for width in [0.5, 1.2, 6.] {
+            editor.draft.display.minimum_path_stroke_px = width;
+            let out = ctx.run(Default::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    display_settings(ui, &mut editor.draft);
+                });
+            });
+            assert!(out.shapes.iter().any(|entry| matches!(&entry.shape,
+                egui::Shape::LineSegment {points, stroke} if stroke.width == width
+                && points[1].x - points[0].x == FIELD_WIDTH && points[1].y == points[0].y)));
+            assert_eq!(preferences.display.minimum_path_stroke_px, 0.5);
+        }
     }
 
     #[test]

@@ -300,3 +300,24 @@ fn analytic_frames_keep_the_configured_geometry() {
     assert_eq!(ellipse.size, [10., 5.]);
     assert_eq!(ellipse.kind, PrimitiveKind::Ellipse);
 }
+
+#[test]
+fn rectangle_by_center_uses_independent_dimensions_and_one_undo() {
+    let mut app = Studio::initialize(&egui::Context::default(), false, None);
+    app.set_tool(Tool::Rectangle);
+    let before = app.doc.clone();
+    let input = RectangleInput {
+        location: app.doc.active_page.into(),
+        center: [30., 35.],
+        size: [30., 20.],
+    };
+    let [x, y] = app.page_device_point(input.location, input.center, true);
+    assert!(app.insert_rectangle(input));
+    let o = app.doc.objects.last().unwrap();
+    assert_eq!(o.origin, [x - 15., y - 10.]);
+    assert_eq!(o.size, input.size);
+    assert_eq!(o.layer_id, before.active_layer_id());
+    app.end_live_shape();
+    app.undo_action();
+    assert_eq!(app.doc, before);
+}

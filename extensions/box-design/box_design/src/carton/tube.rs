@@ -37,7 +37,14 @@ fn slotted_flap(width: f64, depth: f64, inset: f64) -> Profile {
 
 /// A lid hinged one thickness above the edge, ending in a tuck with rounded
 /// corners that slides behind the opposite wall.
-fn tuck_lid(width: f64, thickness: f64, depth: f64, tuck: f64, radius: f64) -> Profile {
+fn tuck_lid(
+    width: f64,
+    thickness: f64,
+    depth: f64,
+    tuck: f64,
+    radius: f64,
+    locks: bool,
+) -> Profile {
     let side = lid_side_clearance(thickness);
     let hinge = thickness;
     let crease = hinge + depth;
@@ -45,6 +52,16 @@ fn tuck_lid(width: f64, thickness: f64, depth: f64, tuck: f64, radius: f64) -> P
     let mut profile = Profile::straight(width);
     profile.line_to(0.0, hinge);
     profile.line_to(side, hinge);
+    let notch = if locks {
+        super::locks::notch_depth(thickness)
+    } else {
+        0.
+    };
+    if locks {
+        profile.line_to(side, crease - notch);
+        profile.line_to(side + notch, crease);
+        profile.line_to(side, crease + notch);
+    }
     profile.line_to(side, tip - radius);
     profile.arc_to(side + radius, tip, [side + radius, tip - radius]);
     profile.line_to(width - side - radius, tip);
@@ -53,10 +70,15 @@ fn tuck_lid(width: f64, thickness: f64, depth: f64, tuck: f64, radius: f64) -> P
         tip - radius,
         [width - side - radius, tip - radius],
     );
+    if locks {
+        profile.line_to(width - side, crease + notch);
+        profile.line_to(width - side - notch, crease);
+        profile.line_to(width - side, crease - notch);
+    }
     profile.line_to(width - side, hinge);
     profile.line_to(width, hinge);
     profile.fold([side, hinge], [width - side, hinge]);
-    profile.fold([side, crease], [width - side, crease]);
+    profile.fold([side + notch, crease], [width - side - notch, crease]);
     profile.panel(PanelKind::Lid, [side, hinge], [width - side, crease]);
     profile.panel(PanelKind::Tuck, [side, crease], [width - side, tip]);
     profile
@@ -88,8 +110,10 @@ fn dust_flap(width: f64, thickness: f64, depth: f64, lid_at_start: bool) -> Prof
 }
 
 /// The glue flap along the left edge of the front panel, chamfered at both ends.
-fn glue_flap(height: f64, depth: f64, end_inset: f64) -> Profile {
-    let chamfer = (0.35 * depth).min(height / 6.0);
+pub(super) fn glue_flap(height: f64, depth: f64, end_inset: f64) -> Profile {
+    let chamfer = (0.35 * depth)
+        .min(height / 6.0)
+        .min((height - 2.0 * end_inset) / 3.0);
     let mut profile = Profile::straight(height);
     profile.line_to(end_inset, 0.0);
     profile.line_to(end_inset + chamfer, depth);
@@ -152,6 +176,9 @@ fn end_profiles(
         | CartonModel::GluedTray
         | CartonModel::TrayWithLid
         | CartonModel::CreaseTest
+        | CartonModel::LockTray
+        | CartonModel::Pillow
+        | CartonModel::Mailer0427
         | CartonModel::CrossDividers => bare(),
         CartonModel::HalfSlotted0200 if top => bare(),
         CartonModel::Slotted0201 | CartonModel::HalfSlotted0200 | CartonModel::FullOverlap0203 => {
@@ -170,7 +197,8 @@ fn end_profiles(
                 slotted_flap(widths[3], inner, inset),
             ]
         }
-        CartonModel::StraightTuck | CartonModel::ReverseTuck => {
+        CartonModel::SnapLock0215 if !top => super::locks::bottom(widths, t),
+        CartonModel::StraightTuck | CartonModel::ReverseTuck | CartonModel::SnapLock0215 => {
             // A header on the back wall sends the top lid to the front wall.
             let header = definition.hang_hole.filter(|_| top);
             let lid_wall =
@@ -187,6 +215,7 @@ fn end_profiles(
                     b - t,
                     construction.tuck,
                     construction.corner_radius,
+                    definition.lock_notches,
                 )
             };
             // The first side wall has the front on its `u = 0` end; the last
@@ -230,15 +259,19 @@ pub(super) fn build(
         CartonModel::GluedTray
         | CartonModel::TrayWithLid
         | CartonModel::CreaseTest
+        | CartonModel::LockTray
+        | CartonModel::Pillow
+        | CartonModel::Mailer0427
         | CartonModel::CrossDividers => {
             return Err(BoxError::InvalidGeometry {
                 message: "this model is not a tube".into(),
             })
         }
         CartonModel::Sleeve => definition.height,
-        CartonModel::StraightTuck | CartonModel::ReverseTuck | CartonModel::HalfSlotted0200 => {
-            definition.height + t
-        }
+        CartonModel::StraightTuck
+        | CartonModel::ReverseTuck
+        | CartonModel::SnapLock0215
+        | CartonModel::HalfSlotted0200 => definition.height + t,
         CartonModel::Slotted0201 | CartonModel::FullOverlap0203 => definition.height + 2.0 * t,
     };
     let widths = [a - t, b, a, b];

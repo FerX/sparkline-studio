@@ -51,6 +51,13 @@ pub(super) fn refine_menu(editor: &NodeEditor, ui: &mut egui::Ui) -> Option<Requ
     // Offset X, offset Y and influence radius of the soft move, millimetres.
     let mut soft = ctx.data(|d| d.get_temp::<[f64; 3]>(soft_id).unwrap_or([0., -5., 20.]));
     // Two rows keep the whole menu visible without scrolling on a laptop.
+    // Reserve the padded field height before horizontal lays out its first label.
+    let old_height = ui.spacing().interact_size.y;
+    let row_height = ui
+        .text_style_height(&egui::TextStyle::Monospace)
+        .max(ui.text_style_height(&egui::TextStyle::Button))
+        + 2. * ui.spacing().button_padding.y;
+    ui.spacing_mut().interact_size.y = old_height.max(row_height);
     ui.horizontal(|ui| {
         ui.label(tr("node.refine.tolerance"));
         ui.add(
@@ -92,6 +99,7 @@ pub(super) fn refine_menu(editor: &NodeEditor, ui: &mut egui::Ui) -> Option<Requ
         )
         .on_hover_text(tr("node.refine.soft_radius_hint"));
     });
+    ui.spacing_mut().interact_size.y = old_height;
     ctx.data_mut(|d| {
         d.insert_temp(tolerance_id, tolerance);
         d.insert_temp(scale_id, percent);

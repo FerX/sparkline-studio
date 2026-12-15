@@ -33,6 +33,12 @@ impl Studio {
             self.rotation_pivot = Default::default();
             return None;
         };
+        if selection
+            .objects(&self.doc)
+            .any(|o| self.doc.construction_guide(o).is_some())
+        {
+            return None;
+        }
         let bounds = selection.bounds;
         let common_ccw = selection.common_orientation(&self.doc)?;
         if self

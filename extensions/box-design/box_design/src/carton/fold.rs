@@ -141,10 +141,17 @@ fn panel_beside(
     best
 }
 
-fn stage_of(kind: PanelKind, parent: PanelKind) -> u8 {
-    match kind {
+fn stage_of(kind: PanelKind, parent: PanelKind) -> Result<u8, BoxError> {
+    Ok(match kind {
         // A tray: tabbed walls, then their tabs, then the walls that cover them.
         PanelKind::CornerTab => 1,
+        PanelKind::LockTab
+        | PanelKind::LockSocket
+        | PanelKind::InnerSide
+        | PanelKind::LockWing
+        | PanelKind::LockTongue => {
+            return Err(invalid("a flat-only panel cannot turn on a rigid joint"));
+        }
         PanelKind::Side if parent == PanelKind::Base => 2,
         PanelKind::Base => 0,
         PanelKind::Front
@@ -156,11 +163,14 @@ fn stage_of(kind: PanelKind, parent: PanelKind) -> u8 {
         PanelKind::Flap if parent == PanelKind::Side => 1,
         PanelKind::Tuck => 2,
         PanelKind::Lid | PanelKind::Flap => 3,
-    }
+    })
 }
 
 /// Split a generated blank into rigid panels joined by its fold lines.
 pub fn fold_model(proposal: &CartonProposal) -> Result<FoldModel, BoxError> {
+    if proposal.definition.model.is_prototype() || proposal.definition.lock_notches {
+        return Err(invalid("the prototype has no rigid folding preview"));
+    }
     let piece = proposal
         .pieces
         .first()
@@ -260,7 +270,7 @@ pub fn fold_model(proposal: &CartonProposal) -> Result<FoldModel, BoxError> {
                 outline,
                 parent: Some(new_index[current]),
                 hinge: Some(joint.fold),
-                stage: stage_of(piece.panels[child].kind, piece.panels[current].kind),
+                stage: stage_of(piece.panels[child].kind, piece.panels[current].kind)?,
                 turn: side.signum(),
             });
         }

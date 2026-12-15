@@ -77,6 +77,13 @@ fn distance_to_segment(point: Point, a: Point, b: Point) -> f64 {
 
 /// Whether two segments share any point, endpoints included.
 fn segments_touch(a: Point, b: Point, c: Point, d: Point) -> bool {
+    if a.x.max(b.x) + TOUCH_MM < c.x.min(d.x)
+        || c.x.max(d.x) + TOUCH_MM < a.x.min(b.x)
+        || a.y.max(b.y) + TOUCH_MM < c.y.min(d.y)
+        || c.y.max(d.y) + TOUCH_MM < a.y.min(b.y)
+    {
+        return false;
+    }
     let (d1, d2) = (cross(c, d, a), cross(c, d, b));
     let (d3, d4) = (cross(a, b, c), cross(a, b, d));
     if ((d1 > 0.0 && d2 < 0.0) || (d1 < 0.0 && d2 > 0.0))
@@ -162,15 +169,19 @@ fn outline_polygon(path: &CartonPath) -> Result<Vec<Point>, BoxError> {
     Ok(polygon)
 }
 
-/// Refuse a blank whose outline is not a simple closed region or whose fold
-/// lines leave the material.
-pub(super) fn verify_piece(piece: &CartonPiece) -> Result<(), BoxError> {
-    let polygon = outline_polygon(&piece.outline)?;
+fn simple_polygon(
+    path: &CartonPath,
+    cancel: &crate::CancellationToken,
+) -> Result<Vec<Point>, BoxError> {
+    let polygon = outline_polygon(path)?;
     let count = polygon.len();
     if signed_area(&polygon).abs() <= 1e-6 {
         return Err(invalid("the outline encloses no area"));
     }
     for first in 0..count {
+        if first % 32 == 0 && cancel.is_cancelled() {
+            return Err(BoxError::Cancelled);
+        }
         let (a, b) = (polygon[first], polygon[(first + 1) % count]);
         for second in first + 1..count {
             let adjacent = second == first + 1 || (first == 0 && second == count - 1);
@@ -185,6 +196,59 @@ pub(super) fn verify_piece(piece: &CartonPiece) -> Result<(), BoxError> {
                 )));
             }
         }
+    }
+    Ok(polygon)
+}
+
+fn edges(p: &[Point]) -> impl Iterator<Item = (Point, Point)> + '_ {
+    p.iter().copied().zip(p.iter().copied().cycle().skip(1))
+}
+
+/// Check each cut against the stock, folds and the other apertures.
+/// An aperture nested in another would also cut away its entire support.
+fn verify_cuts(
+    piece: &CartonPiece,
+    polygon: &[Point],
+    cancel: &crate::CancellationToken,
+) -> Result<(), BoxError> {
+    let mut previous: Vec<Vec<Point>> = Vec::new();
+    for cut in &piece.cuts {
+        let hole = simple_polygon(cut, cancel)?;
+        let touches = |other: &[Point]| {
+            edges(&hole).any(|(a, b)| edges(other).any(|(c, d)| segments_touch(a, b, c, d)))
+        };
+        if !strictly_inside(hole[0], polygon)
+            || touches(polygon)
+            || previous.iter().any(|other| {
+                touches(other)
+                    || strictly_inside(hole[0], other)
+                    || strictly_inside(other[0], &hole)
+            })
+            || piece.folds.iter().any(|fold| {
+                strictly_inside(fold.start, &hole)
+                    || edges(&hole).any(|(a, b)| segments_touch(fold.start, fold.end, a, b))
+            })
+        {
+            return Err(invalid(
+                "an internal cut leaves the material or touches a fold or cut",
+            ));
+        }
+        previous.push(hole);
+    }
+    Ok(())
+}
+
+/// Refuse a blank whose outline is not a simple closed region or whose fold
+/// lines leave the material.
+pub(super) fn verify_piece(
+    piece: &CartonPiece,
+    cancel: &crate::CancellationToken,
+) -> Result<(), BoxError> {
+    let polygon = simple_polygon(&piece.outline, cancel)?;
+    let count = polygon.len();
+    verify_cuts(piece, &polygon, cancel)?;
+    if !piece.curved_folds.is_empty() {
+        super::pillow::verify(piece)?;
     }
     for point in &polygon {
         if point.x < piece.bounds.min_x - TOUCH_MM
@@ -242,6 +306,30 @@ mod tests {
     use crate::carton::FoldLine;
     use crate::types::Bounds;
 
+    #[test]
+    fn internal_slots_must_be_contained_disjoint_and_clear_of_folds() {
+        let token = crate::CancellationToken::new();
+        let p = |x, y| Point { x, y };
+        let hole = |x: f64| CartonPath {
+            start: p(x, 2.),
+            segments: [p(x + 1., 2.), p(x + 1., 6.), p(x, 6.)]
+                .into_iter()
+                .map(|to| PathSegment::Line { to })
+                .collect(),
+            closed: true,
+        };
+        let mut piece = square(vec![FoldLine {
+            start: p(5., 0.),
+            end: p(5., 10.),
+        }]);
+        piece.cuts = vec![hole(2.), hole(7.)];
+        assert!(verify_piece(&piece, &token).is_ok());
+        for x in [0., 2.5, 4., 4.5, 9.5] {
+            piece.cuts[1] = hole(x);
+            assert!(verify_piece(&piece, &token).is_err());
+        }
+    }
+
     fn square(folds: Vec<FoldLine>) -> CartonPiece {
         let p = |x, y| Point { x, y };
         CartonPiece {
@@ -256,6 +344,7 @@ mod tests {
                 closed: true,
             },
             cuts: Vec::new(),
+            curved_folds: Vec::new(),
             folds,
             panels: Vec::new(),
             bounds: Bounds {
@@ -274,17 +363,17 @@ mod tests {
             start: p(5.0, 0.0),
             end: p(5.0, 10.0),
         };
-        assert!(verify_piece(&square(vec![inside])).is_ok());
+        assert!(verify_piece(&square(vec![inside]), &crate::CancellationToken::new()).is_ok());
         let leaving = FoldLine {
             start: p(5.0, 5.0),
             end: p(15.0, 5.0),
         };
-        assert!(verify_piece(&square(vec![leaving])).is_err());
+        assert!(verify_piece(&square(vec![leaving]), &crate::CancellationToken::new()).is_err());
         let along_edge = FoldLine {
             start: p(0.0, 0.0),
             end: p(10.0, 0.0),
         };
-        assert!(verify_piece(&square(vec![along_edge])).is_err());
+        assert!(verify_piece(&square(vec![along_edge]), &crate::CancellationToken::new()).is_err());
     }
 
     #[test]
@@ -297,7 +386,7 @@ mod tests {
             PathSegment::Line { to: p(10.0, 0.0) },
             PathSegment::Line { to: p(0.0, 10.0) },
         ];
-        assert!(verify_piece(&piece).is_err());
+        assert!(verify_piece(&piece, &crate::CancellationToken::new()).is_err());
     }
 
     #[test]

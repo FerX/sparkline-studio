@@ -17,6 +17,7 @@ fn definition(model: CartonModel, size: [f64; 3], thickness: f64) -> CartonDefin
         corner_radius: None,
         slot_width: None,
         external: false,
+        lock_notches: false,
         thumb_notch: None,
         hang_hole: None,
         window: None,
@@ -174,7 +175,10 @@ fn the_lid_clears_the_outside_of_its_base() {
 
 #[test]
 fn external_measures_give_the_same_blank_as_the_matching_internal_ones() {
-    for model in CartonModel::ALL {
+    for model in CartonModel::ALL
+        .into_iter()
+        .filter(|model| !model.has_lock_slots() && *model != CartonModel::Pillow)
+    {
         let inside = definition(model, [120.0, 80.0, 60.0], 0.5);
         let [length, width, height] = external_size(&inside);
         let mut outside = definition(model, [length, width, height], 0.5);

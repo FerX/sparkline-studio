@@ -16,6 +16,7 @@ fn definition(model: CartonModel, thickness: f64) -> CartonDefinition {
         corner_radius: None,
         slot_width: None,
         external: false,
+        lock_notches: false,
         thumb_notch: None,
         hang_hole: None,
         window: None,

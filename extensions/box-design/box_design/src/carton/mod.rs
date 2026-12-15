@@ -8,7 +8,9 @@
 mod check;
 mod dividers;
 mod fold;
+mod locks;
 mod outline;
+mod pillow;
 mod tray;
 mod tube;
 
@@ -54,10 +56,16 @@ pub enum CartonModel {
     CreaseTest,
     /// Two slotted strips that cross to divide a box into cells.
     CrossDividers,
+    LockTray,
+    #[serde(rename = "mailer_0427")]
+    Mailer0427,
+    #[serde(rename = "snap_lock_0215")]
+    SnapLock0215,
+    Pillow,
 }
 
 impl CartonModel {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 14] = [
         Self::StraightTuck,
         Self::ReverseTuck,
         Self::Sleeve,
@@ -68,9 +76,13 @@ impl CartonModel {
         Self::TrayWithLid,
         Self::CreaseTest,
         Self::CrossDividers,
+        Self::LockTray,
+        Self::Mailer0427,
+        Self::SnapLock0215,
+        Self::Pillow,
     ];
 
-    /// The models built as a glued tube of four walls.
+    /// Original four-wall tubes with a rigid folding preview.
     pub const TUBES: [Self; 6] = [
         Self::StraightTuck,
         Self::ReverseTuck,
@@ -81,7 +93,15 @@ impl CartonModel {
     ];
 
     pub fn is_tube(self) -> bool {
-        Self::TUBES.contains(&self)
+        Self::TUBES.contains(&self) || self == Self::SnapLock0215
+    }
+
+    pub fn has_lock_slots(self) -> bool {
+        matches!(self, Self::LockTray | Self::Mailer0427)
+    }
+
+    pub fn is_prototype(self) -> bool {
+        self.has_lock_slots() || matches!(self, Self::SnapLock0215 | Self::Pillow)
     }
 
     pub fn is_tray(self) -> bool {
@@ -90,7 +110,7 @@ impl CartonModel {
 
     /// Whether the model has a glued flap or tab whose depth can be chosen.
     pub fn has_glue(self) -> bool {
-        !matches!(self, Self::CreaseTest | Self::CrossDividers)
+        !self.has_lock_slots() && !matches!(self, Self::CreaseTest | Self::CrossDividers)
     }
 
     /// Whether the front wall can carry a window.
@@ -99,7 +119,10 @@ impl CartonModel {
     }
 
     pub fn has_tuck(self) -> bool {
-        matches!(self, Self::StraightTuck | Self::ReverseTuck)
+        matches!(
+            self,
+            Self::StraightTuck | Self::ReverseTuck | Self::SnapLock0215
+        )
     }
 
     pub fn has_slots(self) -> bool {
@@ -143,6 +166,9 @@ pub struct CartonDefinition {
     /// carton instead of its inside.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub external: bool,
+    /// Recesses at the ends of each tuck hinge.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lock_notches: bool,
     /// Diameter of the half-round notch in the top edge of the front wall of
     /// a tuck carton, for pulling the lid open.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -234,6 +260,13 @@ pub enum PanelKind {
     Base,
     /// A tab at the end of a tray wall, glued inside the next wall.
     CornerTab,
+    /// Wing captured in a rolled side or fastened through a slot.
+    LockTab,
+    InnerSide,
+    /// Assembly order of a snap-lock bottom.
+    LockSocket,
+    LockWing,
+    LockTongue,
     /// The extension of the back wall that carries a hanging hole. It has
     /// no fold: it stays in the plane of the back wall.
     Header,
@@ -254,6 +287,9 @@ pub struct CartonPiece {
     /// Cuts inside the material, in addition to the outline.
     pub cuts: Vec<CartonPath>,
     pub folds: Vec<FoldLine>,
+    /// Open circular score paths. These never close along their chord.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub curved_folds: Vec<CartonPath>,
     pub panels: Vec<CartonPanel>,
     pub bounds: Bounds,
 }
@@ -303,7 +339,11 @@ fn creased_sides(definition: &CartonDefinition) -> (f64, f64) {
 pub fn recommended_construction(definition: &CartonDefinition) -> CartonConstruction {
     let definition = &internal_definition(definition);
     if !definition.model.is_tube() {
-        let glue_flap = if definition.model.is_tray() {
+        let glue_flap = if definition.model == CartonModel::Pillow {
+            (definition.length * 0.18)
+                .clamp(4.0, 16.0)
+                .max(3.0 * definition.thickness)
+        } else if definition.model.is_tray() {
             let wanted = match definition.board {
                 Board::Paperboard => 15.0_f64,
                 Board::Corrugated => 30.0,
@@ -316,7 +356,11 @@ pub fn recommended_construction(definition: &CartonDefinition) -> CartonConstruc
             glue_flap,
             tuck: 0.0,
             corner_radius: 0.0,
-            slot_width: 0.0,
+            slot_width: if definition.model.has_lock_slots() {
+                definition.thickness + 0.2
+            } else {
+                0.0
+            },
         };
     }
     let t = definition.thickness;
@@ -345,7 +389,7 @@ pub fn recommended_construction(definition: &CartonDefinition) -> CartonConstruc
 /// The override of each construction value, else its recommendation.
 pub fn resolve_construction(definition: &CartonDefinition) -> CartonConstruction {
     let recommended = recommended_construction(definition);
-    if !definition.model.has_glue() {
+    if !definition.model.has_glue() && !definition.model.has_lock_slots() {
         return recommended;
     }
     CartonConstruction {
@@ -364,7 +408,9 @@ fn external_allowance(definition: &CartonDefinition) -> [f64; 3] {
     let t = definition.thickness;
     match definition.model {
         CartonModel::Sleeve => [2.0 * t, 2.0 * t, 0.0],
-        CartonModel::StraightTuck | CartonModel::ReverseTuck => [2.0 * t, 2.0 * t, 2.0 * t],
+        CartonModel::StraightTuck | CartonModel::ReverseTuck | CartonModel::SnapLock0215 => {
+            [2.0 * t, 2.0 * t, 2.0 * t]
+        }
         CartonModel::HalfSlotted0200 => [2.0 * t, 2.0 * t, 2.0 * t],
         CartonModel::Slotted0201 | CartonModel::FullOverlap0203 => [2.0 * t, 2.0 * t, 4.0 * t],
         CartonModel::GluedTray => [4.0 * t, 2.0 * t, t],
@@ -372,7 +418,11 @@ fn external_allowance(definition: &CartonDefinition) -> [f64; 3] {
             let clearance = tray::lid_clearance(t);
             [8.0 * t + clearance, 4.0 * t + clearance, 2.0 * t]
         }
-        CartonModel::CreaseTest | CartonModel::CrossDividers => [0.0; 3],
+        CartonModel::CreaseTest
+        | CartonModel::CrossDividers
+        | CartonModel::LockTray
+        | CartonModel::Mailer0427
+        | CartonModel::Pillow => [0.0; 3],
     }
 }
 
@@ -414,6 +464,26 @@ fn tray_size(definition: &CartonDefinition, tab: f64) -> tray::TraySize {
 
 fn validate_base_carton(definition: &CartonDefinition) -> Result<CartonConstruction, BoxError> {
     let construction = resolve_construction(definition);
+    if definition.model.has_lock_slots() || definition.model == CartonModel::Pillow {
+        let model = definition.model;
+        if definition.tuck.is_some()
+            || definition.corner_radius.is_some()
+            || definition.hang_hole.is_some()
+            || definition.window.is_some()
+            || definition.thumb_notch.is_some()
+            || definition.cells.is_some()
+            || (model.has_lock_slots() && definition.glue_flap.is_some())
+            || (model == CartonModel::Pillow && definition.slot_width.is_some())
+        {
+            return Err(input("model", "the prototype has incompatible options"));
+        }
+        if model == CartonModel::Pillow {
+            pillow::validate(definition, construction.glue_flap)?;
+        } else {
+            locks::validate(definition, construction.slot_width)?;
+        }
+        return Ok(construction);
+    }
     if definition.model == CartonModel::CreaseTest {
         return Ok(construction);
     }
@@ -438,6 +508,14 @@ fn validate_base_carton(definition: &CartonDefinition) -> Result<CartonConstruct
 
 /// Reject a definition that cannot be built, naming the field to change.
 pub fn validate_carton(definition: &CartonDefinition) -> Result<CartonConstruction, BoxError> {
+    if definition.lock_notches && !definition.model.has_tuck() {
+        return Err(input("lock_notches", "only tuck lids have locking notches"));
+    }
+    if definition.external
+        && (definition.model.has_lock_slots() || definition.model == CartonModel::Pillow)
+    {
+        return Err(input("external", "the prototype uses blank dimensions"));
+    }
     let definition = &internal_definition(definition);
     in_range("length", definition.length, &CARTON_SIDE_RANGE_MM)?;
     in_range("width", definition.width, &CARTON_SIDE_RANGE_MM)?;
@@ -500,6 +578,17 @@ pub fn validate_carton(definition: &CartonDefinition) -> Result<CartonConstructi
                 format!("must be at most {:.2} mm for this lid", radius_max.max(0.0)),
             ));
         }
+    }
+    if definition.lock_notches {
+        let depth = locks::notch_depth(t);
+        if construction.tuck - construction.corner_radius < depth
+            || tube::narrowest_lid_width(a, t) <= 4.0 * depth
+        {
+            return Err(input("lock_notches", "leave more room at the tuck hinge"));
+        }
+    }
+    if definition.model == CartonModel::SnapLock0215 {
+        locks::validate_bottom(definition)?;
     }
     if definition.model.has_slots() {
         let slot_max = (a - t).min(b) / 4.0;
@@ -690,6 +779,10 @@ pub fn generate_carton(
             let lid = tray::lid_for(&base);
             vec![tray::tray("base", &base)?, tray::tray("lid", &lid)?]
         }
+        CartonModel::LockTray | CartonModel::Mailer0427 => {
+            vec![locks::tray(&internal, construction.slot_width)?]
+        }
+        CartonModel::Pillow => vec![pillow::build(&internal, construction.glue_flap)?],
         CartonModel::CreaseTest => vec![tray::crease_test(&internal)?],
         CartonModel::CrossDividers => dividers::build(&internal)?,
         _ => {
@@ -703,7 +796,7 @@ pub fn generate_carton(
         if cancel.is_cancelled() {
             return Err(BoxError::Cancelled);
         }
-        check::verify_piece(piece)?;
+        check::verify_piece(piece, cancel)?;
     }
     if cancel.is_cancelled() {
         return Err(BoxError::Cancelled);
@@ -735,5 +828,22 @@ pub fn fold_length(piece: &CartonPiece) -> f64 {
         .folds
         .iter()
         .map(|fold| (fold.end.x - fold.start.x).hypot(fold.end.y - fold.start.y))
+        .chain(piece.curved_folds.iter().map(|path| {
+            let mut current = path.start;
+            path.segments
+                .iter()
+                .map(|segment| {
+                    let length = match *segment {
+                        PathSegment::Arc { to, center } => {
+                            let (radius, _, sweep) = arc_parameters(current, to, center);
+                            radius * sweep.abs()
+                        }
+                        PathSegment::Line { to } => (to.x - current.x).hypot(to.y - current.y),
+                    };
+                    current = segment.to();
+                    length
+                })
+                .sum::<f64>()
+        }))
         .sum()
 }

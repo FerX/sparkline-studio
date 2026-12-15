@@ -1,6 +1,7 @@
 //! Validated document proposals for discrete artwork editing operations.
 mod arrangement;
 pub mod boxes;
+pub mod cad;
 pub mod calibration;
 pub mod code;
 pub mod copies;

@@ -35,6 +35,10 @@ impl Studio {
             if self.reject_pending_node_job() {
                 return false;
             }
+            if self.tool == Tool::Cad && self.cad.snap_locked() {
+                self.notice = localization::text(ctx, "cad.snap_locked");
+                return false;
+            }
             if let Err(error) = snapping.validate() {
                 self.fail_notice("command.notice.failed", error);
                 return false;
@@ -52,7 +56,16 @@ impl Studio {
                     return false;
                 }
             }
+            // Snap replacement leaves geometry and active page intact. Keep only the
+            // picked construction inputs, never a computed preview or an async result.
+            let picks = (self.tool == Tool::Cad).then(|| std::mem::take(&mut self.cad.picks));
             let committed = self.commit_change(before);
+            if let Some(picks) = picks {
+                self.cad.picks = picks;
+                self.snap_feedback = None;
+                self.clear_point_snap_metadata();
+                ctx.request_repaint();
+            }
             if committed {
                 self.node_snap_settings_changed(previous_revision);
                 self.notice = localization::text(ctx, "snap.file_saved");

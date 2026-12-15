@@ -1902,7 +1902,7 @@ impl BoxEditor {
             }
             let summary = self.review_summary(ui.ctx());
             let footer = if summary.is_some() {
-                ui.text_style_height(&egui::TextStyle::Small) + 6.
+                ui.text_style_height(&egui::TextStyle::Body) + 6.
             } else {
                 0.
             };
@@ -1919,7 +1919,7 @@ impl BoxEditor {
             );
             if let Some(summary) = summary {
                 ui.add_space(6.);
-                ui.add(egui::Label::new(egui::RichText::new(summary).small().weak()).truncate());
+                ui.add(egui::Label::new(summary).truncate());
             }
         });
     }
@@ -2016,17 +2016,13 @@ impl BoxEditor {
 
     /// Counts and calculation time of the current result.
     fn review_summary(&self, ctx: &egui::Context) -> Option<String> {
+        use super::localization::counted;
         let mut summary = Vec::new();
         if let Some(proposal) = &self.proposal {
-            summary.push(format!(
-                "{} {} · {} {} · {} {}",
-                proposal.publication.proposal.statistics.panel_count,
-                tr(ctx, "box.panels"),
-                proposal.publication.proposal.statistics.cut_contours,
-                tr(ctx, "box.contours"),
-                proposal.publication.proposal.joints.len(),
-                tr(ctx, "box.joints")
-            ));
+            let result = &proposal.publication.proposal;
+            summary.push(counted(ctx, "box.panels", result.statistics.panel_count));
+            summary.push(counted(ctx, "box.contours", result.statistics.cut_contours));
+            summary.push(counted(ctx, "box.joints", result.joints.len()));
         }
         if let Some(elapsed) = self.last_calculation.filter(|_| self.proposal.is_some()) {
             summary.push(format!(

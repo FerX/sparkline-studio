@@ -9,6 +9,7 @@ mod box_editor;
 mod box_occlusion;
 mod box_split_editor;
 mod box_surface_gpu;
+mod cad_tools;
 mod calibration_editor;
 mod canvas;
 mod canvas_rulers;
@@ -157,6 +158,7 @@ const BLUE: Color32 = Color32::from_rgb(22, 121, 160);
 const ORANGE: Color32 = Color32::from_rgb(227, 120, 65);
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Tool {
+    Cad,
     Select,
     Rectangle,
     Circle,
@@ -274,6 +276,7 @@ pub(crate) struct Studio {
     drawing_edit_pose: Option<crate::placement::AffinePlacement>,
     circle_diameter: bool,
     ellipse_axis_ratio: Option<f64>,
+    cad: cad_tools::State,
     conic: Option<conic_tools::Session>,
     live_shapes: live_shapes::State,
     zoom: f32,
@@ -296,6 +299,7 @@ pub(crate) struct Studio {
     move_snap_limited: std::cell::Cell<bool>,
     drag: Option<artwork_drag::Drag>,
     primitive_drag: Option<primitive_drawing::Draft>,
+    rectangle_input: Option<primitive_drawing::RectangleInput>,
     pan_last: Option<Pos2>,
     textures: ArtworkTextures,
     group_scope: Option<crate::document::GroupId>,
@@ -525,6 +529,7 @@ impl Studio {
             drawing_session: None,
             circle_diameter: false,
             ellipse_axis_ratio: None,
+            cad: Default::default(),
             conic: None,
             live_shapes: Default::default(),
             drawing_edit_pose: None,
@@ -545,6 +550,7 @@ impl Studio {
             move_snap_limited: std::cell::Cell::new(false),
             drag: None,
             primitive_drag: None,
+            rectangle_input: None,
             pan_last: None,
             textures: HashMap::new(),
             group_scope: None,
@@ -787,6 +793,7 @@ impl Studio {
         true
     }
     fn begin_editor(&mut self, kind: EditorKind) {
+        self.cad.cancel();
         self.end_live_shape();
         self.conic = None;
         self.contextual_family = match kind {
@@ -896,6 +903,7 @@ impl Studio {
             .bounds(self.revision, object)
     }
     fn changed(&mut self) {
+        self.cad.cancel();
         self.cancel_primitive_drag();
         self.cancel_artwork_drag();
         self.clear_resolved_assignment_error();
@@ -992,6 +1000,8 @@ impl Studio {
         self.set_tool(t);
     }
     fn set_tool(&mut self, t: Tool) {
+        self.rectangle_input = None;
+        self.cad.cancel();
         self.end_live_shape();
         self.conic = None;
         self.circle_diameter = false;
@@ -1013,6 +1023,7 @@ impl Studio {
         }
         self.tool = t;
         self.notice = match t {
+            Tool::Cad => self.notice_text("cad.title"),
             Tool::Select => localization::text_for(
                 localization::locale_for_preference(self.preferences.display.language),
                 "journey.context.select",
@@ -1252,6 +1263,7 @@ impl Studio {
         let Some(restored) = self.history.undo.last() else {
             return;
         };
+        let page_switched = self.doc.active_page != restored.active_page;
         let refit = Self::history_workspace_requires_fit(&self.doc, restored);
         self.history.undo(&mut self.doc);
         self.fit |= refit;
@@ -1271,6 +1283,9 @@ impl Studio {
                 .iter()
                 .any(|o| o.id == *id && o.location == owner)
         });
+        if page_switched {
+            self.report_history_page("workspace.notice.undo_page");
+        }
         self.changed();
         self.queue_link_resolution();
     }
@@ -1283,6 +1298,7 @@ impl Studio {
         let Some(restored) = self.history.redo.last() else {
             return;
         };
+        let page_switched = self.doc.active_page != restored.active_page;
         let refit = Self::history_workspace_requires_fit(&self.doc, restored);
         self.history.redo(&mut self.doc);
         self.fit |= refit;
@@ -1302,6 +1318,9 @@ impl Studio {
                 .iter()
                 .any(|o| o.id == *id && o.location == owner)
         });
+        if page_switched {
+            self.report_history_page("workspace.notice.redo_page");
+        }
         self.changed();
         self.queue_link_resolution();
     }
@@ -1769,6 +1788,9 @@ impl Studio {
             if !self.node_escape_shortcut(ctx) {
                 self.node_history_shortcut(ctx);
             }
+            return;
+        }
+        if self.cad_shortcuts(ctx) {
             return;
         }
         if self.conic.is_some()

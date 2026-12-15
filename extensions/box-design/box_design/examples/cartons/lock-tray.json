@@ -1,0 +1,8 @@
+{
+  "model": "lock_tray",
+  "board": "paperboard",
+  "length": 90,
+  "width": 62,
+  "height": 23,
+  "thickness": 0.5
+}

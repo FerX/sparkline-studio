@@ -2,7 +2,7 @@
 
 [English](NOTICE.md) · Italiano
 
-SparkLine Studio · SparkLine contributors · v0.2.0-beta.770
+SparkLine Studio · SparkLine contributors · v0.2.0-beta.783
 
 Il programma, il motore, i processi Python e PDF e il generatore di scatole
 usano [AGPL-3.0-only](LICENSE). Restano valide le licenze specifiche dei componenti.

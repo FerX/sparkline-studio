@@ -214,6 +214,7 @@ pub(crate) struct CapturedNestingDraft {
 #[derive(Clone, Debug)]
 pub(crate) struct CapturedNestingPage {
     pub page_id: PageId,
+    pub name: String,
     pub size: [f64; 2],
     pub obstacles: Vec<Region>,
     pub no_go_ranges: Vec<std::ops::Range<usize>>,
@@ -945,6 +946,7 @@ pub(crate) fn capture_document_cancellable(
         }
         job_pages.push(CapturedNestingPage {
             page_id: page.id,
+            name: page.name.clone(),
             size: page.size,
             obstacles,
             no_go_ranges,
@@ -1559,7 +1561,7 @@ fn verify_partial_move_clearance(
     Ok(())
 }
 
-fn existing_page_id(sheet_instance_id: &str) -> Option<PageId> {
+pub(crate) fn existing_page_id(sheet_instance_id: &str) -> Option<PageId> {
     let base = sheet_instance_id.strip_suffix("#1")?;
     base.strip_prefix("existing-page:")?.parse().ok()
 }

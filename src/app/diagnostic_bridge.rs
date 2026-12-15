@@ -711,6 +711,12 @@ impl Studio {
                 {
                     self.cancel_box_editor();
                     self.open_carton_editor(ctx);
+                    if request.get("carton_models").and_then(|v| v.as_bool()) == Some(true) {
+                        self.carton_editor
+                            .as_mut()
+                            .ok_or("The Box Designer did not open")?
+                            .open_model_choices = true;
+                    }
                     if !carton.is_boolean() {
                         let definition = serde_json::from_value(carton.clone())
                             .map_err(|_| "Invalid diagnostic carton definition")?;

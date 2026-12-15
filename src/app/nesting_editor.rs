@@ -792,85 +792,66 @@ impl NestingEditor {
             ));
         }
         ui.horizontal_top(|ui| {
+            let fit = tr(ui.ctx(), "nesting.fit_preview");
+            let all_pages = tr(ui.ctx(), "nesting.all_pages");
+            let button_width = |text: &str| {
+                let font = egui::TextStyle::Button.resolve(ui.style());
+                let text = ui
+                    .painter()
+                    .layout_no_wrap(text.into(), font, Color32::PLACEHOLDER);
+                (text.size().x + 2. * ui.spacing().button_padding.x).ceil() + 1.
+            };
+            let spacing = ui.spacing();
+            let room = ui.available_width() - button_width(&fit) - 2. * spacing.item_spacing.x;
+            let page_width = (button_width(&all_pages) + spacing.icon_width + spacing.icon_spacing)
+                .min(room * 0.4);
+            let proposal_width = room - page_width;
             let selected = self
                 .proposals
                 .get(self.selected_proposal)
                 .map(|proposal| proposal_label(ui.ctx(), proposal, self.settings.fill_sheet))
                 .unwrap_or_else(|| tr(ui.ctx(), "nesting.no_proposals"));
-            egui::ComboBox::from_id_salt("nesting-proposal")
-                .width((ui.available_width() * 0.52).max(180.0))
-                .selected_text(selected)
-                .show_ui(ui, |ui| {
-                    for (index, proposal) in self.proposals.iter().enumerate() {
-                        ui.selectable_value(
-                            &mut self.selected_proposal,
-                            index,
-                            proposal_label(ui.ctx(), proposal, self.settings.fill_sheet),
-                        );
-                    }
-                });
-            page_filter(
-                ui,
-                self.proposals.get(self.selected_proposal),
-                &mut self.selected_page,
-            );
-            if ui.button(tr(ui.ctx(), "nesting.fit_preview")).clicked() {
+            // ComboBox::width is a minimum. Give each selector its own truncation boundary.
+            ui.scope(|ui| {
+                ui.set_width(proposal_width);
+                egui::ComboBox::from_id_salt("nesting-proposal")
+                    .width(proposal_width)
+                    .selected_text(&selected)
+                    .truncate()
+                    .show_ui(ui, |ui| {
+                        for (index, proposal) in self.proposals.iter().enumerate() {
+                            ui.selectable_value(
+                                &mut self.selected_proposal,
+                                index,
+                                proposal_label(ui.ctx(), proposal, self.settings.fill_sheet),
+                            );
+                        }
+                    })
+                    .response
+                    .on_hover_text(selected);
+            });
+            ui.scope(|ui| {
+                ui.set_width(page_width);
+                page_filter(
+                    ui,
+                    capture,
+                    self.proposals.get(self.selected_proposal),
+                    &mut self.selected_page,
+                    all_pages,
+                );
+            });
+            if ui.button(fit).clicked() {
                 self.preview_zoom = 1.0;
                 self.preview_pan = Vec2::ZERO;
             }
         });
 
         if let Some(proposal) = self.proposals.get(self.selected_proposal) {
-            ui.horizontal_wrapped(|ui| {
-                if self.settings.fill_sheet {
-                    ui.label(format!(
-                        "{}: {}",
-                        tr(ui.ctx(), "nesting.fill.found"),
-                        proposal.objective.placed_count
-                            / self.capture.as_ref().unwrap().pieces.len().max(1)
-                    ));
-                    ui.label(format!(
-                        "{}: {}",
-                        tr(ui.ctx(), "nesting.fill.types"),
-                        self.capture.as_ref().unwrap().pieces.len()
-                    ));
-                } else {
-                    ui.label(format!(
-                        "{}: {} / {}",
-                        tr(ui.ctx(), "nesting.placed"),
-                        proposal.objective.placed_count,
-                        proposal.objective.total_count
-                    ));
-                }
-                ui.separator();
-                ui.label(format!(
-                    "{}: {}",
-                    tr(ui.ctx(), "nesting.pages"),
-                    proposal.objective.pages_used
-                ));
-                ui.separator();
-                ui.label(format!(
-                    "{}: {:.0} mm²",
-                    tr(ui.ctx(), "nesting.required_stock_area"),
-                    proposal.objective.required_stock_area_mm2
-                ));
-                ui.separator();
-                ui.label(format!(
-                    "{}: {:.0} mm²",
-                    tr(ui.ctx(), "nesting.allocated_area"),
-                    proposal.objective.allocated_sheet_area_mm2
-                ));
-                ui.separator();
-                ui.label(format!(
-                    "{}: {}",
-                    tr(ui.ctx(), "nesting.verified"),
-                    if proposal.verification.verified {
-                        tr(ui.ctx(), "nesting.verification.passed")
-                    } else {
-                        tr(ui.ctx(), "nesting.verification.pending")
-                    }
-                ));
-            });
+            proposal_summary(
+                ui,
+                proposal,
+                self.settings.fill_sheet.then_some(capture.pieces.len()),
+            );
         } else {
             ui.label(tr(ui.ctx(), "nesting.calculate_hint"));
         }
@@ -1291,9 +1272,9 @@ fn progress_label(ctx: &egui::Context, event: Option<ProgressEvent>) -> String {
             complete,
             pages_used,
         }) => format!(
-            "{} {index} · {} {pages_used} · {}",
+            "{} {index} · {} · {}",
             tr(ctx, "nesting.proposal"),
-            tr(ctx, "nesting.pages"),
+            counted(ctx, "nesting.pages", pages_used as usize),
             tr(
                 ctx,
                 if complete {
@@ -1307,29 +1288,75 @@ fn progress_label(ctx: &egui::Context, event: Option<ProgressEvent>) -> String {
     }
 }
 
+fn proposal_summary(ui: &mut egui::Ui, proposal: &NestOutcome, fill_types: Option<usize>) {
+    let result = &proposal.objective;
+    let ctx = ui.ctx();
+    let pieces = match fill_types {
+        Some(types) => format!(
+            "{}: {} · {}: {}",
+            tr(ctx, "nesting.fill.found"),
+            result.placed_count / types.max(1),
+            tr(ctx, "nesting.fill.types"),
+            types
+        ),
+        None => format!(
+            "{}: {} / {}",
+            tr(ctx, "nesting.placed"),
+            result.placed_count,
+            result.total_count
+        ),
+    };
+    let counts = format!(
+        "{pieces} · {}",
+        counted(ctx, "nesting.pages", result.pages_used as usize)
+    );
+    let verification = tr(
+        ctx,
+        if proposal.verification.verified {
+            "nesting.verification.passed"
+        } else {
+            "nesting.verification.pending"
+        },
+    );
+    ui.horizontal_wrapped(|ui| {
+        ui.label(super::typography::emphasis(ui, counts));
+        ui.label(verification);
+    });
+    ui.horizontal_wrapped(|ui| {
+        for (key, area) in [
+            (
+                "nesting.required_stock_area",
+                result.required_stock_area_mm2,
+            ),
+            ("nesting.allocated_area", result.allocated_sheet_area_mm2),
+        ] {
+            ui.add(egui::Label::new(format!("{}: {area:.0} mm²", tr(ui.ctx(), key))).extend());
+        }
+    });
+}
+
 fn proposal_label(ctx: &egui::Context, proposal: &NestOutcome, fill: bool) -> String {
     if fill {
+        let copies = proposal.objective.placed_count
+            / proposal
+                .placements
+                .iter()
+                .map(|p| p.piece_id.as_str())
+                .collect::<BTreeSet<_>>()
+                .len()
+                .max(1);
         return format!(
-            "{} · {} {}",
+            "{} · {}",
             tr(ctx, proposal_strategy_key(&proposal.solver_id)),
-            proposal.objective.placed_count
-                / proposal
-                    .placements
-                    .iter()
-                    .map(|p| p.piece_id.as_str())
-                    .collect::<BTreeSet<_>>()
-                    .len()
-                    .max(1),
-            tr(ctx, "nesting.fill.copies")
+            counted(ctx, "nesting.fill.copies", copies)
         );
     }
     format!(
-        "{} · {}/{} · {} {} · {:.0} mm²",
+        "{} · {}/{} · {} · {:.0} mm²",
         tr(ctx, proposal_strategy_key(&proposal.solver_id)),
         proposal.objective.placed_count,
         proposal.objective.total_count,
-        proposal.objective.pages_used,
-        tr(ctx, "nesting.pages"),
+        counted(ctx, "nesting.pages", proposal.objective.pages_used as usize),
         proposal.objective.required_stock_area_mm2
     )
 }
@@ -1350,7 +1377,49 @@ fn proposal_strategy_key(solver_id: &str) -> &'static str {
     }
 }
 
-fn page_filter(ui: &mut egui::Ui, proposal: Option<&NestOutcome>, selected: &mut Option<String>) {
+fn sheet_label(
+    ctx: &egui::Context,
+    capture: &CapturedNestingDraft,
+    id: &str,
+    ordinal: usize,
+) -> String {
+    let numbered = |key: &str, number: usize| {
+        super::localization::text_with(ctx, key, &[("number", number.to_string())])
+    };
+    if let Some(page_id) = nesting_host::existing_page_id(id) {
+        if let Some((index, page)) = capture
+            .job_pages
+            .iter()
+            .enumerate()
+            .find(|(_, p)| p.page_id == page_id)
+        {
+            let label = numbered("nesting.sheet_number", index + 1);
+            let name = page.name.trim();
+            return if name.is_empty() || name == label {
+                label
+            } else {
+                format!("{label} · {name}")
+            };
+        }
+    }
+    if let Some(number) = id
+        .strip_prefix("page-template:")
+        .and_then(|template| template.split_once('#'))
+        .and_then(|(_, n)| n.parse::<usize>().ok())
+        .filter(|&n| n > 0)
+    {
+        return numbered("nesting.new_sheet", number);
+    }
+    numbered("nesting.sheet_number", ordinal)
+}
+
+fn page_filter(
+    ui: &mut egui::Ui,
+    capture: &CapturedNestingDraft,
+    proposal: Option<&NestOutcome>,
+    selected: &mut Option<String>,
+    all_pages: String,
+) {
     let pages: BTreeSet<String> = proposal
         .into_iter()
         .flat_map(|proposal| proposal.placements.iter())
@@ -1359,19 +1428,32 @@ fn page_filter(ui: &mut egui::Ui, proposal: Option<&NestOutcome>, selected: &mut
     if selected.as_ref().is_some_and(|page| !pages.contains(page)) {
         *selected = None;
     }
+    let labels: Vec<_> = pages
+        .into_iter()
+        .enumerate()
+        .map(|(index, id)| {
+            let label = sheet_label(ui.ctx(), capture, &id, index + 1);
+            (id, label)
+        })
+        .collect();
+    let label = labels
+        .iter()
+        .find(|(id, _)| Some(id) == selected.as_ref())
+        .map_or_else(|| all_pages.clone(), |(_, label)| label.clone());
     egui::ComboBox::from_id_salt("nesting-page")
-        .selected_text(
-            selected
-                .as_deref()
-                .map(str::to_owned)
-                .unwrap_or_else(|| tr(ui.ctx(), "nesting.all_pages")),
-        )
+        .width(ui.available_width())
+        .selected_text(&label)
+        .truncate()
         .show_ui(ui, |ui| {
-            ui.selectable_value(selected, None, tr(ui.ctx(), "nesting.all_pages"));
-            for page in pages {
-                ui.selectable_value(selected, Some(page.clone()), page);
+            ui.selectable_value(selected, None, all_pages);
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+            for (id, name) in labels {
+                ui.selectable_value(selected, Some(id), &name)
+                    .on_hover_text(name);
             }
-        });
+        })
+        .response
+        .on_hover_text(label);
 }
 
 fn paint_preview(
@@ -1920,6 +2002,114 @@ mod handoff_tests {
             NestingEditor::new(Some(capture), settings),
             outcome,
         )
+    }
+
+    #[test]
+    fn sheet_labels_distinguish_repeated_names_and_hide_internal_keys() {
+        use crate::app::localization::{set_locale, UiLocale};
+        let (ctx, _, mut editor, _) = reviewed_history_fixture();
+        let capture = Arc::make_mut(editor.capture.as_mut().unwrap());
+        capture.job_pages.truncate(1);
+        capture.job_pages[0].name = "A".to_owned();
+        let mut second = capture.job_pages[0].clone();
+        second.page_id += 1;
+        capture.job_pages.push(second);
+        let first = format!("existing-page:{}#1", capture.job_pages[0].page_id);
+        let second = format!("existing-page:{}#1", capture.job_pages[1].page_id);
+        set_locale(&ctx, UiLocale::Italian);
+        assert_eq!(sheet_label(&ctx, capture, &first, 2), "Pagina 1 · A");
+        assert_eq!(sheet_label(&ctx, capture, &second, 1), "Pagina 2 · A");
+        assert_eq!(
+            sheet_label(&ctx, capture, "page-template:0#2", 1),
+            "Nuova pagina 2"
+        );
+        set_locale(&ctx, UiLocale::English);
+        assert_eq!(sheet_label(&ctx, capture, &second, 1), "Page 2 · A");
+        assert_eq!(
+            sheet_label(&ctx, capture, "page-template:0#12", 1),
+            "New page 12"
+        );
+        assert_eq!(sheet_label(&ctx, capture, "unknown", 3), "Page 3");
+    }
+
+    #[test]
+    fn long_nesting_labels_leave_room_for_fit_and_preview_771() {
+        use crate::app::localization::{set_locale, UiLocale};
+        let (ctx, _, mut editor, mut outcome) = reviewed_history_fixture();
+        let capture = Arc::make_mut(editor.capture.as_mut().unwrap());
+        capture.job_pages[0].name = "Long sheet name ".repeat(6);
+        let page = format!("existing-page:{}#1", capture.job_pages[0].page_id);
+        outcome.placements[0].sheet_instance_id = page.clone();
+        editor.proposals.push(outcome);
+        for locale in [UiLocale::Italian, UiLocale::English] {
+            set_locale(&ctx, locale);
+            for width in [485., 610., 676.] {
+                for filter in [None, Some(page.clone())] {
+                    editor.selected_page = filter.clone();
+                    let output = ctx.run(Default::default(), |ctx| {
+                        egui::CentralPanel::default().show(ctx, |ui| {
+                            let column = ui.allocate_ui_with_layout(
+                                Vec2::new(width, 570.),
+                                egui::Layout::top_down(egui::Align::Min),
+                                |ui| editor.review_column(ui, 570.),
+                            );
+                            let actual = column.response.rect.width();
+                            assert!(actual <= width + 1., "column {actual} exceeds {width}");
+                        });
+                    });
+                    assert_eq!(filter, editor.selected_page);
+                    assert!(text_center(&output, &tr(&ctx, "nesting.fit_preview")).is_some());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn proposal_counts_and_verification_are_readable_in_both_languages_771() {
+        use crate::app::localization::{set_locale, UiLocale};
+        let (ctx, _, _, mut outcome) = reviewed_history_fixture();
+        for (locale, page, pages, copy, verified, pending) in [
+            (
+                UiLocale::Italian,
+                "1 pagina",
+                "2 pagine",
+                "1 copia per tipo",
+                "Verificata indipendentemente",
+                "Verifica in attesa",
+            ),
+            (
+                UiLocale::English,
+                "1 page",
+                "2 pages",
+                "1 copy per type",
+                "Independently verified",
+                "Verification pending",
+            ),
+        ] {
+            set_locale(&ctx, locale);
+            outcome.objective.pages_used = 1;
+            assert!(proposal_label(&ctx, &outcome, false).contains(page));
+            assert!(proposal_label(&ctx, &outcome, true).ends_with(copy));
+            outcome.objective.pages_used = 2;
+            assert!(proposal_label(&ctx, &outcome, false).contains(pages));
+            for (value, label) in [(true, verified), (false, pending)] {
+                outcome.verification.verified = value;
+                let out = ctx.run(Default::default(), |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        proposal_summary(ui, &outcome, None);
+                    });
+                });
+                assert!(text_center(&out, label).is_some());
+                assert_eq!(
+                    out.shapes
+                        .iter()
+                        .filter(|s| matches!(&s.shape,
+                    egui::Shape::Text(t) if t.galley.text().ends_with("mm²")))
+                        .count(),
+                    2
+                );
+            }
+        }
     }
 
     #[test]

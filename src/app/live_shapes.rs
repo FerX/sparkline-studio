@@ -184,7 +184,7 @@ impl Studio {
             parameters,
         });
     }
-    /// Diagnostic view of the panel for an existing native rectangle, circle or
+    /// Diagnostic view of the panel for an existing rectangle, ellipse, circle or
     /// regular polygon. `round` only shows the rounding controls and proposes
     /// nothing; `capsule` and `ring` request that shape through the panel's own path.
     pub(super) fn reveal_live_shape(&mut self, id: u64, section: Option<&str>) -> bool {
@@ -196,6 +196,7 @@ impl Studio {
             (Geometry::Ellipse, None) if object.size[0] == object.size[1] => {
                 self.activate_tool(Tool::Circle)
             }
+            (Geometry::Ellipse, None) => self.activate_tool(Tool::Ellipse),
             (_, Some(crate::document::ContentSource::Drawing(source)))
                 if matches!(
                     source.kind,
@@ -437,7 +438,7 @@ impl Studio {
                 {
                     self.live_shapes.discard_draft();
                     self.notice = self.notice_with(
-                        "drawing.live.ring_inner_too_large",
+                        "drawing.live.gear_root_range",
                         &[("max", format!("{:.3}", 2. * radius))],
                     );
                     return;

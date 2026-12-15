@@ -57,7 +57,7 @@ impl Studio {
                 Tool::Rectangle => diagnostics::ToolName::Rectangle,
                 Tool::Circle => diagnostics::ToolName::Circle,
                 Tool::Ellipse => diagnostics::ToolName::Ellipse,
-                Tool::Drawing(_) => diagnostics::ToolName::Drawing,
+                Tool::Cad | Tool::Drawing(_) => diagnostics::ToolName::Drawing,
             };
             self.diagnostics.record(EventKind::Tool { tool });
         }

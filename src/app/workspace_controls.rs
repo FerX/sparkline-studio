@@ -128,7 +128,6 @@ impl Studio {
             if page.height() < 24. {
                 continue;
             }
-            let compact_card = card.height() < 76.;
             for rect in [card, add] {
                 if rect.intersects(clip) {
                     targets.push(rect);
@@ -241,11 +240,15 @@ impl Studio {
                     Stroke::new(1., child.visuals().widgets.noninteractive.bg_stroke.color),
                     egui::StrokeKind::Inside,
                 );
-                let button_size = if compact_card { 24. } else { 30. };
-                let body = Rect::from_min_max(
-                    card.min,
-                    Pos2::new(card.right() - button_size - 4., card.bottom()),
-                );
+                let notes = self
+                    .doc
+                    .jobs
+                    .iter()
+                    .find(|job| job.id == job_id && !job.notes.is_empty())
+                    .map(|job| job.notes.chars().take(400).collect::<String>());
+                let (body, gear_rect, note_rect) = job_card_layout(card, notes.is_some());
+                let compact_card = card.height() < 76.;
+                let button_size = gear_rect.width();
                 let response = child.interact(
                     body,
                     child.id().with("select"),
@@ -258,37 +261,6 @@ impl Studio {
                 if response.clicked() {
                     let _ = self.activate_page_from_canvas(page_id);
                 }
-                response.on_hover_text(format!(
-                    "{name}\n{count} {}\n{page_name}\n{} × {} mm",
-                    super::localization::text(
-                        ctx,
-                        if count == 1 {
-                            "workspace.card_page"
-                        } else {
-                            "workspace.card_pages"
-                        }
-                    ),
-                    size[0],
-                    size[1]
-                ));
-                let font = egui::FontId::proportional(12.);
-                let painter = child
-                    .painter()
-                    .with_clip_rect(card.intersect(clip).shrink(6.));
-                let title_painter = painter.with_clip_rect(
-                    Rect::from_min_max(
-                        card.min + Vec2::splat(6.),
-                        Pos2::new(card.right() - button_size - 4., card.bottom()),
-                    )
-                    .intersect(clip),
-                );
-                title_painter.text(
-                    card.min + Vec2::new(8., if compact_card { 6. } else { 7. }),
-                    egui::Align2::LEFT_TOP,
-                    &name,
-                    egui::FontId::proportional(13.),
-                    child.visuals().text_color(),
-                );
                 let page_label = super::localization::text(
                     ctx,
                     if count == 1 {
@@ -297,16 +269,36 @@ impl Studio {
                         "workspace.card_pages"
                     },
                 );
-                let active_label = super::localization::text(
-                    ctx,
-                    if self.doc.active_job == job_id {
-                        "workspace.card_active"
-                    } else {
-                        "workspace.card_page_label"
-                    },
+                response.on_hover_text(format!(
+                    "{name}\n{count} {page_label}\n{page_name}\n{} × {} mm",
+                    size[0], size[1]
+                ));
+                let ink = child.visuals().text_color();
+                let painter = child.painter().with_clip_rect(body.intersect(clip));
+                let paint_line = |y, text, font| {
+                    let pos = card.min + Vec2::new(8., y);
+                    let mut line = egui::text::LayoutJob::simple_singleline(text, font, ink);
+                    line.wrap.max_width = (body.right() - pos.x).max(1.);
+                    line.wrap.max_rows = 1;
+                    line.wrap.break_anywhere = true;
+                    painter.galley(pos, painter.layout_job(line), ink);
+                };
+                paint_line(
+                    if compact_card { 6. } else { 7. },
+                    name,
+                    egui::TextStyle::Body.resolve(child.style()),
                 );
-                let decimals = super::ui::decimal_places(ctx);
                 if !compact_card {
+                    let active_label = super::localization::text(
+                        ctx,
+                        if self.doc.active_job == job_id {
+                            "workspace.card_active"
+                        } else {
+                            "workspace.card_page_label"
+                        },
+                    );
+                    let decimals = super::ui::decimal_places(ctx);
+                    let font = egui::FontId::proportional(12.);
                     for (line, value) in [
                         format!("{count} {page_label}"),
                         format!("{active_label}: {page_name}"),
@@ -315,19 +307,9 @@ impl Studio {
                     .into_iter()
                     .enumerate()
                     {
-                        painter.text(
-                            card.min + Vec2::new(8., 24. + line as f32 * 15.),
-                            egui::Align2::LEFT_TOP,
-                            value,
-                            font.clone(),
-                            child.visuals().text_color(),
-                        );
+                        paint_line(24. + line as f32 * 15., value, font.clone());
                     }
                 }
-                let gear_rect = Rect::from_min_size(
-                    Pos2::new(card.right() - button_size - 3., card.top() + 3.),
-                    Vec2::splat(button_size),
-                );
                 let mut gear_ui =
                     child.new_child(egui::UiBuilder::new().id_salt("gear").max_rect(gear_rect));
                 let gear = super::icons::canvas_button(
@@ -351,23 +333,9 @@ impl Studio {
                 );
                 // A Job with notes shows it under the gear; the icon opens the
                 // same settings window, where the notes are read and edited.
-                let notes = self
-                    .doc
-                    .jobs
-                    .iter()
-                    .find(|job| job.id == job_id)
-                    .map(|job| job.notes.clone())
-                    .filter(|notes| !notes.is_empty());
-                if let Some(notes) = notes {
-                    let below = gear_rect.translate(Vec2::new(0., button_size + 2.));
-                    let note_rect = if below.bottom() <= card.bottom() - 2. {
-                        below
-                    } else {
-                        gear_rect.translate(Vec2::new(-(button_size + 2.), 0.))
-                    };
+                if let (Some(preview), Some(note_rect)) = (notes, note_rect) {
                     let mut note_ui =
                         child.new_child(egui::UiBuilder::new().id_salt("note").max_rect(note_rect));
-                    let preview: String = notes.chars().take(400).collect();
                     let note = super::icons::canvas_button(
                         &mut note_ui,
                         "note",
@@ -445,6 +413,27 @@ impl Studio {
     }
 }
 
+/// Text and card selection both stop before the leftmost action.
+fn job_card_layout(card: Rect, has_note: bool) -> (Rect, Rect, Option<Rect>) {
+    let compact = card.height() < 76.;
+    let size = if compact { 24. } else { 30. };
+    let gear = Rect::from_min_size(
+        Pos2::new(card.right() - size - 3., card.top() + 3.),
+        Vec2::splat(size),
+    );
+    let note = has_note.then(|| {
+        let step = size + 2.;
+        gear.translate(if compact {
+            Vec2::new(-step, 0.)
+        } else {
+            Vec2::new(0., step)
+        })
+    });
+    let mut body = card;
+    body.max.x = note.unwrap_or(gear).left() - 1.;
+    (body, gear, note)
+}
+
 fn job_control_rects(first_page: Rect, right: f32, zoom: f32) -> (Rect, Rect) {
     let compact = zoom < 2. || first_page.height() < 120.;
     let card_size = if compact {
@@ -471,6 +460,80 @@ fn job_control_rects(first_page: Rect, right: f32, zoom: f32) -> (Rect, Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_job_and_page_names_leave_note_action_clickable_771() {
+        for zoom in [1., 3.] {
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            let mut app = Studio::initialize(&ctx, false, None);
+            app.zoom = zoom;
+            app.doc.jobs[0].name = "Studio – Camera ".repeat(5);
+            app.doc.jobs[0].notes = "Check material".into();
+            app.doc.pages[0].name = "Camera 07 · Solo simulazione".into();
+            let original = app.doc.clone();
+            let page = Rect::from_min_size(Pos2::new(300., 100.), Vec2::new(230., 380.));
+            let (card, _) = job_control_rects(page, page.right(), zoom);
+            let (body, gear, note) = job_card_layout(card, true);
+            let note = note.unwrap();
+            assert!(!body.intersects(note) && !body.intersects(gear));
+            assert!(card.contains_rect(note) && !note.intersects(gear));
+            let mut frame = |events| {
+                ctx.run(
+                    egui::RawInput {
+                        events,
+                        ..Default::default()
+                    },
+                    |ctx| {
+                        egui::CentralPanel::default().show(ctx, |ui| {
+                            app.canvas_job_controls(
+                                ui,
+                                ctx,
+                                ui.clip_rect(),
+                                &[(original.pages[0].id, page)],
+                            );
+                        });
+                    },
+                )
+            };
+            let out = frame(vec![]);
+            let mut names = 0;
+            for entry in &out.shapes {
+                if let egui::Shape::Text(text) = &entry.shape {
+                    if text.galley.text().contains("Camera") {
+                        names += 1;
+                        assert!(text.galley.elided);
+                        assert!(entry.clip_rect.right() < note.left());
+                    }
+                }
+            }
+            assert_eq!(names, if zoom < 2. { 1 } else { 2 });
+            ctx.style_mut(|style| {
+                style.interaction.tooltip_delay = 0.;
+                style.interaction.show_tooltips_only_when_still = false;
+            });
+            frame(vec![egui::Event::PointerMoved(body.center())]);
+            frame(vec![]);
+            let hovered = frame(vec![]);
+            assert!(hovered.shapes.iter().any(|entry| matches!(&entry.shape,
+                egui::Shape::Text(t) if !t.galley.elided
+                    && t.galley.text().contains(&original.jobs[0].name)
+                    && t.galley.text().contains(&original.pages[0].name))));
+            let pos = note.center();
+            frame(vec![egui::Event::PointerMoved(pos)]);
+            for pressed in [true, false] {
+                frame(vec![egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                }]);
+            }
+            assert!(app.show_job_settings_notes(None, false));
+            assert_eq!(app.doc, original);
+        }
+    }
+
     #[test]
     fn job_card_stays_left_centered_and_add_page_right_centered() {
         let page = Rect::from_min_size(Pos2::new(300., 100.), Vec2::new(400., 600.));

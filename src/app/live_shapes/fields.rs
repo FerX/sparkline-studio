@@ -3,6 +3,7 @@ use super::*;
 
 use super::live_shapes::corners;
 use super::numeric_stepper::FieldEdits;
+use crate::app::choice_tiles::{self, ChoiceDrawing};
 
 impl Studio {
     pub(in crate::app) fn live_shape_sidebar(&mut self, ctx: &egui::Context) -> bool {
@@ -36,19 +37,25 @@ impl Studio {
                 &localization::text(
                     ctx,
                     match parameters {
+                        Parameters::RoundedRectangle {
+                            size,
+                            radius,
+                            corners,
+                        } if is_capsule(size, radius, corners) => "drawing.live.capsule",
                         Parameters::Rectangle { .. } | Parameters::RoundedRectangle { .. } => {
-                            "rail.rectangle"
+                            "rectangle"
                         }
-                        Parameters::Circle { .. }
-                        | Parameters::Ring { .. }
-                        | Parameters::Sector { .. }
-                        | Parameters::Spiral { .. }
-                        | Parameters::Rosette { .. }
-                        | Parameters::Gear { .. } => "rail.circle",
-                        Parameters::Ellipse { .. } => "rail.ellipse",
-                        Parameters::Polygon { .. }
-                        | Parameters::RoundedPolygon { .. }
-                        | Parameters::StepStar { .. } => "rail.polygon",
+                        Parameters::Circle { .. } => "rail.circle",
+                        Parameters::Ring { .. } => "drawing.live.ring",
+                        Parameters::Sector { .. } => "drawing.live.sector",
+                        Parameters::Spiral { .. } => "drawing.live.spiral",
+                        Parameters::Rosette { .. } => "drawing.live.rosette",
+                        Parameters::Gear { .. } => "drawing.live.gear",
+                        Parameters::Ellipse { .. } => "ellipse",
+                        Parameters::Polygon { .. } | Parameters::RoundedPolygon { .. } => {
+                            "rail.polygon"
+                        }
+                        Parameters::StepStar { .. } => "drawing.live.star_step_switch",
                         Parameters::Star { .. } => "rail.star",
                         Parameters::DualStar { .. } => "rail.dual_star",
                     },
@@ -59,9 +66,11 @@ impl Studio {
             ui.push_id(field_scope, |ui| {
                 // One label column for the rows above and below the rounding switch.
                 let rows: &[&str] = match parameters {
-                    Parameters::Rectangle { .. } | Parameters::RoundedRectangle { .. } => &[
-                        "common.width",
-                        "common.height",
+                    Parameters::Rectangle { .. }
+                    | Parameters::RoundedRectangle { .. }
+                    | Parameters::Ellipse { .. } => &[
+                        "drawing.live.width",
+                        "drawing.live.height",
                         "drawing.live.corner_radius",
                     ],
                     Parameters::Polygon { .. } | Parameters::RoundedPolygon { .. } => &[
@@ -80,7 +89,7 @@ impl Studio {
                     | Parameters::Spiral { .. }
                     | Parameters::Rosette { .. }
                     | Parameters::Gear { .. } => &[
-                        "modifier.radius",
+                        "drawing.live.radius",
                         "drawing.live.diameter",
                         "drawing.live.ring_inner_diameter",
                         "drawing.live.ring_thickness",
@@ -103,9 +112,11 @@ impl Studio {
                     let labels: Vec<_> = labels.iter().map(String::as_str).collect();
                     super::form_controls::label_column_width(ui, &labels)
                 };
+                let field_width = (ui.available_width() - column - 12.).clamp(64., 150.);
                 egui::Grid::new("live-created-shape")
                     .num_columns(2)
-                    .min_col_width(column)
+                    .min_col_width(column.min(field_width))
+                    .max_col_width(column.max(field_width))
                     .spacing([12., 10.])
                     .show(ui, |ui| {
                         let mut field =
@@ -123,7 +134,7 @@ impl Studio {
                                         } else {
                                             0.000001..=1_000_000.0
                                         }),
-                                    150.,
+                                    field_width,
                                 );
                                 edits.include(&response);
                                 #[cfg(test)]
@@ -149,8 +160,8 @@ impl Studio {
                                 );
                             }
                             Parameters::Rectangle { size } | Parameters::Ellipse { axes: size } => {
-                                field(ui, "common.width", &mut size[0], false);
-                                field(ui, "common.height", &mut size[1], false);
+                                field(ui, "drawing.live.width", &mut size[0], false);
+                                field(ui, "drawing.live.height", &mut size[1], false);
                             }
                             Parameters::RoundedRectangle {
                                 size,
@@ -158,8 +169,8 @@ impl Studio {
                                 corners,
                             } => {
                                 let capsule = is_capsule(*size, *radius, *corners);
-                                field(ui, "common.width", &mut size[0], false);
-                                field(ui, "common.height", &mut size[1], false);
+                                field(ui, "drawing.live.width", &mut size[0], false);
+                                field(ui, "drawing.live.height", &mut size[1], false);
                                 if capsule {
                                     // A capsule keeps its ends round when a side changes.
                                     *radius = size[0].min(size[1]) * 0.5;
@@ -171,7 +182,7 @@ impl Studio {
                             | Parameters::Spiral { radius, .. }
                             | Parameters::Rosette { radius, .. }
                             | Parameters::Gear { radius, .. } => {
-                                field(ui, "modifier.radius", radius, false);
+                                field(ui, "drawing.live.radius", radius, false);
                                 let mut diameter = *radius * 2.;
                                 field(ui, "drawing.live.diameter", &mut diameter, false);
                                 if diameter != *radius * 2. {
@@ -262,6 +273,8 @@ fn number_row(
     speed: f64,
 ) {
     ui.label(localization::text(ui.ctx(), label));
+    let width = (ui.clip_rect().right() - ui.cursor().left() - ui.style().visuals.clip_rect_margin)
+        .clamp(64., 150.);
     let response = super::form_controls::numeric_field(
         ui,
         super::numeric_stepper::DragValue::new(value)
@@ -270,7 +283,7 @@ fn number_row(
             .preserve_unedited_value()
             .speed(speed)
             .range(range),
-        150.,
+        width,
     );
     edits.include(&response);
     #[cfg(test)]
@@ -302,13 +315,23 @@ fn step_star_controls(
     let largest = crate::commands::live_shapes::max_star_step(sides);
     let mut enabled = step.is_some();
     ui.add_space(10.);
-    let switch = ui.add_enabled(
-        enabled || largest >= 2,
-        egui::Checkbox::new(
-            &mut enabled,
-            localization::text(ui.ctx(), "drawing.live.star_step_switch"),
-        ),
-    );
+    let available = enabled || largest >= 2;
+    let switch = ui
+        .add_enabled_ui(available, |ui| {
+            choice_tiles::illustrated_switch(
+                ui,
+                &mut enabled,
+                localization::text(ui.ctx(), "drawing.live.star_step_switch"),
+                ChoiceDrawing::StepStar,
+            )
+        })
+        .inner;
+    if !available {
+        super::form_controls::note(
+            ui,
+            localization::text(ui.ctx(), "drawing.live.star_step_needs_sides"),
+        );
+    }
     #[cfg(test)]
     ui.ctx().data_mut(|data| {
         data.insert_temp(egui::Id::new("live-shape-star-step"), switch.rect);
@@ -377,10 +400,14 @@ fn circle_variants(
             .filter(|inner| *inner >= least && *inner < radius)
             .unwrap_or(radius * 0.5)
     };
-    let choices: [(&str, &str, Parameters); 6] = [
-        ("circle", "rail.circle", Parameters::Circle { radius }),
+    let choices = [
         (
-            "ring",
+            ChoiceDrawing::Circle,
+            "rail.circle",
+            Parameters::Circle { radius },
+        ),
+        (
+            ChoiceDrawing::Ring,
             "drawing.live.ring",
             Parameters::Ring {
                 radius,
@@ -388,7 +415,7 @@ fn circle_variants(
             },
         ),
         (
-            "sector",
+            ChoiceDrawing::Sector,
             "drawing.live.sector",
             Parameters::Sector {
                 radius,
@@ -397,7 +424,7 @@ fn circle_variants(
             },
         ),
         (
-            "spiral",
+            ChoiceDrawing::Spiral,
             "drawing.live.spiral",
             Parameters::Spiral {
                 radius,
@@ -410,7 +437,7 @@ fn circle_variants(
             },
         ),
         (
-            "rosette",
+            ChoiceDrawing::Rosette,
             "drawing.live.rosette",
             Parameters::Rosette {
                 radius,
@@ -419,7 +446,7 @@ fn circle_variants(
             },
         ),
         (
-            "gear",
+            ChoiceDrawing::Gear,
             "drawing.live.gear",
             Parameters::Gear {
                 radius,
@@ -432,31 +459,53 @@ fn circle_variants(
             },
         ),
     ];
-    let current = std::mem::discriminant(parameters);
-    ui.add_space(10.);
-    ui.horizontal_wrapped(|ui| {
-        for (name, label, choice) in choices {
-            let selected = std::mem::discriminant(&choice) == current;
-            let button = ui.radio(selected, localization::text(ui.ctx(), label));
-            #[cfg(test)]
-            ui.ctx().data_mut(|data| {
-                data.insert_temp(egui::Id::new(("live-shape-variant", name)), button.rect);
-            });
-            #[cfg(not(test))]
-            let _ = name;
-            if button.clicked() && !selected {
-                edits.changed = true;
-                *parameters = choice;
-            }
-        }
+    let current = choices
+        .iter()
+        .position(|(_, _, variant)| {
+            std::mem::discriminant(variant) == std::mem::discriminant(parameters)
+        })
+        .expect("circle variant");
+    let mut selected = current;
+    let tiles: [_; 6] = std::array::from_fn(|i| {
+        let (drawing, key, _) = choices[i];
+        (i, localization::text(ui.ctx(), key), drawing)
     });
+    let title = localization::text(ui.ctx(), "drawing.live.type");
+    ui.add_space(ui.spacing().item_spacing.y);
+    // Keep room for two numeric rows and the description, even on a short canvas.
+    if ui.available_height() >= 330. && ui.available_width() >= 280. {
+        super::form_controls::section_title(ui, title);
+        for row in tiles.chunks(3) {
+            choice_tiles::show(ui, &mut selected, row);
+        }
+    } else {
+        ui.horizontal(|ui| {
+            let caption = ui.label(title);
+            let options = tiles.map(|(value, label, icon)| (value, label, icon, true));
+            let combo = choice_tiles::dropdown(
+                ui,
+                "circle-type",
+                ui.available_width(),
+                &mut selected,
+                &options,
+                "",
+            );
+            super::form_controls::finish_combo_choice(combo, caption.id, &options[selected].1);
+        });
+    }
+    if selected != current {
+        edits.changed = true;
+        *parameters = choices[selected].2;
+    }
     if matches!(parameters, Parameters::Circle { .. }) {
         return;
     }
     ui.add_space(10.);
-    egui::Grid::new("live-shape-variant")
+    let field_width = (ui.available_width() - column - 12.).clamp(64., 150.);
+    egui::Grid::new(("live-shape-variant", selected))
         .num_columns(2)
-        .min_col_width(column)
+        .min_col_width(column.min(field_width))
+        .max_col_width(column.max(field_width))
         .spacing([12., 10.])
         .show(ui, |ui| {
             let lengths = 0.000001..=1_000_000.0;
@@ -646,9 +695,14 @@ fn corner_controls(
     };
     let mut enabled = rounding.is_some();
     ui.add_space(10.);
-    let switch = ui.checkbox(
+    let switch = choice_tiles::illustrated_switch(
+        ui,
         &mut enabled,
         localization::text(ui.ctx(), "drawing.live.round_corners"),
+        match shape {
+            Rounded::Rectangle(_) => ChoiceDrawing::RoundedRect,
+            Rounded::Polygon(..) => ChoiceDrawing::RoundedPolygon,
+        },
     );
     #[cfg(test)]
     ui.ctx().data_mut(|data| {
@@ -682,9 +736,11 @@ fn corner_controls(
         let mut capsule =
             rounding.is_some_and(|(radius, corners)| is_capsule(size, radius, corners));
         ui.add_space(6.);
-        let switch = ui.checkbox(
+        let switch = choice_tiles::illustrated_switch(
+            ui,
             &mut capsule,
             localization::text(ui.ctx(), "drawing.live.capsule"),
+            ChoiceDrawing::Capsule,
         );
         #[cfg(test)]
         ui.ctx().data_mut(|data| {

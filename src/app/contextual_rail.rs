@@ -2,6 +2,7 @@
 use super::menu_commands::editor_actions::{EditorAction, EditorInput};
 use super::ui::{self, RailAction};
 use super::*;
+use crate::cad::Mode;
 use crate::native_menu::Action;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -11,17 +12,36 @@ pub(super) enum Family {
     Line,
     Arc,
     Curve,
+    Joinery,
+    Cad,
     Text,
     Image,
 }
 impl Family {
-    pub(super) const DRAWING: [Self; 5] = [
+    pub(super) const DRAWING: [Self; 7] = [
         Self::Rectangle,
         Self::Ellipse,
         Self::Line,
         Self::Arc,
         Self::Curve,
+        Self::Joinery,
+        Self::Cad,
     ];
+    pub(super) fn from_cad(mode: Mode) -> Self {
+        if mode.joint() {
+            Self::Joinery
+        } else {
+            Self::Cad
+        }
+    }
+
+    fn cad_default(self) -> Option<Mode> {
+        match self {
+            Self::Cad => Some(Mode::Axes),
+            Self::Joinery => Some(Mode::Fingers),
+            _ => None,
+        }
+    }
     pub(super) fn for_tool(tool: Tool) -> Option<Self> {
         use crate::drawing::DrawingKind;
         match tool {
@@ -64,12 +84,14 @@ impl Family {
             Self::Line => &[RailAction::Line, RailAction::Polyline],
             Self::Arc => &[RailAction::ArcThreePoint, RailAction::ArcCenter],
             Self::Curve => &[RailAction::Bezier, RailAction::BSpline],
-            Self::Text | Self::Image => &[],
+            Self::Text | Self::Image | Self::Joinery | Self::Cad => &[],
         }
     }
     fn icon(self) -> &'static str {
         self.variants().first().map_or(
             match self {
+                Self::Joinery => "joinery",
+                Self::Cad => "cad",
                 Self::Text => "text",
                 _ => "import-image",
             },
@@ -85,6 +107,8 @@ impl Family {
                 Self::Line => "rail.group.lines",
                 Self::Arc => "rail.group.arcs",
                 Self::Curve => "rail.group.curves",
+                Self::Joinery => "cad.joinery",
+                Self::Cad => "cad.open",
                 Self::Text => "rail.group.text",
                 Self::Image => "rail.group.images",
             },
@@ -107,6 +131,17 @@ impl Studio {
     }
     fn open_contextual_family(&mut self, family: Family) {
         if self.reject_pending_node_job() {
+            return;
+        }
+        if let Some(first) = family.cad_default() {
+            let last = self.cad.mode;
+            if Family::from_cad(last) != family {
+                self.activate_cad(first);
+            } else if self.tool != Tool::Cad {
+                self.activate_cad(last);
+            } else {
+                self.close_command_panels();
+            }
             return;
         }
         if self.contextual_family == Some(family) {
@@ -162,10 +197,17 @@ impl Studio {
         let blocked = self.chat_owns_project_input();
         let tool_switch = self.tool_switch_available(ctx) && !ui::text_owned_primary_press(ctx);
         let mut drawing = None;
+        let mut construction = None;
         let mut repeated = false;
         let mut command = None;
+        let metrics = ui_metrics::get(ctx);
+        let width = if family == Family::Cad {
+            metrics.rail_width + metrics.button + ui_metrics::RAIL_ITEM_SPACING.y
+        } else {
+            metrics.rail_width
+        };
         egui::SidePanel::left("sparkline-contextual-tools")
-            .exact_width(ui_metrics::get(ctx).rail_width)
+            .exact_width(width)
             .resizable(false)
             .frame(
                 egui::Frame::new()
@@ -177,15 +219,28 @@ impl Studio {
                     ui.disable();
                 }
                 egui::ScrollArea::vertical()
-                    .id_salt("contextual-tools-scroll")
+                    .id_salt(("contextual-tools-scroll", family.icon()))
                     .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing = ui_metrics::RAIL_ITEM_SPACING;
+                        if let Some(first) = family.cad_default() {
+                            if !tool_switch {
+                                ui.disable();
+                            }
+                            let active = (self.tool == Tool::Cad).then_some(self.cad.mode);
+                            construction = cad_tools::palette::show(ui, first, active);
+                            return;
+                        }
                         for action in family.variants() {
+                            let tooltip = if *action == RailAction::Circle {
+                                localization::text(ctx, "rail.circle_types")
+                            } else {
+                                action.label(ctx)
+                            };
                             let response = icons::button(
                                 ui,
                                 action.icon(),
-                                &action.label(ctx),
+                                &tooltip,
                                 tool_switch,
                                 self.rail_action_active(*action),
                                 ui::CREATE_ORANGE,
@@ -257,6 +312,11 @@ impl Studio {
                         }
                     });
             });
+        if let Some(mode) = construction {
+            if tool_switch && !blocked && (self.tool != Tool::Cad || self.cad.mode != mode) {
+                self.activate_cad(mode);
+            }
+        }
         if let Some(action) = drawing {
             if self.tool_switch_available(ctx) && !ui::text_owned_primary_press(ctx) {
                 self.dispatch_rail_action(action);
@@ -334,6 +394,37 @@ mod tests {
     }
 
     #[test]
+    fn curves_joinery_cad_and_text_keep_their_order_and_independent_choices() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut app = Studio::initialize(&ctx, false, None);
+        let before = app.doc.clone();
+        app.activate_cad(Mode::CurvedSlot);
+        settle(&ctx, &mut app);
+        let curves = position(&ctx, true, Family::Curve.icon());
+        let joinery = position(&ctx, true, Family::Joinery.icon());
+        let cad = position(&ctx, true, Family::Cad.icon());
+        let text = position(&ctx, true, Family::Text.icon());
+        let pitch = ui_metrics::get(&ctx).button + ui_metrics::RAIL_ITEM_SPACING.y;
+        assert_eq!(joinery - curves, Vec2::new(0., pitch));
+        assert_eq!(cad - joinery, Vec2::new(0., pitch));
+        assert!(text.y - cad.y > pitch);
+        click_at(&ctx, &mut app, curves);
+        assert!(app.rail_action_active(RailAction::Bezier));
+        click_at(&ctx, &mut app, joinery);
+        assert_eq!(app.tool, Tool::Cad);
+        assert_eq!(app.cad.mode, Mode::CurvedSlot);
+        assert_eq!(app.contextual_family, Some(Family::Joinery));
+        click_at(&ctx, &mut app, cad);
+        assert_eq!(app.cad.mode, Mode::Axes);
+        assert_eq!(app.contextual_family, Some(Family::Cad));
+        click_at(&ctx, &mut app, joinery);
+        assert_eq!(app.cad.mode, Mode::Fingers);
+        assert_eq!(app.doc, before);
+        assert!(app.history.undo.is_empty());
+    }
+
+    #[test]
     fn content_rail_and_symbols_preserve_an_arrangement_waiting_for_adoption() {
         let ctx = egui::Context::default();
         let mut app = Studio::initialize(&ctx, false, None);
@@ -397,7 +488,12 @@ mod tests {
         for family in Family::DRAWING {
             click(&ctx, &mut app, true, family.icon());
             assert_eq!(app.contextual_family, Some(family));
-            assert!(app.rail_action_active(family.variants()[0]));
+            if let Some(first) = family.cad_default() {
+                assert_eq!(app.cad.mode, first);
+                assert_eq!(app.tool, Tool::Cad);
+            } else {
+                assert!(app.rail_action_active(family.variants()[0]));
+            }
             assert!(!app.primary_selection_tool_active());
             let main = egui::containers::panel::PanelState::load(
                 &ctx,
@@ -412,7 +508,12 @@ mod tests {
             .unwrap()
             .rect;
             assert_eq!(main.right(), second.left());
-            assert!((main.width() - second.width()).abs() < 0.01);
+            let extra = if family == Family::Cad {
+                ui_metrics::get(&ctx).button + ui_metrics::RAIL_ITEM_SPACING.y
+            } else {
+                0.
+            };
+            assert!((main.width() + extra - second.width()).abs() < 0.01);
             assert_eq!(app.doc, before);
             assert!(app.history.undo.is_empty());
         }

@@ -36,7 +36,8 @@ use std::{
     sync::Arc,
 };
 
-pub const CURRENT_VERSION: u32 = 38;
+pub const CURRENT_VERSION: u32 = 39;
+pub const DRAFTING_VERSION: u32 = 39;
 /// Longest note a Job may carry.
 pub const MAX_JOB_NOTES_CHARS: usize = 4_000;
 /// First project schema that stores Job notes.
@@ -534,6 +535,8 @@ pub struct Object {
     pub snap_centers: Option<crate::snap_centers::ImportedCenters>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub contributor_provenance: Vec<ImportedSource>,
+    #[serde(default, skip_serializing_if = "crate::cad::Drafting::is_empty")]
+    pub drafting: crate::cad::Drafting,
 }
 
 impl Object {
@@ -789,6 +792,7 @@ impl Document {
             imported_source: None,
             snap_centers: None,
             contributor_provenance: Vec::new(),
+            drafting: Default::default(),
             id,
             name: name.into(),
             geometry,
@@ -1699,6 +1703,14 @@ impl Document {
         let mut embedded_assets = HashSet::new();
         let mut embedded_asset_bytes = 0u64;
         for object in &self.objects {
+            if !object.drafting.is_empty() {
+                if self.version < DRAFTING_VERSION {
+                    return Err(
+                        "CAD annotations require project schema 39; save the project first".into(),
+                    );
+                }
+                object.drafting.validate()?;
+            }
             if self.version < 34
                 && object
                     .effective_imported_sources()
@@ -2435,6 +2447,7 @@ impl LegacyDocumentV1 {
                     imported_source: None,
                     snap_centers: None,
                     contributor_provenance: Vec::new(),
+                    drafting: Default::default(),
                     id: object.id,
                     name: object.name,
                     origin: object.origin,
@@ -2505,6 +2518,7 @@ impl LegacyDocumentV2 {
                     imported_source: None,
                     snap_centers: None,
                     contributor_provenance: Vec::new(),
+                    drafting: Default::default(),
                     id: object.id,
                     name: object.name,
                     origin: object.origin,
@@ -2757,6 +2771,8 @@ fn default_next_link_id() -> u64 {
 
 #[cfg(test)]
 mod tests;
+
+mod construction;
 
 #[cfg(test)]
 mod palette_identity_tests;

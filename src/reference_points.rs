@@ -62,6 +62,7 @@ mod tests {
             imported_source: None,
             snap_centers: None,
             contributor_provenance: Vec::new(),
+            drafting: Default::default(),
         }
     }
 

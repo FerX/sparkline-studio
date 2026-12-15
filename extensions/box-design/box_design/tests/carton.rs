@@ -27,6 +27,7 @@ fn definition(
         corner_radius: None,
         slot_width: None,
         external: false,
+        lock_notches: false,
         thumb_notch: None,
         hang_hole: None,
         window: None,
@@ -396,7 +397,11 @@ fn every_model_has_a_stable_readable_name_in_json() {
             "glued_tray",
             "tray_with_lid",
             "crease_test",
-            "cross_dividers"
+            "cross_dividers",
+            "lock_tray",
+            "mailer_0427",
+            "snap_lock_0215",
+            "pillow"
         ]
     );
 }

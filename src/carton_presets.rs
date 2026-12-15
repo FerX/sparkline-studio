@@ -57,6 +57,7 @@ mod tests {
                 corner_radius: None,
                 slot_width: None,
                 external: false,
+                lock_notches: false,
                 thumb_notch: None,
                 hang_hole: None,
                 window: None,
@@ -83,6 +84,32 @@ mod tests {
             .preset_names(crate::box_presets::PRESET_NAMESPACE)
             .unwrap()
             .is_empty());
+    }
+
+    #[test]
+    fn old_presets_default_to_no_notches_and_prototypes_restore_all_options() {
+        let original = preset();
+        let json = serde_json::to_string(&original).unwrap();
+        assert!(!json.contains("lock_notches"));
+        assert_eq!(
+            serde_json::from_str::<CartonPreset>(&json).unwrap(),
+            original
+        );
+        let mut prefs = Preferences::default();
+        for model in CartonModel::ALL
+            .into_iter()
+            .filter(|model| model.is_prototype() || *model == CartonModel::StraightTuck)
+        {
+            let mut item = preset();
+            let d = &mut item.definition;
+            d.model = model;
+            d.glue_flap = None;
+            d.lock_notches = model.has_tuck();
+            d.slot_width = model.has_lock_slots().then_some(3.2);
+            let name = format!("{model:?}");
+            prefs.save_preset(PRESET_NAMESPACE, &name, &item).unwrap();
+            assert_eq!(load_preset(&prefs, PRESET_NAMESPACE, &name).unwrap(), item);
+        }
     }
 
     #[test]

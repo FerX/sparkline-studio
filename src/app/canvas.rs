@@ -331,7 +331,7 @@ fn nearest_effect_handle(
 }
 
 impl Studio {
-    fn workspace_screen(&self, point: Point, rect: Rect) -> Pos2 {
+    pub(super) fn workspace_screen(&self, point: Point, rect: Rect) -> Pos2 {
         rect.min + self.offset + Vec2::new(point.x as f32, point.y as f32) * self.zoom
     }
 
@@ -395,6 +395,12 @@ impl Studio {
                     .is_none_or(|drag| !drag.includes(object.id))
         }) {
             let bounds = self.object_metrics(object).world;
+            if let Some(guide) = self.doc.construction_guide(object) {
+                if guide.admits(cursor) && bounds.inflate(tolerance, tolerance).contains(cursor) {
+                    paths.push(object.path());
+                }
+                continue;
+            }
             if prefs.bbox_corners
                 || prefs.bbox_edges
                 || prefs.bbox_midpoints
@@ -433,6 +439,13 @@ impl Studio {
         let reference = self
             .move_snap_reference()
             .or_else(|| self.measure_reference())
+            .or_else(|| {
+                if self.tool == Tool::Cad {
+                    self.cad.reference()
+                } else {
+                    None
+                }
+            })
             .or_else(|| {
                 self.drawing_session
                     .as_ref()
@@ -540,6 +553,8 @@ impl Studio {
             .as_ref()
             .and_then(|session| session.reference_point())
             .is_some()
+            // A CAD point can be the entire construction, e.g. a center or pivot.
+            || self.tool == Tool::Cad
             || self.conic.as_ref().is_some_and(|s| s.established());
         let candidate = self.snap_result_with_control(
             p,
@@ -596,6 +611,13 @@ impl Studio {
                     return false;
                 }
                 let point = Point::new(p[0], p[1]);
+                if self
+                    .doc
+                    .construction_guide(o)
+                    .is_some_and(|guide| !guide.admits(point))
+                {
+                    return false;
+                }
                 let tolerance = world_hit_tolerance(self.zoom).max(
                     f64::from(self.preferences.display.minimum_path_stroke_px)
                         / (2. * f64::from(self.zoom)),
@@ -665,8 +687,14 @@ impl Studio {
             .editable_objects()
             .filter(|object| self.doc.artwork_visible(object))
             .filter(|object| self.object_in_group_scope(object.id))
-            .map(|object| {
-                let bounds = self.object_metrics(object).world;
+            .filter_map(|object| {
+                let bounds = match self.doc.construction_guide(object) {
+                    Some(guide) => {
+                        let line = guide.visible?;
+                        kurbo::Rect::from_points(line.p0, line.p1)
+                    }
+                    None => self.object_metrics(object).world,
+                };
                 let screen_bounds =
                     if let Some(point) = crate::reference_points::reference_point(object) {
                         reference_marker_bounds(self.screen([point.x, point.y], canvas))
@@ -680,11 +708,11 @@ impl Studio {
                     .doc
                     .group_unit_in(object.id, self.current_group_scope())
                     .map(|group| group.id);
-                MarqueeCandidate {
+                Some(MarqueeCandidate {
                     id: object.id,
                     group_id,
                     bounds: screen_bounds,
-                }
+                })
             })
             .collect::<Vec<_>>();
         self.selection =
@@ -914,6 +942,11 @@ impl Studio {
                 if self.view_zoom_rect.map(|previous| previous.size()) != Some(rect.size()) {
                     ctx.request_repaint();
                 }
+                // The canvas origin follows the left rail. Share the width lost or
+                // recovered by both sides of the view, without changing its scale.
+                if let Some(previous) = self.view_zoom_rect {
+                    self.offset.x -= (rect.left() - previous.left()) * 0.5;
+                }
                 self.view_zoom_rect = Some(rect);
                 // Keep the last Fit reference stable when only the secondary rail changes.
                 // Genuine window/panel resizing still updates it; an explicit Fit uses the
@@ -1000,7 +1033,7 @@ impl Studio {
                         let artwork = std::mem::take(&mut self.fit_artwork);
                         workspace.active().map(|frame| {
                             self.doc.active_objects()
-                                .filter(|o| artwork && self.doc.artwork_visible(o))
+                                .filter(|o| artwork && self.doc.artwork_visible(o) && self.doc.construction_guide(o).is_none())
                                 .map(|o| frame.map_bounds(o.bounds()))
                                 .fold(frame.rect(), |all, next| all.union(next))
                         })
@@ -1077,7 +1110,11 @@ impl Studio {
                         && ctx.layer_id_at(position) == Some(canvas_layer)
                         && !page_control_rects.iter().any(|control| control.contains(position))
                 };
-                if input_owned || pan || (!matches!(self.tool, Tool::Drawing(_) | Tool::Rectangle | Tool::Circle | Tool::Ellipse) && self.drag.is_none()
+                if self.tool == Tool::Cad {
+                    let pointer=ctx.pointer_hover_pos().filter(|pos| !input_owned && !pan && handle_point_in_canvas(*pos));
+                    self.cad_pointer(ctx, rect, pointer, false,ctx.input(|i|i.modifiers));
+                }
+                if input_owned || pan || (!matches!(self.tool, Tool::Cad | Tool::Drawing(_) | Tool::Rectangle | Tool::Circle | Tool::Ellipse) && self.drag.is_none()
                     && !self.transform_snap_override_active() && !self.move_snap_override_active()
                     && !self.measure_snap_active() && !self.node_drag_active()) {
                     self.snap_feedback = None;
@@ -1187,6 +1224,7 @@ impl Studio {
                                 modifiers,
                                 ..
                             } if rect.contains(pos) && response.contains_pointer() => {
+                                let started_cad = (self.tool == Tool::Cad && self.cad.reference().is_some()).then_some(self.doc.active_page);
                                 if page_control_rects.iter().any(|control| control.contains(pos)) {
                                     continue;
                                 }
@@ -1238,7 +1276,7 @@ impl Studio {
                                                 self.notice = error;
                                                 continue;
                                             }
-                                            if matches!(drawing_tool, Tool::Rectangle | Tool::Circle | Tool::Ellipse) {
+                                            if matches!(drawing_tool, Tool::Cad | Tool::Rectangle | Tool::Circle | Tool::Ellipse) {
                                                 self.tool = drawing_tool;
                                             }
                                             workspace = crate::workspace_canvas::WorkspaceLayout::from_document(&self.doc);
@@ -1262,6 +1300,13 @@ impl Studio {
                                     || (button == PointerButton::Primary && pan)
                                 {
                                     self.pan_last = Some(pos);
+                                } else if button == PointerButton::Primary && self.tool == Tool::Cad {
+                                    if handle_point_in_canvas(pos) {
+                                        self.cad_pointer(ctx,rect,Some(pos),true,modifiers);
+                                        if started_cad.is_some_and(|page| page != self.doc.active_page) && self.cad.reference().is_some() {
+                                            self.notice = self.notice_text("cad.restarted_page");
+                                        }
+                                    }
                                 } else if button == PointerButton::Primary && self.conic.is_some() {
                                     self.conic_press(ctx,pos);
                                 } else if button == PointerButton::Primary
@@ -1946,6 +1991,9 @@ impl Studio {
                         let pose = projection.and_then(|draft| o.placement.then(draft.projection).ok()).unwrap_or(o.placement);
                         Some(display_path(ctx, &o.local_path(), self.zoom, pose))
                     } else {None};
+                    let guide_painter = self.doc.construction_guide(o).map(|guide| {
+                        painter.with_clip_rect(screen_rect(guide.page + kurbo::Vec2::new(origin[0], origin[1]), rect, self.offset, self.zoom))
+                    });
                     let poses = std::iter::once((delta,false)).chain(moving.map(|preview|(preview.delta,true)));
                     for (delta,is_preview) in poses {
                         let faded = !is_preview && moving.is_some_and(|preview|!preview.copy);
@@ -1980,9 +2028,12 @@ impl Studio {
                                 if o.is_no_go() && !subpaths.placeholder {
                                     no_go_overlay::paint(&painter, &points, line_color);
                                 }
-                                painter.add(egui::Shape::line(points,Stroke::new(self.preferences.display.minimum_path_stroke_px,if subpaths.placeholder { ORANGE } else { line_color })));
+                                guide_painter.as_ref().unwrap_or(&painter).add(egui::Shape::line(points,Stroke::new(self.preferences.display.minimum_path_stroke_px,if subpaths.placeholder { ORANGE } else { line_color })));
                             }
                         }
+                    }
+                    if projection.is_none() && delta == [0.; 2] && moving.is_none() {
+                        self.paint_object_dimensions(&painter, rect, o, bounds, origin);
                     }
                     if active && self.is_selected(o.id) && self.scale_handles.drag.is_none() && self.move_editor.is_none() {
                         if let Geometry::Curve { points } = &o.geometry {
@@ -2012,6 +2063,7 @@ impl Studio {
                         }
                     }
                 }
+                self.paint_cad(&painter, rect);
                 if let Some(observation) = observation {
                     self.canvas_artwork_observation = Some(observation.finish(
                         self.frames, self.geometry_reads.borrow().stats(),
@@ -2374,6 +2426,7 @@ mod tests {
             imported_source: None,
             snap_centers: None,
             contributor_provenance: Vec::new(),
+            drafting: Default::default(),
             placement: crate::placement::AffinePlacement::identity(),
             manual_bridge_anchors: Vec::new(),
             id,

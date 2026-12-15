@@ -109,36 +109,83 @@ impl PairDraft {
             changed = true;
         }
         form_controls::section(ui, "modifier.pattern_mode");
-        // One per line: the three names never fit one row of the side panel.
-        ui.vertical(|ui| {
-            for (mode, key) in [
-                (PatternMode::Fill, "modifier.pattern_fill"),
-                (PatternMode::Keep, "modifier.pattern_keep"),
-                (PatternMode::Single, "modifier.pattern_single"),
-            ] {
-                let label = tr(ui.ctx(), key);
-                changed |= ui
-                    .radio_value(&mut self.settings.mode, mode, label)
-                    .changed();
-            }
-        });
-        for (key, value) in [
-            ("modifier.pattern_spacing", &mut self.settings.spacing_mm),
-            ("modifier.pattern_offset", &mut self.settings.offset_mm),
-        ] {
-            changed |= form_controls::numeric_row(
+        let choices = [
+            (
+                PatternMode::Fill,
+                "modifier.pattern_fill",
+                ChoiceDrawing::PatternFill,
+            ),
+            (
+                PatternMode::Keep,
+                "modifier.pattern_keep",
+                ChoiceDrawing::PatternKeep,
+            ),
+            (
+                PatternMode::Single,
+                "modifier.pattern_single",
+                ChoiceDrawing::PatternSingle,
+            ),
+        ]
+        .map(|(mode, key, icon)| (mode, tr(ui.ctx(), key), icon));
+        if ui.available_width() >= 280. && ui.available_height() >= 240. {
+            changed |= crate::app::choice_tiles::show(ui, &mut self.settings.mode, &choices);
+        } else {
+            let options = choices.map(|(mode, label, icon)| (mode, label, icon, true));
+            let before = self.settings.mode;
+            let combo = crate::app::choice_tiles::dropdown(
                 ui,
-                tr(ui.ctx(), key),
-                DragValue::new(value)
-                    .speed(0.1)
-                    .suffix(" mm")
-                    .fixed_decimals(decimals),
-            )
-            .changed();
+                "pattern-mode",
+                ui.available_width(),
+                &mut self.settings.mode,
+                &options,
+                "",
+            );
+            let current = options
+                .iter()
+                .find(|opt| opt.0 == self.settings.mode)
+                .unwrap();
+            form_controls::finish_named_combo_choice(
+                combo,
+                &tr(ui.ctx(), "modifier.pattern_mode"),
+                &current.1,
+            );
+            changed |= self.settings.mode != before;
+        }
+        let repeats = self.settings.mode != PatternMode::Single;
+        for (key, value, enabled) in [
+            (
+                "modifier.pattern_spacing",
+                &mut self.settings.spacing_mm,
+                repeats,
+            ),
+            (
+                "modifier.pattern_offset",
+                &mut self.settings.offset_mm,
+                true,
+            ),
+        ] {
+            changed |= ui
+                .add_enabled_ui(enabled, |ui| {
+                    form_controls::numeric_row(
+                        ui,
+                        tr(ui.ctx(), key),
+                        DragValue::new(value)
+                            .speed(0.1)
+                            .suffix(" mm")
+                            .fixed_decimals(decimals),
+                    )
+                    .changed()
+                })
+                .inner;
         }
         let flip = tr(ui.ctx(), "modifier.pattern_flip");
         changed |= ui.checkbox(&mut self.settings.flip, flip).changed();
-        form_controls::note(ui, tr(ui.ctx(), "modifier.pattern_help"));
+        let help = match self.settings.mode {
+            PatternMode::Fill => "modifier.pattern_help",
+            PatternMode::Keep => "modifier.pattern_keep_help",
+            PatternMode::Single => "modifier.pattern_single_help",
+        };
+        form_controls::note(ui, tr(ui.ctx(), help));
         changed
     }
 }
@@ -154,5 +201,62 @@ fn proposal(paths: Vec<BezPath>, max_error_mm: f64) -> GeometryProposal {
         bounds,
         max_error_mm,
         diagnostics: Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use eframe::egui::{
+        CentralPanel, Context, Event, Id, Modifiers, PointerButton, Pos2, RawInput, Rect, Vec2,
+    };
+
+    #[test]
+    fn pattern_tile_selects_single_and_keeps_the_spacing_for_the_next_mode() {
+        let ctx = Context::default();
+        let mut pair = PairDraft::for_paths(&[]);
+        pair.settings.spacing_mm = 2.;
+        let frame = |pair: &mut PairDraft, events| {
+            let _ = ctx.run(
+                RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(360., 670.))),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    CentralPanel::default().show(ctx, |ui| {
+                        pair.pattern_controls(ui, &[], 2);
+                    });
+                },
+            );
+        };
+        frame(&mut pair, vec![]);
+        for (key, mode) in [
+            ("modifier.pattern_single", PatternMode::Single),
+            ("modifier.pattern_keep", PatternMode::Keep),
+            ("modifier.pattern_fill", PatternMode::Fill),
+        ] {
+            let label = tr(&ctx, key);
+            let pos = ctx
+                .data(|data| data.get_temp::<Rect>(Id::new(("choice-tile", label.as_str()))))
+                .unwrap()
+                .center();
+            for pressed in [true, false] {
+                frame(
+                    &mut pair,
+                    vec![
+                        Event::PointerMoved(pos),
+                        Event::PointerButton {
+                            pos,
+                            button: PointerButton::Primary,
+                            pressed,
+                            modifiers: Modifiers::NONE,
+                        },
+                    ],
+                );
+            }
+            assert_eq!(pair.settings.mode, mode);
+            assert_eq!(pair.settings.spacing_mm, 2.);
+        }
     }
 }

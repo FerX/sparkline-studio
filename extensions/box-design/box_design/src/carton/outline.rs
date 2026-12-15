@@ -236,6 +236,7 @@ impl BlankBuilder {
             id: id.into(),
             outline,
             cuts: Vec::new(),
+            curved_folds: Vec::new(),
             folds: self
                 .folds
                 .iter()

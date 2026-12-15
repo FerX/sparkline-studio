@@ -2,18 +2,25 @@
 
 [English](README.md) · Italiano
 
-**v0.2.0-beta.770** · Applicazione CAD per taglio e incisione laser su macOS, Windows e Linux.
+**v0.2.0-beta.783** · Applicazione CAD per taglio e incisione laser su macOS, Windows e Linux.
 
 Disegna o importa un progetto, genera scatole, disponi i pezzi sul foglio con il
 nesting e controlla l’anteprima. Le connessioni AI sono facoltative e il disegno
 funziona offline. La beta è in attesa di riscontri degli utenti. Conserva gli
 originali e verifica i livelli e le lavorazioni dopo ogni importazione.
 
-[Download](https://ferx.github.io/sparkline-studio-site/download/) · [Guida](https://ferx.github.io/sparkline-studio-site/) · [Mappa dei sorgenti](docs/README.it.md) · [Contributi](CONTRIBUTING.it.md) · [Sicurezza](SECURITY.it.md)
+[Download](https://sparkline.studio/download/) · [Guida](https://sparkline.studio/) · [Mappa dei sorgenti](docs/README.it.md) · [Contributi](CONTRIBUTING.it.md) · [Sicurezza](SECURITY.it.md)
 
-[Verifiche della beta 770](docs/releases/770.it.md) · [Sorgenti della build](https://github.com/FerX/sparkline-studio/tree/v0.2.0-beta.770)
+**Prima di salvare** conserva gli originali. La beta 783 legge i progetti precedenti.
+Per tornare alla 770 usa una copia precedente al salvataggio in schema 39.
 
-![Disegno di una targa con orologio, testo e forme su un foglio di compensato](https://ferx.github.io/sparkline-studio-site/static/img/screens/it/light/main.jpg)
+Sotto Curve trovi **Incastri e giunzioni** e **Costruzioni CAD**. Premi **G**
+seguito da **F** per il pettine o **P** per una parallela. F3 attiva e disattiva
+gli agganci. Per le quote scegli **Misura → Oggetto**.
+
+[Verifiche precedenti della 770](docs/releases/770.it.md) · [Sorgenti della build](https://github.com/FerX/sparkline-studio/tree/v0.2.0-beta.783)
+
+![Disegno di una targa con orologio, testo e forme su un foglio di compensato](https://sparkline.studio/static/img/screens/it/light/main.jpg)
 
 ## Prova la beta
 
@@ -64,7 +71,7 @@ cargo +1.96.0-x86_64-pc-windows-gnu run --locked --target x86_64-pc-windows-gnu 
 La demo utilizza preferenze temporanee. Per importare PDF, usare script o
 dettatura compila il [pacchetto completo](packaging/README.it.md) con i processi
 di supporto. I progetti nativi usano il formato .spark, contenitore 5 e schema
-documento 38.
+documento 39.
 
 ## Licenza
 

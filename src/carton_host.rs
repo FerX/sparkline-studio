@@ -53,10 +53,16 @@ impl FoldProcessing {
 pub(crate) struct CartonPublicationOptions {
     pub fold: FoldProcessing,
     pub select_results: bool,
+    /// Localized once when the operator confirms the displayed proposal.
+    pub page_names: Vec<String>,
+    pub cut_label: String,
+    pub fold_label: String,
 }
 
 pub(crate) struct CartonPublication {
     pub proposal: Proposal,
+    pub page_count: usize,
+    pub has_folds: bool,
     /// The blank was turned a quarter turn to fit the Page.
     pub rotated: bool,
     /// The fold layer did not exist and was prepared from the options.
@@ -270,6 +276,13 @@ pub(crate) fn propose_publication(
     let mut rotated_any = false;
     let mut first_page = None;
     let mut fold_layer_created = false;
+    let mut has_folds = false;
+    let mut page_names: std::collections::HashSet<_> = source
+        .pages
+        .iter()
+        .filter(|page| page.job_id == job_id)
+        .map(|page| page.name.clone())
+        .collect();
     for (index, piece) in carton.pieces.iter().enumerate() {
         let blank_size = [
             piece.bounds.max_x - piece.bounds.min_x,
@@ -283,12 +296,17 @@ pub(crate) fn propose_publication(
         })?;
         rotated_any |= rotated;
         let origin = crate::workspace_canvas::suggest_page_origin(&draft, job_id);
-        let page_id = draft.add_page(
-            job_id,
-            &format!("Folding Carton {}", index + 1),
-            page_size,
-            origin,
-        )?;
+        let base = options
+            .page_names
+            .get(index)
+            .ok_or("Missing carton page name")?;
+        let mut name = base.clone();
+        let mut suffix = 2;
+        while !page_names.insert(name.clone()) {
+            name = format!("{base} ({suffix})");
+            suffix += 1;
+        }
+        let page_id = draft.add_page(job_id, &name, page_size, origin)?;
         first_page.get_or_insert(page_id);
         let placement = Placement {
             rotated,
@@ -296,8 +314,6 @@ pub(crate) fn propose_publication(
         };
         let offset = [PAGE_MARGIN_MM, PAGE_MARGIN_MM];
         let cut_layer = draft.resolve_palette_layer(CUT_PALETTE_KEY)?;
-        let (fold_layer_id, created) = fold_layer(&mut draft, options.fold)?;
-        fold_layer_created |= created;
 
         let mut cut_paths = vec![outline_bez_path(&piece.outline, placement)?];
         for cut in &piece.cuts {
@@ -306,18 +322,21 @@ pub(crate) fn propose_publication(
         let location = ArtworkLocation::Page(page_id);
         let mut members = vec![place_on_layer(
             &mut draft,
-            &format!("{}/cut", piece.id),
+            &format!("{name} · {}", options.cut_label),
             normalized(&cut_paths, offset, "cut lines")?,
             cut_layer,
             CUT_PALETTE_KEY,
             location,
             ArtworkNestingRole::Material,
         )?];
-        if !piece.folds.is_empty() {
+        if !piece.folds.is_empty() || !piece.curved_folds.is_empty() {
+            has_folds = true;
+            let (fold_layer_id, created) = fold_layer(&mut draft, options.fold)?;
+            fold_layer_created |= created;
             members.push(place_on_layer(
                 &mut draft,
-                &format!("{}/folds", piece.id),
-                normalized(&fold_paths(piece, placement), offset, "fold lines")?,
+                &format!("{name} · {}", options.fold_label),
+                normalized(&fold_paths(piece, placement)?, offset, "fold lines")?,
                 fold_layer_id,
                 FOLD_PALETTE_KEY,
                 location,
@@ -325,7 +344,7 @@ pub(crate) fn propose_publication(
             )?);
         }
         if members.len() > 1 {
-            draft.create_group(page_id, "Folding carton", &members)?;
+            draft.create_group(page_id, &name, &members)?;
         }
         selection.extend(members);
     }
@@ -343,12 +362,14 @@ pub(crate) fn propose_publication(
             },
         },
         rotated: rotated_any,
+        page_count: carton.pieces.len(),
+        has_folds,
         fold_layer_created,
     })
 }
 
-fn fold_paths(piece: &CartonPiece, placement: Placement) -> Vec<BezPath> {
-    piece
+fn fold_paths(piece: &CartonPiece, placement: Placement) -> Result<Vec<BezPath>, String> {
+    let mut paths: Vec<_> = piece
         .folds
         .iter()
         .map(|fold| {
@@ -357,7 +378,14 @@ fn fold_paths(piece: &CartonPiece, placement: Placement) -> Vec<BezPath> {
             path.line_to(placement.point(fold.end));
             path
         })
-        .collect()
+        .collect();
+    for crease in &piece.curved_folds {
+        if crease.closed {
+            return Err("A curved crease cannot be closed".into());
+        }
+        paths.push(outline_bez_path(crease, placement)?);
+    }
+    Ok(paths)
 }
 
 #[cfg(test)]
@@ -384,6 +412,7 @@ mod tests {
                 corner_radius: None,
                 slot_width: None,
                 external: false,
+                lock_notches: false,
                 thumb_notch: None,
                 hang_hole: None,
                 window: None,
@@ -411,7 +440,45 @@ mod tests {
         CartonPublicationOptions {
             fold,
             select_results: true,
+            page_names: vec!["Sample".into(), "Lid".into()],
+            cut_label: "Cut".into(),
+            fold_label: "Folds".into(),
         }
+    }
+
+    #[test]
+    fn divider_templates_have_unique_names_no_fold_layer_and_no_forced_selection() {
+        let source = document([600., 400.]);
+        let parts = carton(CartonModel::CrossDividers, [120., 80., 30.], 0.5);
+        let mut labels = options(FoldProcessing::Score);
+        labels.page_names = vec!["Length".into(), "Width".into()];
+        labels.select_results = false;
+        let mut doc = source.clone();
+        for suffix in ["", " (2)", " (3)"] {
+            let result = propose_publication(&doc, &parts, &labels).unwrap();
+            assert!(!result.fold_layer_created && !result.has_folds);
+            assert_eq!(result.page_count, 2);
+            assert!(result.proposal.selection.is_empty());
+            doc = result.proposal.document;
+            assert_eq!(
+                doc.active_page_record().unwrap().name,
+                format!("Length{suffix}")
+            );
+            assert_eq!(doc.pages.last().unwrap().name, format!("Width{suffix}"));
+            assert_eq!(
+                doc.objects.last().unwrap().name,
+                format!("Width{suffix} · Cut")
+            );
+            assert!(!doc
+                .layers
+                .iter()
+                .any(|layer| layer.palette_key == Some(FOLD_PALETTE_KEY)));
+            assert_eq!(doc.groups, source.groups);
+        }
+        assert_eq!(doc.objects.len(), source.objects.len() + 6);
+        assert_eq!(doc.pages.len(), source.pages.len() + 6);
+        labels.page_names.pop();
+        assert!(propose_publication(&source, &parts, &labels).is_err());
     }
 
     #[test]
@@ -488,6 +555,104 @@ mod tests {
             );
         }
         assert_ne!(object(0).location, object(2).location);
+    }
+
+    #[test]
+    fn prototype_samples_keep_their_open_folds_and_closed_cuts_when_reopened() {
+        use std::sync::atomic::AtomicBool;
+        let cancel = AtomicBool::new(false);
+        let temp = tempfile::tempdir().unwrap();
+        // An optional new directory keeps the verified samples for manual review.
+        let keep = std::env::var_os("SPARKLINE_CARTON_SAMPLES").map(std::path::PathBuf::from);
+        if let Some(dir) = &keep {
+            std::fs::create_dir(dir).unwrap();
+        }
+        let out = keep.as_deref().unwrap_or_else(|| temp.path());
+        let mut book = document([300., 200.]);
+        let original = book.active_page;
+        for (name, title) in [
+            ("mailer-0427", "01 · Scatola postale 0427"),
+            ("lock-tray", "02 · Vassoio senza colla"),
+            ("snap-lock-0215", "03 · Fondo a incastro 0215"),
+            ("tuck-notches", "04 · Tacche di blocco"),
+            ("pillow", "05 · Cuscino"),
+        ] {
+            let json = std::fs::read(format!(
+                "extensions/box-design/box_design/examples/cartons/{name}.json"
+            ))
+            .unwrap();
+            let definition: CartonDefinition = serde_json::from_slice(&json).unwrap();
+            let generated = generate_carton(&definition, &CancellationToken::new()).unwrap();
+            let piece = &generated.pieces[0];
+            let labels = CartonPublicationOptions {
+                page_names: vec![title.into()],
+                cut_label: "Taglio".into(),
+                fold_label: "Pieghe".into(),
+                ..options(FoldProcessing::Score)
+            };
+            book = propose_publication(&book, &generated, &labels)
+                .unwrap()
+                .proposal
+                .document;
+            for (rotated, size) in [(false, [300., 200.]), (true, [200., 300.])] {
+                let source = document(size);
+                let publication = propose_publication(&source, &generated, &labels).unwrap();
+                let doc = &publication.proposal.document;
+                if rotated && piece.bounds.max_x > 190. {
+                    assert!(publication.rotated);
+                }
+                for (i, id) in publication.proposal.selection.iter().enumerate() {
+                    let obj = doc.objects.iter().find(|obj| obj.id == *id).unwrap();
+                    let Geometry::Path { ops } = &obj.geometry else {
+                        panic!("expected paths")
+                    };
+                    let moves = ops.iter().filter(|op| matches!(op, Op::M(_))).count();
+                    let closes = ops.iter().filter(|op| matches!(op, Op::Z)).count();
+                    if i == 0 {
+                        assert_eq!(closes, 1 + piece.cuts.len());
+                        assert_eq!(moves, closes);
+                        assert_eq!(obj.nesting_role, ArtworkNestingRole::Material);
+                    } else {
+                        assert_eq!(closes, 0);
+                        assert_eq!(moves, piece.folds.len() + piece.curved_folds.len());
+                        assert_eq!(obj.nesting_role, ArtworkNestingRole::Follower);
+                        if name == "pillow" {
+                            assert!(ops.iter().filter(|op| matches!(op, Op::C(..))).count() >= 4);
+                        }
+                    }
+                }
+                assert_eq!(publication.proposal.selection.len(), 2);
+                if !rotated {
+                    let dest = out.join(format!("{name}.spark"));
+                    let saved = crate::project_storage::save(doc, &dest, None, &cancel).unwrap();
+                    let loaded = crate::project_storage::load(&dest, &cancel).unwrap();
+                    assert_eq!(loaded.document, saved.document);
+                    assert_eq!(loaded.document.objects.len(), source.objects.len() + 2);
+                    assert_eq!(loaded.document.pages.len(), source.pages.len() + 1);
+                }
+            }
+        }
+        book.delete_page(original).unwrap();
+        book.set_active_page(book.pages[0].id).unwrap();
+        let file = out.join("SparkLine-Cartoni.spark");
+        let saved = crate::project_storage::save(&book, &file, None, &cancel).unwrap();
+        let loaded = crate::project_storage::load(&file, &cancel)
+            .unwrap()
+            .document;
+        assert_eq!(loaded, saved.document);
+        assert_eq!(loaded.pages.len(), 5);
+        assert_eq!(loaded.objects.len(), 10);
+        assert!(loaded.active_page_record().unwrap().name.contains("0427"));
+        for page in &loaded.pages {
+            assert_eq!(
+                loaded
+                    .objects
+                    .iter()
+                    .filter(|o| o.location.is_page(page.id))
+                    .count(),
+                2
+            );
+        }
     }
 
     #[test]

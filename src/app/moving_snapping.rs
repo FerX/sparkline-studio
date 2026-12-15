@@ -128,6 +128,7 @@ impl Studio {
             .reduce(|a, b| a.union(b))
             .map(|r| r.inflate(tolerance, tolerance));
         let mut paths = Vec::new();
+        let mut guide_paths = Vec::new();
         let mut centers = Vec::new();
         let mut target_bounds = Vec::new();
         let mut work = 0usize;
@@ -143,13 +144,14 @@ impl Studio {
             .filter(|object| self.doc.artwork_visible(object) && !drag.includes(object.id))
         {
             let bounds = self.object_metrics(object).world;
-            if layout_enabled {
+            let guide = self.doc.construction_guide(object);
+            if layout_enabled && guide.is_none() {
                 target_bounds.push(bounds);
             }
             if self.move_snap_limited.get() || probes.is_empty() {
                 continue;
             }
-            if preferences.center {
+            if preferences.center && guide.is_none() {
                 if let Some(region) = region {
                     match crate::snap_centers::centers_in_region(
                         object,
@@ -165,14 +167,18 @@ impl Studio {
                     }
                 }
             }
-            if probes
-                .iter()
-                .any(|probe| bounds.inflate(tolerance, tolerance).contains(*probe))
-            {
+            if probes.iter().any(|probe| {
+                bounds.inflate(tolerance, tolerance).contains(*probe)
+                    && guide.as_ref().is_none_or(|g| g.admits(*probe))
+            }) {
                 match bounded_path(object) {
                     Ok(path) => {
                         work = work.saturating_add(path.elements().len());
-                        paths.push(path);
+                        if guide.is_some() {
+                            guide_paths.push(path);
+                        } else {
+                            paths.push(path);
+                        }
                     }
                     Err(_) => self.move_snap_limited.set(true),
                 }
@@ -185,6 +191,10 @@ impl Studio {
                 self.move_snap_limited.set(true);
             }
         }
+        let base_len = paths.len();
+        paths.extend(guide_paths);
+        let [w, h] = self.doc.page_size();
+        let sheet = kurbo::Rect::new(0., 0., w, h);
         let mut kinds = Vec::new();
         for (enabled, kind) in [
             (preferences.endpoint, SnapKind::Endpoint),
@@ -204,7 +214,11 @@ impl Studio {
         if !self.move_snap_limited.get() {
             for (source, probe) in sources.iter().zip(&probes) {
                 match snap_with_centers(
-                    &paths,
+                    if sheet.contains(*probe) {
+                        &paths
+                    } else {
+                        &paths[..base_len]
+                    },
                     *probe,
                     Some(*source),
                     &kinds,

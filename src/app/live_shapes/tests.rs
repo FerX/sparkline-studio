@@ -13,6 +13,21 @@ fn fixture() -> (Studio, egui::Context, u64) {
     app.bind_created_shape(id);
     (app, ctx, id)
 }
+#[test]
+fn diagnostic_ellipse_uses_both_axes_without_changing_the_source() {
+    let (mut app, _, _) = fixture();
+    let id = app.doc.add("Oval", Geometry::Ellipse, [4., 5.], [76., 44.]);
+    let before = app.doc.clone();
+    assert!(app.reveal_live_shape(id, None));
+    assert_eq!(app.tool, Tool::Ellipse);
+    assert!(matches!(
+        app.live_shapes.binding.as_ref().unwrap().parameters,
+        Parameters::Ellipse { axes: [76., 44.] }
+    ));
+    assert_eq!(app.doc, before);
+    assert!(app.history.undo.is_empty());
+}
+
 impl Studio {
     fn request_fixture_shape(&mut self, parameters: Parameters) {
         self.request_live_shape(parameters, self.live_shapes.field);
@@ -254,7 +269,7 @@ fn focused_width_followed_by_enter_without_input_preserves_exact_dimensions() {
     };
     frame(vec![]);
     let width = ctx
-        .data(|data| data.get_temp(egui::Id::new(("live-shape-field", "common.width"))))
+        .data(|data| data.get_temp(egui::Id::new(("live-shape-field", "drawing.live.width"))))
         .unwrap();
     ctx.memory_mut(|memory| memory.request_focus(width));
     frame(vec![]);
@@ -294,7 +309,7 @@ fn finishing_width_takes_priority_over_a_canvas_gesture_or_an_unedited_field() {
         let (mut app, ctx, _) = fixture();
         let before = app.doc.clone();
         workspace_frame(&mut app, &ctx, vec![]);
-        focus_dimension(&ctx, "common.width");
+        focus_dimension(&ctx, "drawing.live.width");
         workspace_frame(&mut app, &ctx, vec![]);
         assert!(!app.live_shape_blocks_output());
         workspace_frame(
@@ -345,7 +360,7 @@ fn finishing_width_takes_priority_over_a_canvas_gesture_or_an_unedited_field() {
                     ..Default::default()
                 },
                 |ctx| {
-                    height = Some(focus_dimension(ctx, "common.height"));
+                    height = Some(focus_dimension(ctx, "drawing.live.height"));
                     app.poll_live_shape(ctx);
                     app.workspace(ctx);
                 },
@@ -975,7 +990,7 @@ fn capsule_switch_follows_the_sides_and_leaves_an_ordinary_rounding_when_off() {
     // The radius follows a side changed in the panel: here the height, typed.
     let height = ctx
         .data(|data| {
-            data.get_temp::<egui::Id>(egui::Id::new(("live-shape-field", "common.height")))
+            data.get_temp::<egui::Id>(egui::Id::new(("live-shape-field", "drawing.live.height")))
         })
         .expect("height field");
     ctx.memory_mut(|memory| memory.request_focus(height));
@@ -1030,7 +1045,7 @@ fn ring_switch_makes_a_hole_refuses_impossible_diameters_and_returns_the_circle(
     let band = |outer: f64, inner: f64| std::f64::consts::PI * (outer * outer - inner * inner);
     panel_frame(&mut app, &ctx, vec![]);
     // Radius 20: the hole starts at half of it.
-    panel_click(&mut app, &ctx, ("live-shape-variant", "ring"));
+    select_circle_type(&mut app, &ctx, "drawing.live.ring");
     assert!((area(&app) - band(20., 10.)).abs() < 0.05);
     assert_eq!(app.history.undo.len(), 1);
     assert!(app.live_shape_current());
@@ -1061,15 +1076,42 @@ fn ring_switch_makes_a_hole_refuses_impossible_diameters_and_returns_the_circle(
         assert!(app.notice.contains("50.000"), "{}", app.notice);
     }
     // Back to the plain circle at the new size; the ring remembers its hole.
-    panel_click(&mut app, &ctx, ("live-shape-variant", "circle"));
+    select_circle_type(&mut app, &ctx, "rail.circle");
     assert_eq!(app.doc.objects[0].geometry, Geometry::Ellipse);
     assert_eq!(app.doc.objects[0].size, [50., 50.]);
-    panel_click(&mut app, &ctx, ("live-shape-variant", "ring"));
+    select_circle_type(&mut app, &ctx, "drawing.live.ring");
     assert!((area(&app) - band(25., 10.)).abs() < 0.05);
     while !app.history.undo.is_empty() {
         app.undo_action();
     }
     assert_eq!(app.doc, before);
+}
+
+fn select_circle_type(app: &mut Studio, ctx: &egui::Context, key: &str) {
+    let label = localization::text(ctx, key);
+    panel_click(app, ctx, ("choice-tile", label.as_str()));
+}
+
+#[test]
+fn narrow_circle_panel_uses_illustrated_list_for_the_same_gear_command() {
+    let ctx = egui::Context::default();
+    let mut app = Studio::initialize(&ctx, false, None);
+    app.preferences.panels.right_panel_width = 265.;
+    app.activate_tool(Tool::Circle);
+    let id = app
+        .doc
+        .add("Circle", Geometry::Ellipse, [10., 20.], [40., 40.]);
+    app.select_single(Some(id));
+    app.saved = app.doc.clone();
+    app.bind_created_shape(id);
+    panel_frame(&mut app, &ctx, vec![]);
+    panel_frame(&mut app, &ctx, vec![]);
+    panel_click(&mut app, &ctx, ("choice-dropdown", "circle-type"));
+    select_circle_type(&mut app, &ctx, "drawing.live.gear");
+    assert_eq!(app.doc.objects[0].local_path().elements().len(), 49);
+    assert_eq!(app.history.undo.len(), 1);
+    app.undo_action();
+    assert_eq!(app.doc, app.saved);
 }
 
 #[test]
@@ -1093,13 +1135,13 @@ fn circle_variants_switch_between_sector_spiral_rosette_and_the_native_circle() 
         |app: &Studio| matches!(path(app).elements().last(), Some(kurbo::PathEl::ClosePath));
     panel_frame(&mut app, &ctx, vec![]);
     // Sector: a quarter of the circle of radius 20 by default.
-    panel_click(&mut app, &ctx, ("live-shape-variant", "sector"));
+    select_circle_type(&mut app, &ctx, "drawing.live.sector");
     assert!((area(&app) - 100. * std::f64::consts::PI).abs() < 0.01);
     assert!(closed(&app));
     assert_eq!(app.history.undo.len(), 1);
     assert_eq!(app.selected, Some(id));
     // Spiral: one open contour that ends on the circle.
-    panel_click(&mut app, &ctx, ("live-shape-variant", "spiral"));
+    select_circle_type(&mut app, &ctx, "drawing.live.spiral");
     assert!(!closed(&app));
     {
         let end = path(&app).segments().last().unwrap();
@@ -1108,19 +1150,49 @@ fn circle_variants_switch_between_sector_spiral_rosette_and_the_native_circle() 
     }
     assert_eq!(app.history.undo.len(), 2);
     // Rosette: six petals between radius 10 and 20.
-    panel_click(&mut app, &ctx, ("live-shape-variant", "rosette"));
+    select_circle_type(&mut app, &ctx, "drawing.live.rosette");
     assert!(closed(&app));
     let rosette = std::f64::consts::PI * (15. * 15. + 25. / 2.);
     assert!((area(&app) - rosette).abs() < 1e-3);
     // Gear: twelve straight teeth between radius 16 and 20, one Undo step.
-    panel_click(&mut app, &ctx, ("live-shape-variant", "gear"));
+    select_circle_type(&mut app, &ctx, "drawing.live.gear");
     assert!(closed(&app));
     assert_eq!(path(&app).elements().len(), 49);
     let pitch = std::f64::consts::TAU / 12.;
     let gear = 6. * ((400. + 256.) * (0.3 * pitch).sin() + 640. * (0.2 * pitch).sin());
     assert!((area(&app) - gear).abs() < 1e-6);
     assert_eq!(app.history.undo.len(), 4);
-    panel_click(&mut app, &ctx, ("live-shape-variant", "rosette"));
+    select_circle_type(&mut app, &ctx, "drawing.live.gear");
+    assert_eq!(app.history.undo.len(), 4);
+    app.request_fixture_shape(Parameters::Gear {
+        radius: 20.,
+        inner_radius: 16.,
+        teeth: 13,
+    });
+    settle(&mut app, &ctx);
+    panel_frame(&mut app, &ctx, vec![]);
+    let thirteen = app.doc.clone();
+    assert_eq!(path(&app).elements().len(), 53);
+    select_circle_type(&mut app, &ctx, "drawing.live.ring");
+    assert!((area(&app) - 300. * std::f64::consts::PI).abs() < 0.1);
+    select_circle_type(&mut app, &ctx, "drawing.live.gear");
+    assert_eq!(path(&app), thirteen.objects[0].local_path());
+    app.request_fixture_shape(Parameters::Gear {
+        radius: 20.,
+        inner_radius: 20.,
+        teeth: 13,
+    });
+    settle(&mut app, &ctx);
+    panel_frame(&mut app, &ctx, vec![]);
+    assert_eq!(path(&app), thirteen.objects[0].local_path());
+    assert_eq!(
+        app.notice,
+        app.notice_with(
+            "drawing.live.gear_root_range",
+            &[("max", "40.000".to_owned())]
+        )
+    );
+    select_circle_type(&mut app, &ctx, "drawing.live.rosette");
     // An impossible hole is refused with the limit; a spiral may start at the centre.
     let kept = app.doc.clone();
     app.request_fixture_shape(Parameters::Rosette {
@@ -1142,12 +1214,37 @@ fn circle_variants_switch_between_sector_spiral_rosette_and_the_native_circle() 
     assert_eq!(app.doc, kept);
     assert!(app.notice.contains("40.000"), "{}", app.notice);
     // The plain circle is the native primitive again.
-    panel_click(&mut app, &ctx, ("live-shape-variant", "circle"));
+    select_circle_type(&mut app, &ctx, "rail.circle");
     assert_eq!(app.doc.objects[0].geometry, Geometry::Ellipse);
     assert_eq!(app.doc.objects[0].size, [40., 40.]);
     while !app.history.undo.is_empty() {
         app.undo_action();
     }
+    assert_eq!(app.doc, before);
+}
+
+#[test]
+fn triangle_explains_the_disabled_star_without_modifying_it() {
+    let ctx = egui::Context::default();
+    let mut app = Studio::initialize(&ctx, false, None);
+    app.start_drawing(DrawingKind::RegularPolygon { sides: 3 });
+    for world in [Point::new(50., 50.), Point::new(60., 50.)] {
+        app.drawing_event(DrawingEvent::Click {
+            world,
+            modifiers: DrawingModifiers::default(),
+        });
+    }
+    let before = app.doc.clone();
+    panel_frame(&mut app, &ctx, vec![]);
+    let output = ctx.run(Default::default(), |ctx| {
+        app.live_shape_sidebar(ctx);
+    });
+    let note = localization::text(&ctx, "drawing.live.star_step_needs_sides");
+    assert!(output
+        .shapes
+        .iter()
+        .any(|s| matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()==note)));
+    panel_click(&mut app, &ctx, "live-shape-star-step");
     assert_eq!(app.doc, before);
 }
 

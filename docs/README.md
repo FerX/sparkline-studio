@@ -6,6 +6,7 @@ English · [Italiano](README.it.md)
 
 | Area | Start here |
 | --- | --- |
+| CAD construction and joinery | [Geometry](../src/cad.rs), [commands](../src/commands/cad.rs) and [interface](../src/app/cad_tools.rs) |
 | App and windows | [src/app](../src/app) |
 | Document and undoable commands | [Model](../src/document) and [commands](../src/commands) |
 | Engine | [engine](../engine) |

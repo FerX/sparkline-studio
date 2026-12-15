@@ -157,6 +157,22 @@ mod tests {
                         render();
                         render();
                         let output = render();
+                        let label_y = |key| {
+                            let label = localization::text(&ctx, key);
+                            output
+                                .shapes
+                                .iter()
+                                .find_map(|s| match &s.shape {
+                                    egui::Shape::Text(t) if t.galley.text() == label => {
+                                        Some(t.pos.y + t.galley.size().y * 0.5)
+                                    }
+                                    _ => None,
+                                })
+                                .unwrap()
+                        };
+                        let diff =
+                            label_y("node.refine.tolerance") - label_y("node.refine.scale_value");
+                        assert!(diff.abs() <= 1., "refinement labels differ by {diff} pt");
                         for key in [
                             "node.selection.all_short",
                             "node.selection.invert_short",

@@ -1,0 +1,9 @@
+{
+  "model": "straight_tuck",
+  "board": "paperboard",
+  "length": 60,
+  "width": 32,
+  "height": 70,
+  "thickness": 0.5,
+  "lock_notches": true
+}

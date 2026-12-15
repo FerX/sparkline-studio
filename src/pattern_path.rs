@@ -169,7 +169,7 @@ pub fn pattern_along(
     if !(0.001..=10.0).contains(&settings.tolerance_mm)
         || !settings.offset_mm.is_finite()
         || !settings.spacing_mm.is_finite()
-        || settings.spacing_mm <= -0.9 * width
+        || (settings.mode != PatternMode::Single && settings.spacing_mm <= -0.9 * width)
     {
         return Err(PatternError::Settings);
     }
@@ -321,6 +321,24 @@ mod tests {
 
     fn square() -> BezPath {
         kurbo::Rect::new(0.0, -1.0, 4.0, 1.0).to_path(0.001)
+    }
+
+    #[test]
+    fn only_a_repeated_pattern_needs_the_remembered_gap_to_fit() {
+        let cancel = AtomicBool::new(false);
+        let guide = line((0., 0.), (22., 0.));
+        let render = |s: &PatternSettings| pattern_along(&square(), &guide, s, &cancel);
+        let mut s = settings(PatternMode::Single);
+        let expected = render(&s).unwrap();
+        s.spacing_mm = -4.;
+        assert_eq!(render(&s).unwrap(), expected);
+        for mode in [PatternMode::Keep, PatternMode::Fill] {
+            s.mode = mode;
+            assert!(matches!(render(&s), Err(PatternError::Settings)));
+        }
+        s.mode = PatternMode::Single;
+        s.spacing_mm = f64::NAN;
+        assert!(matches!(render(&s), Err(PatternError::Settings)));
     }
 
     #[test]

@@ -182,6 +182,7 @@ pub fn suggest_page_origin(document: &Document, job_id: JobId) -> [f64; 2] {
     for object in &document.objects {
         if document.location_job(object.location) == Some(job_id)
             && object.location.page_id().is_some()
+            && document.construction_guide(object).is_none()
         {
             if let Some(bounds) = layout.object_workspace_bounds(object) {
                 right = right.max(bounds.x1);
@@ -211,6 +212,7 @@ pub fn suggest_job_origin(document: &Document, _new_page_size: [f64; 2]) -> [f64
             document
                 .objects
                 .iter()
+                .filter(|object| document.construction_guide(object).is_none())
                 .filter_map(|object| layout.object_workspace_bounds(object))
                 .map(|bounds| bounds.y1),
         )

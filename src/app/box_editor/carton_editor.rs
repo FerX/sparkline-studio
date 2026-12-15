@@ -122,6 +122,7 @@ pub(in crate::app) enum CartonAction {
 }
 
 pub(in crate::app) struct CartonEditor {
+    pub(in crate::app) open_model_choices: bool,
     pub(in crate::app) source_revision: u64,
     definition: CartonDefinition,
     fold: FoldChoice,
@@ -163,6 +164,7 @@ fn default_definition() -> CartonDefinition {
         corner_radius: None,
         slot_width: None,
         external: false,
+        lock_notches: false,
         thumb_notch: None,
         hang_hole: None,
         window: None,
@@ -182,7 +184,41 @@ fn model_key(model: CartonModel) -> &'static str {
         CartonModel::TrayWithLid => "carton.model.tray_with_lid",
         CartonModel::CreaseTest => "carton.model.crease_test",
         CartonModel::CrossDividers => "carton.model.cross_dividers",
+        CartonModel::LockTray => "carton.model.lock_tray",
+        CartonModel::Mailer0427 => "carton.model.mailer_0427",
+        CartonModel::SnapLock0215 => "carton.model.snap_lock_0215",
+        CartonModel::Pillow => "carton.model.pillow",
     }
+}
+
+fn carton_page_names(ctx: &egui::Context, proposal: &CartonProposal) -> Vec<String> {
+    let model = proposal.definition.model;
+    proposal
+        .pieces
+        .iter()
+        .map(|piece| {
+            let key = match (model, piece.id.as_str()) {
+                (CartonModel::TrayWithLid, "base") => "carton.page.base",
+                (CartonModel::TrayWithLid, "lid") => "carton.panel.lid",
+                (CartonModel::CrossDividers, "long-divider") => "carton.page.length",
+                (CartonModel::CrossDividers, "short-divider") => "carton.page.width",
+                _ => model_key(model),
+            };
+            let name = tr(ctx, key);
+            if proposal.definition.lock_notches {
+                format!("{name} · {}", tr(ctx, "carton.lock_notches"))
+            } else {
+                name
+            }
+        })
+        .collect()
+}
+
+fn divider_copies(definition: &CartonDefinition) -> [u8; 2] {
+    let [columns, rows] = definition
+        .cells
+        .unwrap_or(sparkline_box_design::carton::DEFAULT_DIVIDER_CELLS);
+    [rows.saturating_sub(1), columns.saturating_sub(1)]
 }
 
 fn model_note_key(model: CartonModel) -> &'static str {
@@ -197,6 +233,10 @@ fn model_note_key(model: CartonModel) -> &'static str {
         CartonModel::TrayWithLid => "carton.model.tray_with_lid.note",
         CartonModel::CreaseTest => "carton.model.crease_test.note",
         CartonModel::CrossDividers => "carton.model.cross_dividers.note",
+        CartonModel::LockTray => "carton.model.lock_tray.note",
+        CartonModel::Mailer0427 => "carton.model.mailer_0427.note",
+        CartonModel::SnapLock0215 => "carton.model.snap_lock_0215.note",
+        CartonModel::Pillow => "carton.model.pillow.note",
     }
 }
 
@@ -226,6 +266,11 @@ fn panel_key(kind: PanelKind) -> &'static str {
         PanelKind::Flap => "carton.panel.flap",
         PanelKind::Base => "carton.panel.base",
         PanelKind::CornerTab => "carton.panel.glue",
+        PanelKind::LockTab => "carton.panel.lock_tab",
+        PanelKind::InnerSide => "carton.panel.inner_side",
+        PanelKind::LockSocket => "carton.panel.lock_socket",
+        PanelKind::LockWing => "carton.panel.lock_wing",
+        PanelKind::LockTongue => "carton.panel.lock_tongue",
         PanelKind::Header => "carton.panel.header",
     }
 }
@@ -241,6 +286,7 @@ fn refusal_key(error: &BoxError) -> &'static str {
             "glue_flap" => "carton.invalid.glue_flap",
             "tuck" => "carton.invalid.tuck",
             "corner_radius" => "carton.invalid.corner_radius",
+            "lock_notches" => "carton.invalid.lock_notches",
             "slot_width" => "carton.invalid.slot_width",
             "thumb_notch" => "carton.invalid.thumb_notch",
             "hang_hole" => "carton.invalid.hang_hole",
@@ -256,6 +302,7 @@ impl CartonEditor {
     pub(in crate::app) fn new(source_revision: u64) -> Self {
         let definition = default_definition();
         Self {
+            open_model_choices: false,
             source_revision,
             fold: FoldChoice::Score,
             fold_chosen: false,
@@ -599,6 +646,9 @@ impl CartonEditor {
         let options = CartonPublicationOptions {
             fold: self.fold_processing(),
             select_results: self.select_results,
+            page_names: carton_page_names(ctx, &proposal),
+            cut_label: tr(ctx, "lab.kind.cut"),
+            fold_label: tr(ctx, "carton.section.fold"),
         };
         let (tx, rx) = mpsc::channel();
         let repaint = ctx.clone();
@@ -652,7 +702,9 @@ impl CartonEditor {
                 changed |= self.dimension_settings(ui);
                 changed |= self.construction_settings(ui);
                 changed |= self.opening_settings(ui);
-                self.fold_settings(ui);
+                if self.definition.model != CartonModel::CrossDividers {
+                    self.fold_settings(ui);
+                }
                 crate::app::form_controls::section(ui, "box.section.output");
                 ui.checkbox(&mut self.select_results, tr(ui.ctx(), "box.select_results"));
             });
@@ -662,35 +714,58 @@ impl CartonEditor {
     }
 
     fn model_settings(&mut self, ui: &mut egui::Ui) -> bool {
-        crate::app::form_controls::section(ui, "carton.section.model");
+        use crate::app::choice_tiles::{self, ChoiceDrawing};
+        ui.add_space(4.);
+        crate::app::form_controls::section_title(
+            ui,
+            format!(
+                "{} ({})",
+                tr(ui.ctx(), "carton.section.model"),
+                CartonModel::ALL.len()
+            ),
+        );
         let before = self.definition.model;
-        choice_row(ui, "carton.model", |ui, width| {
-            let shown = tr(ui.ctx(), model_key(before));
-            let combo = egui::ComboBox::from_id_salt("carton-model")
-                .width(width)
-                .truncate()
-                .selected_text(&shown)
-                .show_ui(ui, |ui| {
-                    let mut chosen = false;
-                    for model in CartonModel::ALL {
-                        let label = tr(ui.ctx(), model_key(model));
-                        chosen |= ui
-                            .selectable_value(&mut self.definition.model, model, label)
-                            .clicked();
-                    }
-                    chosen
-                });
-            crate::app::form_controls::finish_named_combo_choice(
-                combo,
-                &tr(ui.ctx(), "carton.model"),
-                &shown,
+        let choices = CartonModel::ALL.map(|model| {
+            (
+                model,
+                tr(ui.ctx(), model_key(model)),
+                ChoiceDrawing::Carton(model),
+                true,
             )
         });
+        let combo = choice_tiles::dropdown(
+            ui,
+            "carton-model",
+            ui.available_width(),
+            &mut self.definition.model,
+            &choices,
+            "",
+        );
+        if std::mem::take(&mut self.open_model_choices) {
+            ui.memory_mut(|memory| memory.open_popup(combo.response.id.with("popup")));
+            ui.ctx().request_repaint();
+        }
+        let shown = tr(ui.ctx(), model_key(self.definition.model));
+        crate::app::form_controls::finish_named_combo_choice(
+            combo,
+            &tr(ui.ctx(), "carton.model"),
+            &shown,
+        )
+        .on_hover_text(shown);
         crate::app::form_controls::note(ui, tr(ui.ctx(), model_note_key(self.definition.model)));
         if before == self.definition.model {
             return false;
         }
         // Another model has its own recommended construction and openings.
+        if self.definition.external
+            && (!self.definition.model.has_glue() || self.definition.model == CartonModel::Pillow)
+        {
+            let model = self.definition.model;
+            self.definition.model = before;
+            self.definition = sparkline_box_design::carton::internal_definition(&self.definition);
+            self.definition.model = model;
+        }
+        self.definition.lock_notches = false;
         self.definition.thumb_notch = None;
         self.definition.hang_hole = None;
         self.definition.window = None;
@@ -705,7 +780,8 @@ impl CartonEditor {
     fn dimension_settings(&mut self, ui: &mut egui::Ui) -> bool {
         crate::app::form_controls::section(ui, "carton.section.dimensions");
         let mut changed = false;
-        if self.definition.model.has_glue() {
+        let pillow = self.definition.model == CartonModel::Pillow;
+        if self.definition.model.has_glue() && !pillow {
             // The same carton, read from the other side of the board.
             let mut external = self.definition.external;
             if ui
@@ -728,19 +804,31 @@ impl CartonEditor {
         }
         changed |= mm_row(
             ui,
-            "carton.length",
+            if pillow {
+                "carton.pillow.length"
+            } else {
+                "carton.length"
+            },
             &mut self.definition.length,
             CARTON_SIDE_RANGE_MM,
         );
         changed |= mm_row(
             ui,
-            "carton.width",
+            if pillow {
+                "carton.pillow.width"
+            } else {
+                "carton.width"
+            },
             &mut self.definition.width,
             CARTON_SIDE_RANGE_MM,
         );
         changed |= mm_row(
             ui,
-            "carton.height",
+            if pillow {
+                "carton.pillow.height"
+            } else {
+                "carton.height"
+            },
             &mut self.definition.height,
             CARTON_SIDE_RANGE_MM,
         );
@@ -858,7 +946,7 @@ impl CartonEditor {
     }
 
     fn construction_settings(&mut self, ui: &mut egui::Ui) -> bool {
-        if !self.definition.model.has_glue() {
+        if !self.definition.model.has_glue() && !self.definition.model.has_lock_slots() {
             return false;
         }
         crate::app::form_controls::section(ui, "carton.section.construction");
@@ -892,13 +980,21 @@ impl CartonEditor {
                 &mut self.definition.corner_radius,
             );
         }
-        if self.definition.model.has_slots() {
+        if self.definition.model.has_slots() || self.definition.model.has_lock_slots() {
             row(
                 ui,
                 "carton.slot_width",
                 resolved.slot_width,
                 &mut self.definition.slot_width,
             );
+        }
+        if self.definition.model.has_tuck() {
+            changed |= ui
+                .checkbox(
+                    &mut self.definition.lock_notches,
+                    tr(ui.ctx(), "carton.lock_notches"),
+                )
+                .changed();
         }
         let custom = self.definition.glue_flap.is_some()
             || self.definition.tuck.is_some()
@@ -1025,21 +1121,33 @@ impl CartonEditor {
 
     fn review_column(&mut self, ui: &mut egui::Ui, body_height: f32) {
         ui.set_width(ui.available_width());
-        crate::app::panel_tabs::strip(
-            ui,
-            "carton-review-tabs",
-            &mut self.view,
-            &[
-                (CartonView::Flat, tr(ui.ctx(), "carton.view.flat")),
-                (CartonView::Folded, tr(ui.ctx(), "carton.view.folded")),
-            ],
-        );
+        let prototype = self.definition.model.is_prototype() || self.definition.lock_notches;
+        let dividers = self.definition.model == CartonModel::CrossDividers;
+        let header_height = if dividers {
+            self.view = CartonView::Flat;
+            ui.label(tr(ui.ctx(), "carton.dividers.flat")).rect.height()
+        } else if prototype {
+            self.view = CartonView::Flat;
+            ui.colored_label(ui.visuals().warn_fg_color, tr(ui.ctx(), "carton.prototype"))
+                .rect
+                .height()
+        } else {
+            crate::app::panel_tabs::strip(
+                ui,
+                "carton-review-tabs",
+                &mut self.view,
+                &[
+                    (CartonView::Flat, tr(ui.ctx(), "carton.view.flat")),
+                    (CartonView::Folded, tr(ui.ctx(), "carton.view.folded")),
+                ],
+            );
+            crate::app::panel_tabs::HEIGHT
+        };
         // Room for a two-line page warning under the drawing.
         let summary_height = 62.0;
         let folded = self.view == CartonView::Folded;
         let controls = if folded { FOLD_CONTROLS_HEIGHT } else { 0.0 };
-        let canvas_height =
-            (body_height - summary_height - crate::app::panel_tabs::HEIGHT - controls).max(160.0);
+        let canvas_height = (body_height - summary_height - header_height - controls).max(160.0);
         if folded {
             self.fold_controls(ui);
         } else {
@@ -1093,7 +1201,19 @@ impl CartonEditor {
         } else if let Some(refusal) = &self.refusal {
             crate::app::form_controls::error_details(
                 ui,
-                refusal_key(refusal),
+                match (self.definition.model, refusal) {
+                    (CartonModel::Pillow, BoxError::InvalidInput { field, .. })
+                        if field == "height" || field == "length" =>
+                    {
+                        "carton.invalid.pillow"
+                    }
+                    (CartonModel::SnapLock0215, BoxError::InvalidInput { field, .. })
+                        if field == "length" || field == "width" =>
+                    {
+                        "carton.invalid.bottom"
+                    }
+                    _ => refusal_key(refusal),
+                },
                 &refusal.to_string(),
             );
         } else if let Some(warning) = self.page_fit_warning(ui.ctx()) {
@@ -1101,15 +1221,24 @@ impl CartonEditor {
         } else if let Some(review) = &self.review {
             let ctx = ui.ctx().clone();
             let measure = |value: f64| crate::app::ui::format_measurement(&ctx, value);
-            let mut summary = crate::app::localization::text_with(
-                &ctx,
-                "carton.summary",
-                &[
-                    ("width", measure(review.size[0])),
-                    ("height", measure(review.size[1])),
-                    ("folds", measure(review.fold_length)),
-                ],
-            );
+            let mut summary = if dividers {
+                let [length, width] = divider_copies(&review.proposal.definition);
+                crate::app::localization::text_with(
+                    &ctx,
+                    "carton.dividers.copies",
+                    &[("length", length.to_string()), ("width", width.to_string())],
+                )
+            } else {
+                crate::app::localization::text_with(
+                    &ctx,
+                    "carton.summary",
+                    &[
+                        ("width", measure(review.size[0])),
+                        ("height", measure(review.size[1])),
+                        ("folds", measure(review.fold_length)),
+                    ],
+                )
+            };
             let turned = self
                 .page_size
                 .and_then(|page| review.page_fit(page))
@@ -1367,6 +1496,28 @@ fn paint_folded(
     }
 }
 
+/// Prefer the centre, then try the gaps around interior cutouts. A small
+/// panel without enough free space is clearer without a label.
+fn panel_label_position(bounds: Rect, size: Vec2, cuts: &[Rect]) -> Option<Pos2> {
+    let room = bounds.shrink2(Vec2::new(3., 2.) + size * 0.5);
+    if room.is_negative() {
+        return None;
+    }
+    [
+        room.center(),
+        room.center_bottom(),
+        room.center_top(),
+        room.left_center(),
+        room.right_center(),
+    ]
+    .into_iter()
+    .find(|center| {
+        let label = Rect::from_center_size(*center, size).expand(2.);
+        !cuts.iter().any(|cut| label.intersects(*cut))
+    })
+    .map(|center| center - size * 0.5)
+}
+
 /// Paint the blank fitted to the canvas: cuts as a closed line, folds dashed
 /// in the fold layer's colour, each large enough panel with its name.
 fn paint_blank(painter: &egui::Painter, rect: Rect, review: &Review, text: Color32) {
@@ -1399,15 +1550,24 @@ fn paint_blank(painter: &egui::Painter, rect: Rect, review: &Review, text: Color
             points,
             Stroke::new(1.4, CUT_STROKE),
         ));
+        let mut cut_bounds = Vec::with_capacity(piece.cuts.len());
         for cut in &piece.cuts {
             let points: Vec<Pos2> = flatten_path(cut, PREVIEW_FLATTEN_MM)
                 .into_iter()
                 .map(|point| place(point.x + offset, point.y))
                 .collect();
+            cut_bounds.push(Rect::from_points(&points));
             painter.add(egui::Shape::closed_line(
                 points,
                 Stroke::new(1.4, CUT_STROKE),
             ));
+        }
+        for curve in &piece.curved_folds {
+            let points: Vec<_> = flatten_path(curve, PREVIEW_FLATTEN_MM)
+                .into_iter()
+                .map(|point| place(point.x + offset, point.y))
+                .collect();
+            painter.extend(egui::Shape::dashed_line(&points, fold_stroke, 6., 4.));
         }
         for fold in &piece.folds {
             painter.extend(egui::Shape::dashed_line(
@@ -1423,18 +1583,34 @@ fn paint_blank(painter: &egui::Painter, rect: Rect, review: &Review, text: Color
         for panel in &piece.panels {
             let min = place(panel.bounds.min_x + offset, panel.bounds.min_y);
             let max = place(panel.bounds.max_x + offset, panel.bounds.max_y);
+            // The slots occupy the top half of each flat divider.
+            let min = if review.proposal.definition.model == CartonModel::CrossDividers {
+                Pos2::new(min.x, (min.y + max.y) * 0.5)
+            } else {
+                min
+            };
+            // The centre of a deep bottom flap is close to the notch.
+            // Label its unbroken band next to the hinge instead.
+            let max = if matches!(panel.kind, PanelKind::LockSocket | PanelKind::LockTongue) {
+                Pos2::new(max.x, min.y + (max.y - min.y) * 0.55)
+            } else {
+                max
+            };
             // Strips without folds are not the bottom of anything.
             let key = match review.proposal.definition.model {
-                CartonModel::CrossDividers => "carton.panel.divider",
+                CartonModel::CrossDividers if piece.id == "long-divider" => {
+                    "carton.dividers.length"
+                }
+                CartonModel::CrossDividers => "carton.dividers.width",
                 CartonModel::CreaseTest => "carton.panel.strip",
                 _ => panel_key(panel.kind),
             };
             let label = tr(painter.ctx(), key);
             let galley = painter.layout_no_wrap(label, font.clone(), text);
-            // A name is shown only where it fits inside its panel.
-            if galley.size().x + 6.0 <= max.x - min.x && galley.size().y + 4.0 <= max.y - min.y {
-                let center = Pos2::new((min.x + max.x) / 2.0, (min.y + max.y) / 2.0);
-                painter.galley(center - galley.size() / 2.0, galley, text);
+            if let Some(position) =
+                panel_label_position(Rect::from_min_max(min, max), galley.size(), &cut_bounds)
+            {
+                painter.galley(position, galley, text);
             }
         }
     }
@@ -1513,9 +1689,21 @@ impl Studio {
         if self.revision == revision_before {
             return;
         }
-        let mut notice = tr(ctx, "carton.published");
+        self.fit = true;
+        let key = if !publication.has_folds {
+            "carton.published.dividers"
+        } else if publication.page_count > 1 {
+            "carton.published.pair"
+        } else {
+            "carton.published"
+        };
+        let mut notice = tr(ctx, key);
         if rotated {
             notice = format!("{notice} {}", tr(ctx, "carton.published.turned"));
+        }
+        if !publication.has_folds {
+            self.notice = notice;
+            return;
         }
         let layer = if fold_layer_created {
             "carton.published.fold_layer_new"
@@ -1529,6 +1717,74 @@ impl Studio {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn illustrated_carton_picker_selects_the_model_and_discards_only_model_options() {
+        let ctx = egui::Context::default();
+        let mut editor = CartonEditor::new(0);
+        editor.definition.glue_flap = Some(12.);
+        editor.definition.lock_notches = true;
+        let length = editor.definition.length;
+        editor.open_model_choices = true;
+        let frame = |editor: &mut CartonEditor, events| {
+            let _ = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(400., 850.))),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        editor.model_settings(ui);
+                    });
+                },
+            );
+        };
+        for _ in 0..4 {
+            frame(&mut editor, vec![]);
+        }
+        let label = tr(&ctx, model_key(CartonModel::Slotted0201));
+        assert!(label.starts_with("FEFCO 0201"));
+        let pos = ctx
+            .data(|data| data.get_temp::<Rect>(egui::Id::new(("choice-tile", label.as_str()))))
+            .unwrap()
+            .center();
+        for pressed in [true, false] {
+            frame(
+                &mut editor,
+                vec![
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+            );
+        }
+        assert_eq!(editor.definition.model, CartonModel::Slotted0201);
+        assert!(!editor.definition.lock_notches);
+        assert_eq!(editor.definition.length, length);
+        assert!(editor.definition.glue_flap.is_none());
+    }
+
+    #[test]
+    fn carton_label_avoids_the_hanging_hole_and_skips_tight_panels() {
+        let panel = Rect::from_min_size(Pos2::ZERO, Vec2::new(170., 44.));
+        let size = Vec2::new(50., 14.);
+        let hole = Rect::from_center_size(panel.center(), Vec2::splat(18.));
+        assert_eq!(
+            panel_label_position(panel, size, &[]),
+            Some(panel.center() - size * 0.5)
+        );
+        let start = panel_label_position(panel, size, &[hole]).unwrap();
+        let label = Rect::from_min_size(start, size);
+        assert!(panel.contains_rect(label));
+        assert!(!label.expand(2.).intersects(hole));
+        assert_eq!(panel_label_position(panel, size, &[panel]), None);
+        assert_eq!(panel_label_position(hole, size, &[]), None);
+    }
 
     fn settle(editor: &mut CartonEditor, ctx: &egui::Context) {
         for _ in 0..500 {
@@ -1632,6 +1888,11 @@ mod tests {
                 PanelKind::Tuck,
                 PanelKind::DustFlap,
                 PanelKind::Flap,
+                PanelKind::LockTab,
+                PanelKind::InnerSide,
+                PanelKind::LockSocket,
+                PanelKind::LockWing,
+                PanelKind::LockTongue,
                 PanelKind::Header,
             ]
             .map(panel_key),
@@ -1672,11 +1933,51 @@ mod tests {
 
     #[test]
     fn generating_adds_one_page_with_cut_and_folds_and_one_undo_removes_it() {
+        assert_single_carton_transaction(default_definition());
+    }
+
+    #[test]
+    fn each_prototype_is_generated_and_undone_in_one_step() {
+        for model in CartonModel::ALL
+            .into_iter()
+            .filter(|model| model.is_prototype() || *model == CartonModel::ReverseTuck)
+        {
+            let mut definition = default_definition();
+            definition.model = model;
+            definition.lock_notches = model == CartonModel::ReverseTuck;
+            definition.height = 48.;
+            assert_single_carton_transaction(definition);
+        }
+    }
+
+    #[test]
+    fn divider_counts_follow_the_opposite_axis_and_paired_pages_remain_atomic() {
+        let mut definition = default_definition();
+        definition.model = CartonModel::CrossDividers;
+        definition.cells = Some([4, 3]);
+        assert_eq!(divider_copies(&definition), [2, 3]);
+        // The labels follow the axes, even when width exceeds length.
+        definition.length = 70.;
+        definition.width = 100.;
+        definition.height = 35.;
+        assert_single_carton_transaction(definition);
+        let mut tray = default_definition();
+        tray.model = CartonModel::TrayWithLid;
+        tray.height = 30.;
+        assert_single_carton_transaction(tray);
+    }
+
+    fn assert_single_carton_transaction(definition: CartonDefinition) {
         let ctx = egui::Context::default();
         let mut app = application(&ctx);
         let before = app.doc.clone();
         app.open_carton_editor(&ctx);
         let mut editor = app.carton_editor.take().unwrap();
+        let model = definition.model;
+        let dividers = model == CartonModel::CrossDividers;
+        let pair = dividers || model == CartonModel::TrayWithLid;
+        editor.select_results = !pair;
+        editor.set_definition(definition);
         settle(&mut editor, &ctx);
         editor.start_publication(&ctx, &app.doc);
         let mut publication = None;
@@ -1688,13 +1989,58 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
         let publication = publication.expect("the publication worker answered");
-        assert!(publication.fold_layer_created);
+        assert_eq!(publication.fold_layer_created, !dividers);
+        let count = if pair { 2 } else { 1 };
+        app.fit = false;
         app.apply_carton_publication(&ctx, publication);
-        assert_eq!(app.doc.pages.len(), before.pages.len() + 1);
-        assert_eq!(app.doc.objects.len(), before.objects.len() + 2);
+        assert!(app.fit);
+        assert_eq!(app.doc.pages.len(), before.pages.len() + count);
+        assert_eq!(
+            app.doc.objects.len(),
+            before.objects.len() + if dividers { 2 } else { 2 * count }
+        );
+        let name_key = if dividers {
+            "carton.page.length"
+        } else if pair {
+            "carton.page.base"
+        } else {
+            model_key(model)
+        };
+        let page = app.doc.active_page_record().unwrap();
+        assert!(page.name.starts_with(&tr(&ctx, name_key)));
+        if dividers {
+            assert_eq!(app.notice, tr(&ctx, "carton.published.dividers"));
+            assert_eq!(
+                app.doc.pages.last().unwrap().name,
+                tr(&ctx, "carton.page.width")
+            );
+        } else if pair {
+            assert!(app.notice.starts_with(&tr(&ctx, "carton.published.pair")));
+        }
+        let published = app.doc.clone();
         assert_eq!(app.history.undo.len(), 1);
         app.undo_action();
         assert_eq!(app.doc, before);
+        assert_eq!(
+            app.notice,
+            app.notice_with(
+                "workspace.notice.undo_page",
+                &[("page", before.active_page_record().unwrap().name.clone())]
+            )
+        );
+        app.redo_action();
+        assert_eq!(app.doc, published);
+        assert_eq!(
+            app.notice,
+            app.notice_with(
+                "workspace.notice.redo_page",
+                &[("page", published.active_page_record().unwrap().name.clone())]
+            )
+        );
+        app.fail_notice("node.notice.failed", "retained failure");
+        let failure = app.notice.clone();
+        app.undo_action();
+        assert_eq!(app.notice, failure);
     }
 
     #[test]

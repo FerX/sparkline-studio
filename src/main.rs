@@ -14,6 +14,7 @@ mod box_marking;
 mod box_material_mesh;
 mod box_presets;
 mod box_reference_sheet;
+mod cad;
 pub mod calibration;
 mod calibration_integrity;
 mod calibration_processing;
