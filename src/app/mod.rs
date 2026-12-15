@@ -58,6 +58,7 @@ mod independence;
 mod job_transfer;
 mod layer_clipboard;
 mod layer_editor;
+mod layer_removal;
 mod layers;
 mod lbrn_import;
 mod lid_openings;
@@ -361,6 +362,7 @@ pub(crate) struct Studio {
     optimization_editor: Option<optimization_editor::OptimizationEditor>,
     link_resolution_job: Option<copy_editor::LinkResolutionJob>,
     layer_editor: Option<layer_editor::LayerEditor>,
+    layer_removal: Option<layer_removal::Editor>,
     materials_store: materials_store::MaterialsStore,
     materials_panel: materials_panel::MaterialsPanel,
     materials_tab: bool,
@@ -636,6 +638,7 @@ impl Studio {
             optimization_editor: None,
             link_resolution_job: None,
             layer_editor: None,
+            layer_removal: None,
             materials_store: materials_store::MaterialsStore::load(
                 preferences_path.with_file_name("materials.json"),
             ),
@@ -2025,6 +2028,7 @@ impl eframe::App for Studio {
         self.machine_tools_modal(ctx);
         self.gcode_editor_modal(ctx);
         self.layer_editor_modal(ctx);
+        self.layer_removal_modal(ctx);
         self.material_program_modal(ctx);
         self.symbol_browser_modal(ctx);
         self.workspace_modal(ctx);

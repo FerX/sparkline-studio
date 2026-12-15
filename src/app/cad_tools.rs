@@ -19,6 +19,7 @@ pub(super) struct State {
     pub(super) mode: Mode,
     values: Values,
     point_input: [f64; 2],
+    line_count: Option<(crate::document::PageId, usize)>,
     profile: profile::Profile,
     joinery: joinery::Joinery,
     pub(super) picks: Vec<Pick>,
@@ -119,6 +120,7 @@ fn explanation(error: Error) -> &'static str {
 
 impl State {
     pub(super) fn cancel(&mut self) {
+        self.line_count = None;
         self.joinery.clear();
         self.profile.clear();
         self.picks.clear();

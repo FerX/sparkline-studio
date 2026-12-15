@@ -9,6 +9,7 @@ pub mod drawing;
 pub mod effects;
 pub mod image;
 pub mod image_trace;
+pub(crate) mod layer_removal;
 pub mod live_shapes;
 pub mod materials;
 pub mod modifier;
@@ -315,7 +316,8 @@ fn propose_inner(
     };
     let bounds = if matches!(
         command,
-        ArtworkCommand::Group
+        ArtworkCommand::Delete
+            | ArtworkCommand::Group
             | ArtworkCommand::Ungroup
             | ArtworkCommand::GroupIn { .. }
             | ArtworkCommand::UngroupIn { .. }
@@ -379,6 +381,8 @@ fn propose_inner(
             }
         }
         ArtworkCommand::Delete => {
+            // None of the removed IDs can survive in the resulting selection.
+            result_ids.clear();
             draft.objects.retain(|o| !wanted.contains(&o.id));
             crate::document::box_copies::prune_removed(&mut draft);
             for group in &mut draft.groups {

@@ -199,6 +199,61 @@ impl Studio {
         }
     }
 
+    fn clear_line_button(&mut self, ui: &mut egui::Ui) {
+        // Changes cancel CAD state. Switching pages need not change the document.
+        let page = self.doc.active_page;
+        let count = match self.cad.line_count {
+            Some((owner, count)) if owner == page => count,
+            _ => {
+                let count = commands::construction_line_ids(&self.doc).count();
+                self.cad.line_count = Some((page, count));
+                count
+            }
+        };
+        let ctx = ui.ctx().clone();
+        let enabled =
+            count > 0 && self.editing_pool.is_none() && self.document_commands_available(&ctx);
+        let label = format!("{} ({count})", text(&ctx, "cad.clear_lines"));
+        let disabled = if count == 0 {
+            "cad.no_lines"
+        } else {
+            "toolbar.finish_operation"
+        };
+        if icons::labeled_action(
+            ui,
+            "delete",
+            &label,
+            enabled,
+            ui.visuals().error_fg_color,
+            ui.available_width(),
+        )
+        .on_hover_text(text(&ctx, "cad.clear_lines_help"))
+        .on_disabled_hover_text(text(&ctx, disabled))
+        .clicked()
+        {
+            self.clear_cad_lines();
+        }
+    }
+
+    pub(super) fn clear_cad_lines(&mut self) {
+        let ids: Vec<_> = commands::construction_line_ids(&self.doc).collect();
+        if ids.is_empty() {
+            return;
+        }
+        match crate::commands::propose(&self.doc, &ids, crate::commands::ArtworkCommand::Delete) {
+            Ok(mut proposal) => {
+                let removed: std::collections::HashSet<_> = ids.into_iter().collect();
+                proposal.selection = self
+                    .selected_ids()
+                    .into_iter()
+                    .filter(|id| !removed.contains(id))
+                    .collect();
+                self.adopt_artwork_proposal(proposal);
+            }
+            Err(error) => self.fail_notice("command.notice.failed", error),
+        }
+    }
+
     pub(in crate::app) fn cad_sidebar(&mut self, ctx: &egui::Context) {
         ui::side_panel(ctx, &self.preferences.panels, "preparation").show(ctx, |ui| {
             let narrow = ui.available_width() < 10. * form_controls::FIELD_HEIGHT;
@@ -214,6 +269,9 @@ impl Studio {
             };
             ui::header(ui, &text(ctx, title));
             self.cad_layers(ui);
+            if !self.cad.mode.joint() {
+                self.clear_line_button(ui);
+            }
             ui.separator();
             egui::ScrollArea::vertical()
                 .id_salt(("cad-parameters", info(self.cad.mode).0))

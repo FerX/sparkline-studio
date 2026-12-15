@@ -240,6 +240,29 @@ impl EditorFooter {
         apply: Option<(&str, bool)>,
         reason: &str,
     ) -> (bool, bool, Vec<Rect>) {
+        self.show_colored(ui, cancel, apply, reason, BLUE)
+    }
+
+    pub fn destructive(self, ui: &mut Ui, label: &str, enabled: bool) -> Actions {
+        let cancel = localization::text(ui.ctx(), "settings_cancel");
+        let (cancel, apply, _) = self.show_colored(
+            ui,
+            &cancel,
+            Some((label, enabled)),
+            "",
+            super::ui::DELETE_RED,
+        );
+        Actions { cancel, apply }
+    }
+
+    fn show_colored(
+        self,
+        ui: &mut Ui,
+        cancel: &str,
+        apply: Option<(&str, bool)>,
+        reason: &str,
+        color: Color32,
+    ) -> (bool, bool, Vec<Rect>) {
         let mut row = ui.new_child(
             UiBuilder::new()
                 .id_salt("editor-footer")
@@ -287,7 +310,7 @@ impl EditorFooter {
                     ui.add_sized(
                         [apply_width, 32.],
                         egui::Button::new(egui::RichText::new(label).color(Color32::WHITE))
-                            .fill(BLUE),
+                            .fill(color),
                     )
                 })
                 .inner;

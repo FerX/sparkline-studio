@@ -8,6 +8,8 @@ use super::*;
 use crate::document::LayerMode;
 
 mod layer_table;
+pub(super) use layer_table::processing_mode_label;
+pub(super) const DELETE_RED: Color32 = Color32::from_rgb(210, 65, 55);
 mod machine_panel;
 mod preparation;
 mod toolbar;

@@ -122,3 +122,94 @@ fn coordinate_input_uses_the_same_construction_and_rejects_empty_guide() {
     a.undo_action();
     assert!(a.doc.objects.is_empty());
 }
+
+#[test]
+fn clear_lines_removes_only_page_guides_even_when_hidden_and_undo_restores_the_document() {
+    let mut a = sheet();
+    let page = a.doc.active_page;
+    a.activate_cad(Axes);
+    a.cad_step(at(50., 40.), true).unwrap();
+    let t1 = a.doc.objects[0].layer_id;
+    a.doc.objects[0].name = "Center".into();
+    a.activate_cad(Radius);
+    a.cad_step(at(25., 35.), true).unwrap();
+    a.activate_cad(Half);
+    a.cad_step(at(0., 10.), true).unwrap();
+    a.cad_step(at(20., 10.), true).unwrap();
+    a.activate_cad(Segment);
+    a.cad_step(at(15., 22.), true).unwrap();
+    let segment = a.doc.objects.last().unwrap().id;
+    a.doc.assign_layer(&[segment], t1).unwrap();
+    let other = a
+        .doc
+        .add_page(a.doc.active_job, "B", [100., 80.], [120., 0.])
+        .unwrap();
+    a.doc.set_active_page(other).unwrap();
+    a.activate_cad(Axes);
+    a.cad_step(at(50., 40.), true).unwrap();
+    a.doc.add_job("Separate").unwrap();
+    a.cad_step(at(12., 15.), true).unwrap();
+    a.doc.set_active_page(page).unwrap();
+    a.doc.set_layer_visibility(t1, false).unwrap();
+    let kept = a
+        .doc
+        .add("Part", Geometry::Rectangle, [10., 10.], [15., 15.]);
+    a.activate_cad(Through);
+    a.select_single(Some(kept));
+    a.cad_step(at(23., 15.), true).unwrap();
+    let before = a.doc.clone();
+    let mut after = before.clone();
+    after.objects.drain(..2);
+    let history = a.history.undo.len();
+    a.clear_cad_lines();
+    assert_eq!(a.doc, after);
+    assert_eq!(a.selected_ids(), [kept]);
+    assert!(a.cad.reference().is_none());
+    assert_eq!(a.history.undo.len(), history + 1);
+    a.clear_cad_lines();
+    assert_eq!(a.history.undo.len(), history + 1);
+    a.undo_action();
+    assert_eq!(a.doc, before);
+    a.redo_action();
+    assert_eq!(a.doc, after);
+}
+
+#[test]
+fn clear_lines_preserves_imported_geometry_and_uses_the_legacy_signature() {
+    for version in [38, crate::document::CURRENT_VERSION] {
+        let mut a = sheet();
+        a.doc.version = version;
+        a.activate_cad(Axes);
+        a.cad_step(at(50., 40.), true).unwrap();
+        a.doc.objects[0].imported_source = Some(ImportedSource {
+            format: ImportedFormat::Svg,
+            source_sha256: "a".repeat(64),
+            element_id: None,
+            group_ids: vec![],
+        });
+        let mut expected = a.doc.clone();
+        expected.objects.pop();
+        a.clear_cad_lines();
+        assert_eq!(a.doc, expected);
+    }
+}
+
+#[test]
+fn layer_removal_never_converts_construction_axes_to_processing_lines() {
+    use crate::commands::layer_removal::{Action, Review};
+    let mut app = sheet();
+    let destination = app.doc.active_layer_id();
+    app.activate_cad(Axes);
+    app.cad_step(at(50., 40.), true).unwrap();
+    app.doc
+        .set_active_layer(app.doc.objects[0].layer_id)
+        .unwrap();
+    let review = Review::capture(&app.doc);
+    assert!(review.guides && review.targets.is_empty());
+    assert!(review.propose(&app.doc, Action::Move(destination)).is_err());
+    assert!(review
+        .propose(&app.doc, Action::Delete)
+        .unwrap()
+        .objects
+        .is_empty());
+}

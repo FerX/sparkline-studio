@@ -268,3 +268,53 @@ fn reselecting_a_group_or_its_current_tool_preserves_the_first_point() {
     assert!(app.history.undo.is_empty());
     icon("test");
 }
+
+#[test]
+fn clear_lines_button_tracks_page_edits_and_a_click_is_one_undo() {
+    for locale in [UiLocale::Italian, UiLocale::English] {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut a = Studio::initialize(&ctx, false, None);
+        set_locale(&ctx, locale);
+        a.activate_cad(Axes);
+        let mut time = 0.;
+        let mut render = |app: &mut Studio, events| {
+            time += 0.1;
+            frame(&ctx, app, Vec2::new(1000., 700.), time, events)
+                .platform_output
+                .accesskit_update
+                .unwrap()
+        };
+        let check = |tree: TreeUpdate, count| {
+            let name = format!("{} ({count})", text(&ctx, "cad.clear_lines"));
+            let node = tree
+                .nodes
+                .iter()
+                .find(|(_, n)| n.role() == Role::Button && n.label() == Some(&name))
+                .unwrap();
+            assert_eq!(node.1.is_disabled(), count == 0);
+        };
+        render(&mut a, vec![]);
+        check(render(&mut a, vec![]), 0);
+        a.cad_step(Pick::at(Point::new(30., 40.)), true).unwrap();
+        let original = a.doc.clone();
+        check(render(&mut a, vec![]), 2);
+        let rect = ctx
+            .data(|d| d.get_temp::<Rect>(egui::Id::new(("daily-action-test-rect", "delete"))))
+            .unwrap();
+        let pos = rect.center();
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        render(&mut a, vec![egui::Event::PointerMoved(pos), button(true)]);
+        render(&mut a, vec![button(false)]);
+        assert!(a.doc.objects.is_empty());
+        check(render(&mut a, vec![]), 0);
+        a.undo_action();
+        assert_eq!(a.doc, original);
+        check(render(&mut a, vec![]), 2);
+    }
+}

@@ -28,6 +28,8 @@ pub(super) enum ChoiceDrawing {
     PatternFill,
     PatternKeep,
     PatternSingle,
+    DeleteLayerObjects,
+    MoveLayerObjects,
     DuplicateInPlace,
     DuplicateRelative,
     DuplicateAbsolute,
@@ -450,6 +452,23 @@ fn paint(ui: &Ui, area: Rect, drawing: ChoiceDrawing) {
     };
     match drawing {
         Carton(model) => carton::paint(ui, area, model, source, output),
+        DeleteLayerObjects | MoveLayerObjects => {
+            outline(2., 6., 23., 20., 2., source);
+            painter.circle_stroke(at(16., 26.), 8. * scale, source);
+            if drawing == DeleteLayerObjects {
+                super::icons::paint(
+                    ui,
+                    "delete",
+                    Rect::from_min_max(at(30., 4.), at(62., 36.)),
+                    super::ui::DELETE_RED,
+                );
+            } else {
+                line(&[(24., 20.), (38., 20.)], output);
+                line(&[(32., 14.), (38., 20.), (32., 26.)], output);
+                outline(41., 6., 62., 20., 2., output);
+                painter.circle_stroke(at(55., 26.), 8. * scale, output);
+            }
+        }
         DuplicateInPlace => {
             // Coincident contours with a shared center.
             outline(17., 5., 47., 35., 3., Stroke::new(5., source.color));

@@ -252,7 +252,7 @@ impl Row {
     }
 }
 
-fn processing_mode_label(ctx: &Context, mode: LayerMode) -> String {
+pub(in crate::app) fn processing_mode_label(ctx: &Context, mode: LayerMode) -> String {
     text(
         ctx,
         match mode {

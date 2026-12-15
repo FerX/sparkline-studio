@@ -135,12 +135,8 @@ impl Studio {
                 .map(|(index, _)| index)
         });
         let active = self.doc.active_layer_id();
-        let can_remove = self.doc.active_job_layers().count() > 1
-            && !self
-                .doc
-                .objects
-                .iter()
-                .any(|object| object.layer_id == active);
+        let last_layer = previous.is_none() && next.is_none();
+        let can_remove = !last_layer && self.document_operations_idle();
         let mut move_up = false;
         let mut move_down = false;
         let mut delete_layer = false;
@@ -334,13 +330,20 @@ impl Studio {
                 delete_layer = icons::button(
                     ui,
                     "delete",
-                    &text(ctx, "delete_unused_layer"),
+                    &text(ctx, "remove_layer.title"),
                     can_remove,
                     false,
-                    Color32::from_rgb(210, 65, 55),
+                    super::DELETE_RED,
                     Vec2::splat(30.),
                 )
-                .on_disabled_hover_text(text(ctx, "delete_unused_layer_help"))
+                .on_disabled_hover_text(text(
+                    ctx,
+                    if last_layer {
+                        "remove_layer.last"
+                    } else {
+                        "remove_layer.busy"
+                    },
+                ))
                 .clicked();
             });
         });
@@ -366,20 +369,7 @@ impl Studio {
             self.finish_document_action(before, result);
         }
         if delete_layer {
-            self.finish_edit();
-            let before = self.doc.clone();
-            let fallback = self
-                .doc
-                .layers
-                .iter()
-                .find(|layer| layer.job_id == self.doc.active_job && layer.id != active)
-                .map(|layer| layer.id)
-                .unwrap();
-            let result = self
-                .doc
-                .set_active_layer(fallback)
-                .and_then(|_| self.doc.remove_layer(active));
-            self.finish_document_action(before, result);
+            self.request_layer_removal(ctx);
         }
         if let Some(id) = activate_layer {
             self.finish_edit();

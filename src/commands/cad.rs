@@ -7,6 +7,12 @@ use crate::drawing::{ArcDirection, DrawingKind, DrawingSource};
 use crate::palette::PaletteKey;
 use kurbo::{ParamCurveNearest, PathSeg, Point, Vec2};
 
+pub(crate) fn construction_line_ids(doc: &Document) -> impl Iterator<Item = u64> + '_ {
+    doc.objects_at(doc.active_page.into())
+        .filter(|o| doc.construction_guide(o).is_some())
+        .map(|o| o.id)
+}
+
 pub(crate) fn circular(o: &Object) -> Option<Round> {
     let map = |p| o.placement.map_point(p);
     let frame = |p: Point, rx: f64, ry: f64| {

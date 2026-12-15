@@ -57,6 +57,7 @@ impl Studio {
             || job.location != self.editing_location()
             || self.tool != Tool::Select
             || self.advanced_duplicate.is_some()
+            || self.layer_removal.is_some()
             || self.settings_editor.is_some()
             || self.workspace_dialog.is_some()
             || self.pending.is_some()
