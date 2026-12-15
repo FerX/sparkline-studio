@@ -18,7 +18,7 @@ Sotto Curve trovi **Incastri e giunzioni** e **Costruzioni CAD**. Premi **G**
 seguito da **F** per il pettine o **P** per una parallela. F3 attiva e disattiva
 gli agganci. Per le quote scegli **Misura → Oggetto**.
 
-[Verifiche precedenti della 770](docs/releases/770.it.md) · [Sorgenti della build](https://github.com/FerX/sparkline-studio/tree/v0.2.0-beta.783)
+[Verifiche della 783](docs/releases/783.it.md) · [Sorgenti della build](https://github.com/FerX/sparkline-studio/tree/v0.2.0-beta.783)
 
 ![Disegno di una targa con orologio, testo e forme su un foglio di compensato](https://sparkline.studio/static/img/screens/it/light/main.jpg)
 

@@ -38,7 +38,7 @@ The root workspace covers the app and engine. Test the box and nesting
 workspaces separately. For worker changes, follow the [PDF](pdf-runtime/README.md)
 or [scripting](scripting-runtime/README.md) commands. Run Python tooling checks
 with Python 3.11 or newer. Some packaging tests require platform-specific tools.
-The [beta report](docs/releases/770.md) distinguishes local results from pending tests.
+The [beta report](docs/releases/783.md) distinguishes local results from pending tests.
 
 For Rust edits, run `cargo fmt --all -- --check` and
 `cargo clippy --locked --workspace --all-targets` in the affected workspace.

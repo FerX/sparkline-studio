@@ -39,7 +39,7 @@ Il workspace principale comprende app e motore. Scatole e nesting hanno prove se
 Per modifiche ai processi segui le guide [PDF](pdf-runtime/README.it.md) e
 [script](scripting-runtime/README.it.md). Usa Python 3.11 o successivo per le
 prove degli strumenti. Alcune richiedono programmi specifici della piattaforma.
-Il [rapporto della beta](docs/releases/770.it.md) distingue prove eseguite e aperte.
+Il [rapporto della beta](docs/releases/783.it.md) distingue prove eseguite e aperte.
 
 Per Rust esegui `cargo fmt --all -- --check` e
 `cargo clippy --locked --workspace --all-targets` nel workspace interessato.

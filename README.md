@@ -18,7 +18,7 @@ Look below Curves for **Joinery** and **CAD construction**. Press **G** then
 **F** for a finger joint or **P** for a parallel line. F3 toggles snapping.
 Use **Measure → Object** for dimensions.
 
-[Previous beta 770 verification](docs/releases/770.md) · [Exact build source](https://github.com/FerX/sparkline-studio/tree/v0.2.0-beta.783)
+[Beta 783 verification](docs/releases/783.md) · [Exact build source](https://github.com/FerX/sparkline-studio/tree/v0.2.0-beta.783)
 
 ![Plywood layout with a clock face, lettering and vector shapes in SparkLine Studio](https://sparkline.studio/static/img/screens/en/light/main.jpg)
 

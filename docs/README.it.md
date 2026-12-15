@@ -30,4 +30,4 @@ millimetri a doppia precisione. La visualizzazione non sostituisce la geometria.
 
 ## Provenienza del motore
 
-[core-origin.json](../evidence/core-origin.json) identifica la copia del motore precedente all’apertura. Il commit di origine è un riferimento storico del manutentore e non è risolvibile in questo repository. Puoi controllare i quattro file togliendo il prefisso storico `core/` e confrontando le impronte SHA-256. Il [rapporto della beta](releases/770.it.md) contiene il comando.
+[core-origin.json](../evidence/core-origin.json) identifica la copia del motore precedente all’apertura. Il commit di origine è un riferimento storico del manutentore e non è risolvibile in questo repository. Puoi controllare i quattro file togliendo il prefisso storico `core/` e confrontando le impronte SHA-256. Il [rapporto della beta](releases/783.it.md) contiene il comando.

@@ -29,4 +29,4 @@ use double-precision millimeters. The renderer uses its own approximations for d
 
 ## Engine provenance
 
-[core-origin.json](../evidence/core-origin.json) records the source snapshot before this repository opened. The source commit identifies an earlier development tree and cannot be resolved in this repository. It is a maintainer record. To check the four files here, remove the historical `core/` prefix and compare SHA-256 digests. The [release report](releases/770.md) includes the command.
+[core-origin.json](../evidence/core-origin.json) records the source snapshot before this repository opened. The source commit identifies an earlier development tree and cannot be resolved in this repository. It is a maintainer record. To check the four files here, remove the historical `core/` prefix and compare SHA-256 digests. The [release report](releases/783.md) includes the command.

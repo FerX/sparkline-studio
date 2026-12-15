@@ -1,0 +1,37 @@
+{
+  "tag": "v0.2.0-beta.783",
+  "source_commit": "04eca6463ca0ed42700c24eee99a6841e9595381",
+  "build_inputs": 1270,
+  "tests": {
+    "workspace": {
+      "passed": 4284,
+      "ignored": 119
+    },
+    "box-design": {
+      "passed": 116,
+      "ignored": 0
+    },
+    "nesting": {
+      "passed": 108,
+      "ignored": 0
+    },
+    "python": {
+      "passed": 146
+    }
+  },
+  "audit": {
+    "date": "2026-12-15",
+    "scanner": "cargo-audit 0.22.2",
+    "lockfiles": 6,
+    "matches": 0,
+    "recorded_decisions": 37
+  },
+  "targets": [
+    "aarch64-apple-darwin",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-apple-darwin",
+    "x86_64-pc-windows-gnu",
+    "x86_64-unknown-linux-gnu"
+  ],
+  "asset_digests_checked": 31
+}
