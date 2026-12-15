@@ -19,6 +19,7 @@ pub(super) struct Row {
     power: String,
     enabled: bool,
     shown: bool,
+    air: bool,
     processing_layer: bool,
 }
 
@@ -29,6 +30,8 @@ pub(super) struct Columns {
     pub speed: f32,
     pub power: f32,
     pub checkbox: f32,
+    pub air: bool,
+    pub available: bool,
 }
 
 pub(super) struct RowControls {
@@ -36,6 +39,7 @@ pub(super) struct RowControls {
     pub edit: bool,
     pub mode: Option<LayerMode>,
     pub output: Option<bool>,
+    pub air: Option<bool>,
     pub visibility: Option<bool>,
 }
 
@@ -78,6 +82,7 @@ impl Row {
             power,
             enabled: layer.enabled,
             shown: layer.view_enabled,
+            air: layer.air_assist,
             processing_layer,
         }
     }
@@ -136,6 +141,20 @@ impl Row {
             self.processing_layer,
             "layer_output",
         );
+        let mut air = self.air;
+        let change_air = if columns.air {
+            self.checkbox(
+                ui,
+                columns.checkbox,
+                &mut air,
+                self.processing_layer && (columns.available || self.air),
+                "daily.air_assist",
+            )
+            .changed()
+            .then_some(air)
+        } else {
+            None
+        };
         let mut shown = self.shown;
         let visibility = self.checkbox(ui, columns.checkbox, &mut shown, true, "layer_show");
         #[cfg(test)]
@@ -148,6 +167,7 @@ impl Row {
         RowControls {
             interaction: badge.union(mode).union(speed).union(power),
             edit,
+            air: change_air,
             mode: edited_mode,
             output: output.changed().then_some(enabled),
             visibility: visibility.changed().then_some(shown),

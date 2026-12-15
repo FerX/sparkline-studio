@@ -288,6 +288,7 @@ impl Plan {
             crate::machine::OriginCorner::LowerLeft,
             self.page,
             self.coordinate_policy,
+            Default::default(),
             cancel,
         )
     }
@@ -298,6 +299,7 @@ impl Plan {
         origin: crate::machine::OriginCorner,
         workspace: [f64; 2],
         policy: CoordinatePolicy,
+        air: crate::machine::automation::Air,
         cancel: &AtomicBool,
     ) -> Result<Vec<u8>, String> {
         self.validate_with_cancel(cancel)?;
@@ -314,11 +316,32 @@ impl Plan {
             super::serialization::motion_line(&mut output, initial, 0, 0, 0);
         }
         let mut boundary = 0;
+        if self.needs_air() && air == Default::default() {
+            return Err("Air Assist is required by a layer but unavailable on this device".into());
+        }
+        let mut spans = self.provenance.iter().peekable();
+        let mut air_on = false;
+        if air.is_native() {
+            output.extend_from_slice(air.command(false));
+        }
         for index in 0..self.count {
             if index % 4096 == 0 && cancel.load(Ordering::Acquire) {
                 return Err("Cancelled".into());
             }
             let motion = self.motion(index)?;
+            while spans.peek().is_some_and(|span| span.end_motion <= index) {
+                spans.next();
+            }
+            let requested = !(self.terminal_return && index + 1 == self.count)
+                && spans
+                    .peek()
+                    .is_some_and(|span| span.start_motion <= index && span.air_assist);
+            if requested != air_on {
+                resources::reserve(&mut output, 32)?;
+                output.extend_from_slice(b"S0\n");
+                output.extend_from_slice(air.command(requested));
+                air_on = requested;
+            }
             let power = ((u64::from(motion.power) * u64::from(s_max) + 500) / 1000) as u32;
             if motion.power > 0 && power == 0 {
                 return Err(
@@ -337,7 +360,11 @@ impl Plan {
         if cancel.load(Ordering::Acquire) {
             return Err("Cancelled".into());
         }
-        resources::reserve(&mut output, 6)?;
+        resources::reserve(&mut output, 32)?;
+        if air_on {
+            output.extend_from_slice(b"S0\n");
+            output.extend_from_slice(air.command(false));
+        }
         output.extend_from_slice(b"M5\nS0\n");
         Ok(output)
     }
@@ -363,6 +390,7 @@ mod tests {
         }
         builder.boundaries.push(5);
         builder.provenance.push(PlanProvenance {
+            air_assist: false,
             start_motion: 0,
             end_motion: 5,
             layer_id: 1,
@@ -472,6 +500,7 @@ mod tests {
         let bound = placed
             .export_for_machine(
                 &MachineExportProfile {
+                    air: Default::default(),
                     origin: crate::machine::OriginCorner::LowerLeft,
                     policy: crate::processing::coordinate_policy::CoordinatePolicy::DeclaredBounds,
                     s_max: 2000,
@@ -491,6 +520,7 @@ mod tests {
         assert!(placed
             .export_for_machine(
                 &MachineExportProfile {
+                    air: Default::default(),
                     origin: crate::machine::OriginCorner::LowerLeft,
                     policy: crate::processing::coordinate_policy::CoordinatePolicy::DeclaredBounds,
                     s_max: 1,

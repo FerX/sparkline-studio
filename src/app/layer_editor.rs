@@ -243,6 +243,7 @@ impl LayerDraft {
 }
 
 pub(super) struct LayerEditor {
+    pub(super) air_available: bool,
     pub(super) source_revision: u64,
     drafts: Vec<LayerDraft>,
     selected: usize,
@@ -276,6 +277,7 @@ impl LayerEditor {
             .unwrap_or(0);
         Ok(Self {
             source_revision,
+            air_available: false,
             drafts: layers.iter().map(LayerDraft::from_layer).collect(),
             selected,
             next_stage_id,

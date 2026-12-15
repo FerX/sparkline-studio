@@ -303,6 +303,7 @@ fn resource_admission_keeps_default_serializer_bytes_and_document_exact_247() {
     let actual = plan
         .export_for_machine(
             &MachineExportProfile {
+                air: Default::default(),
                 origin: crate::machine::OriginCorner::LowerLeft,
                 policy: CoordinatePolicy::DeclaredBounds,
                 s_max: 1000,
@@ -1532,6 +1533,7 @@ fn exported_gcode_matches_every_retained_mixed_motion() {
 #[test]
 fn external_review_admission_retains_the_exact_reviewed_byte_allocation() {
     let profile = MachineExportProfile {
+        air: Default::default(),
         origin: crate::machine::OriginCorner::LowerLeft,
         policy: crate::processing::coordinate_policy::CoordinatePolicy::DeclaredBounds,
         s_max: 1_000,
@@ -1551,6 +1553,7 @@ fn external_review_admission_retains_the_exact_reviewed_byte_allocation() {
     assert_eq!(bound.source_plan_id, review.program_sha256);
 
     let changed = MachineExportProfile {
+        air: Default::default(),
         origin: crate::machine::OriginCorner::LowerLeft,
         workspace_mm: [300.0, 400.0],
         ..profile
@@ -2042,6 +2045,7 @@ fn machine_binding_preserves_every_coordinate_and_source_identity() {
     let plan = prepare(&mixed(2), &AtomicBool::new(false), |_, _| {}).unwrap();
     let before = plan.data.clone();
     let profile = MachineExportProfile {
+        air: Default::default(),
         origin: crate::machine::OriginCorner::LowerLeft,
         policy: crate::processing::coordinate_policy::CoordinatePolicy::DeclaredBounds,
         s_max: 10_000,
@@ -2081,6 +2085,7 @@ fn machine_binding_preserves_every_coordinate_and_source_identity() {
     let canonical = plan
         .export_for_machine(
             &MachineExportProfile {
+                air: Default::default(),
                 origin: crate::machine::OriginCorner::LowerLeft,
                 s_max: 1000,
                 ..profile.clone()
@@ -2092,6 +2097,7 @@ fn machine_binding_preserves_every_coordinate_and_source_identity() {
     assert!(plan
         .export_for_machine(
             &MachineExportProfile {
+                air: Default::default(),
                 origin: crate::machine::OriginCorner::LowerLeft,
                 policy: crate::processing::coordinate_policy::CoordinatePolicy::DeclaredBounds,
                 s_max: 1000,
@@ -2717,4 +2723,96 @@ fn automatic_keeps_valid_joint_route_when_separate_topology_exceeds_budget() {
     assert_eq!(auto.id, run(&document).unwrap().id);
     update_layer(&mut document, 0, |s| s.fill.order = FillOrder::Individual);
     assert!(run(&document).unwrap_err().contains("edge comparisons"));
+}
+
+#[test]
+fn air792_layers_follow_final_runs_and_survive_document_roundtrip() {
+    use crate::machine::automation::Air;
+    let cancel = AtomicBool::new(false);
+    let mut doc = Document::default();
+    doc.add("Left", Geometry::Rectangle, [10., 10.], [10., 10.]);
+    let right = doc.add("Right", Geometry::Rectangle, [20., 10.], [10., 10.]);
+    let layer = doc
+        .add_layer("Other", [180, 20, 20], LayerMode::Line, 600., 20.)
+        .unwrap();
+    doc.assign_layer(&[right], layer).unwrap();
+    update_layer(&mut doc, 0, |stage| {
+        stage.speed_mm_min = 600.;
+        stage.power_percent = 20.;
+    });
+    enable_optimization(
+        &mut doc,
+        path_optimization::OptimizationSettings {
+            enabled: true,
+            remove_shared_cuts: true,
+            ..Default::default()
+        },
+    );
+    let before = prepare(&doc, &cancel, |_, _| {}).unwrap();
+    assert!(!before.needs_air());
+    assert!((before.powered_length_mm - 70.).abs() < 1e-8);
+    doc.layers
+        .iter_mut()
+        .find(|l| l.id == layer)
+        .unwrap()
+        .air_assist = true;
+    let saved = serde_json::to_string(&doc).unwrap();
+    assert!(!saved.contains("hooks"));
+    let loaded: Document = serde_json::from_str(&saved).unwrap();
+    let plan = prepare(&loaded, &cancel, |_, _| {}).unwrap();
+    assert_ne!(before.id, plan.id);
+    assert!(plan.needs_air());
+    assert!((plan.powered_length_mm - 80.).abs() < 1e-8);
+    assert!(plan
+        .provenance
+        .iter()
+        .all(|s| s.air_assist == (s.layer_id == layer)));
+    let mut profile = MachineExportProfile {
+        air: Air::Disabled,
+        origin: crate::machine::OriginCorner::LowerLeft,
+        workspace_mm: [1000., 1000.],
+        s_max: 1000,
+        policy: CoordinatePolicy::DeclaredBounds,
+    };
+    assert!(plan.export(&cancel).is_err());
+    assert!(plan.export_for_machine(&profile, &cancel).is_err());
+    for air in [Air::M7, Air::M8, Air::External] {
+        profile.air = air;
+        let bound = plan.export_for_machine(&profile, &cancel).unwrap();
+        let text = std::str::from_utf8(&bound.bytes).unwrap();
+        let on = std::str::from_utf8(air.command(true)).unwrap();
+        let off = std::str::from_utf8(air.command(false)).unwrap();
+        assert_eq!(text.matches(on).count(), 1);
+        assert!(text.find(on) < text.rfind(off));
+        assert_eq!(text.matches(off).count(), 1 + usize::from(air.is_native()));
+        let snapshot = crate::machine::ExecutionSnapshot::from_bytes(bound.bytes.clone()).unwrap();
+        let map = crate::machine::LineMap::build(&snapshot.program, plan.count, &cancel)
+            .unwrap()
+            .unwrap();
+        assert_eq!(map.motions_done(usize::MAX), plan.count);
+        let review = crate::plan_export::ExportProfileReview::selected(
+            "id".into(),
+            "Device".into(),
+            profile.clone(),
+        )
+        .unwrap();
+        assert_eq!(
+            crate::plan_export::ExportReviewToken::new(1, &plan, review).is_ok(),
+            air.is_native()
+        );
+    }
+    for layer in &mut doc.layers {
+        layer.air_assist = true;
+    }
+    let both = prepare(&doc, &cancel, |_, _| {}).unwrap();
+    assert!((both.powered_length_mm - 70.).abs() < 1e-8);
+    profile.air = Air::M8;
+    let program = both.export_for_machine(&profile, &cancel).unwrap();
+    assert_eq!(
+        std::str::from_utf8(&program.bytes)
+            .unwrap()
+            .matches("M8\n")
+            .count(),
+        1
+    );
 }

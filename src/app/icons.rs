@@ -183,6 +183,7 @@ fn source(key: &str) -> String {
         "layer-speed" => "M5 24C-1 2 33 2 27 24 M16 18l7-9 M18 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
         "layer-power" => "M18 3 7 17h9l-3 12L26 13h-9z",
         "layer-show" => "M3 16Q16-2 29 16Q16 34 3 16z M21 16a5 5 0 1 0-10 0a5 5 0 1 0 10 0",
+        "air-assist" => "M3 11h15a4 4 0 1 0-4-4 M3 16h22a4 4 0 1 0-4-4 M6 21h12a4 4 0 1 1-4 4",
         "layer-output" => "M10 3h12v8H10z M12 11l4 5 4-5 M16 18v11 M16 18 6 26 M16 18l10 8",
         "play" => "M10 5 26 16 10 27z",
         "pause" => "M9 5h4v22H9z M19 5h4v22h-4z",

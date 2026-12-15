@@ -465,6 +465,7 @@ mod tests {
         };
         let plan = prepare_daily_reported(&document, &request, &cancel, |_| {}).unwrap();
         let machine = MachineExportProfile {
+            air: Default::default(),
             origin: crate::machine::OriginCorner::LowerLeft,
             policy: crate::processing::coordinate_policy::CoordinatePolicy::DeclaredBounds,
             s_max: 1_000,
@@ -489,6 +490,7 @@ mod tests {
         let reviewed = crate::gcode_import::review_bytes(
             &source,
             &ImportProfile {
+                air: Default::default(),
                 workspace_mm: machine.workspace_mm,
                 s_max: machine.s_max,
                 declared_bounds: true,

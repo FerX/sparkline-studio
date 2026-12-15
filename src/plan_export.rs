@@ -43,6 +43,7 @@ impl ExportProfileReview {
     /// Explicit disconnected fallback. It is never inferred from a hidden device.
     pub fn generic_for_plan(plan: &Plan) -> Result<Self, String> {
         let profile = MachineExportProfile {
+            air: Default::default(),
             origin: crate::machine::OriginCorner::LowerLeft,
             policy: plan.coordinate_policy,
             s_max: 1_000,
@@ -85,6 +86,11 @@ pub struct ExportReviewToken {
 impl ExportReviewToken {
     pub fn new(revision: u64, plan: &Plan, profile: ExportProfileReview) -> Result<Self, String> {
         profile.validate()?;
+        if plan.needs_air() && profile.profile.air == crate::machine::automation::Air::External {
+            return Err(
+                "External Air Assist needs local actions and cannot be exported to G-code".into(),
+            );
+        }
         if plan.id.len() != 64 || !plan.id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             return Err("Reviewed Preview plan identity is invalid".into());
         }
@@ -627,6 +633,7 @@ mod tests {
             "machine-a".into(),
             "Machine A".into(),
             MachineExportProfile {
+                air: Default::default(),
                 origin: crate::machine::OriginCorner::LowerLeft,
                 policy: plan.coordinate_policy,
                 s_max: 1_000,
@@ -649,6 +656,7 @@ mod tests {
                 "machine-a".into(),
                 "Machine A".into(),
                 MachineExportProfile {
+                    air: Default::default(),
                     origin: crate::machine::OriginCorner::LowerLeft,
                     policy: plan.coordinate_policy,
                     s_max: 10_000,

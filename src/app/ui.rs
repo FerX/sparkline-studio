@@ -291,7 +291,7 @@ pub(super) fn header(ui: &mut egui::Ui, title: &str) {
 
 /// Static daily sections fill only their owning sidebar's eight-pixel gutters.
 /// Editors retain the existing branded header and their own content clipping.
-fn static_panel_header(ui: &mut egui::Ui, title: &str) {
+fn static_panel_header(ui: &mut egui::Ui, title: &str) -> Rect {
     let (content, response) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 24.), egui::Sense::hover());
     let rect = content.expand2(Vec2::new(8., 0.));
@@ -323,6 +323,7 @@ fn static_panel_header(ui: &mut egui::Ui, title: &str) {
             (content, rect),
         )
     });
+    content
 }
 
 pub(super) fn anchor_selector(
@@ -1043,10 +1044,11 @@ impl Studio {
                     }
                     ui.separator();
                 }
-                ui.spacing_mut().item_spacing = Vec2::new(6., 7.);
+                let short = ctx.screen_rect().height() < 760.;
+                ui.spacing_mut().item_spacing = Vec2::new(6., if short { 2. } else { 7. });
                 ui.spacing_mut().button_padding = Vec2::new(4., 5.);
                 ui.spacing_mut().interact_size.y = 22.;
-                self.show_preparation(ui, ctx);
+                self.show_preparation(ui, ctx, short);
                 self.show_machine_panel(ui, ctx);
             });
         if self.continuous_edit_active()

@@ -493,6 +493,7 @@ pub fn run_preview_detail(args: &[String]) -> Result<(), String> {
     let plan = Arc::clone(&result.plan);
     let binding = if args.iter().any(|arg| arg == "--measure-binding") {
         let profile = crate::processing::MachineExportProfile {
+            air: Default::default(),
             origin: crate::machine::OriginCorner::LowerLeft,
             policy: plan.coordinate_policy,
             s_max: 1000,

@@ -161,6 +161,7 @@ mod tests {
         ] {
             for s_max in [1000, 255] {
                 let profile = MachineExportProfile {
+                    air: Default::default(),
                     origin,
                     policy: CoordinatePolicy::DeclaredBounds,
                     s_max,

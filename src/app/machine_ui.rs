@@ -1,5 +1,6 @@
 //! Local device manager and compact machine runtime controls.
 
+mod automation;
 #[cfg(test)]
 #[path = "windows472_tests.rs"]
 mod windows472_tests;
@@ -329,6 +330,7 @@ pub(super) struct MachineUi {
     laser_targeting: Option<LaserTargeting>,
     jog_step_mm: f64,
     jog_feed_mm_min: f64,
+    automation: automation::Panel,
     preferences_store: MachinePreferencesStore,
     preferences: MachinePreferences,
     preferences_error: Option<String>,
@@ -593,6 +595,7 @@ impl MachineUi {
             laser_targeting: None,
             jog_step_mm: 5.0,
             jog_feed_mm_min: 1_000.0,
+            automation: Default::default(),
             preferences_store,
             preferences,
             preferences_error,
@@ -643,6 +646,7 @@ impl MachineUi {
     }
     pub(super) fn modal_open(&self) -> bool {
         self.devices_open
+            || self.automation.open()
             || self.connection_picker.is_some()
             || self.operation_review.is_some()
             || self.frame_editor.is_some()
@@ -821,6 +825,7 @@ impl Studio {
                 let profile_matches = self.machine_ui.active().is_some_and(|profile| {
                     profile.id == job.profile_id
                         && crate::processing::MachineExportProfile {
+                            air: self.air_mode(),
                             origin: profile.origin,
 policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::DeclaredBounds => crate::processing::coordinate_policy::CoordinatePolicy::DeclaredBounds, crate::machine::CoordinateMode::ManualPositioning => crate::processing::coordinate_policy::CoordinatePolicy::ManualPositioning },
                             s_max: profile.s_max,
@@ -845,7 +850,13 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
                         "The document or device changed; Start was cancelled".into();
                 } else {
                     match result {
-                        Ok(snapshot) => {
+                        Ok(mut snapshot) => {
+                            if let Err(error) =
+                                self.prepare_automation(&mut snapshot, job.live.is_some())
+                            {
+                                self.machine_ui.status = error;
+                                return;
+                            }
                             if let Some(runtime) = &mut self.machine_ui.runtime {
                                 if matches!(
                                     runtime.status().state,
@@ -999,7 +1010,7 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
     }
 
     pub(super) fn devices_modal(&mut self, ctx: &egui::Context) {
-        if !self.machine_ui.devices_open {
+        if self.automation_modal(ctx) || !self.machine_ui.devices_open {
             return;
         }
         let connected = self.machine_ui.connected();
@@ -1148,6 +1159,7 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
                                     }
                                 }
                             }
+                            self.automation_button(ui);
                             // Removal sits apart from the everyday commands.
                             let remove = ui
                                 .with_layout(
@@ -3969,6 +3981,7 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
         let revision = self.revision;
         let profile_id = profile.id.clone();
         let export_profile = crate::processing::MachineExportProfile {
+            air: self.air_mode(),
             origin: profile.origin,
             policy: match &profile.coordinate_mode {
                 crate::machine::CoordinateMode::DeclaredBounds => {
@@ -4130,6 +4143,7 @@ impl Studio {
             .active_machine_profile()
             .ok_or("Choose a device before running the program")?;
         let expected = crate::processing::MachineExportProfile {
+            air: self.air_mode(),
             origin: profile.origin,
             policy: match &profile.coordinate_mode {
                 crate::machine::CoordinateMode::DeclaredBounds => {

@@ -64,6 +64,7 @@ fn literal_drawing_preview_file_and_machine_cursor_agree_across_origins_and_powe
     for origin in OriginCorner::ALL {
         for s_max in [255, 1000, 10000] {
             let profile = MachineExportProfile {
+                air: Default::default(),
                 origin,
                 s_max,
                 workspace_mm: doc.page_size(),
@@ -186,6 +187,7 @@ fn signed_manual_placement_and_fractional_finish_preserve_every_reviewed_motion(
         placement: Some(placement),
     };
     let profile = MachineExportProfile {
+        air: Default::default(),
         origin: OriginCorner::LowerLeft,
         s_max: 255,
         workspace_mm: doc.page_size(),

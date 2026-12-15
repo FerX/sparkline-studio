@@ -181,7 +181,8 @@ impl Studio {
         self.active_machine_profile()
             .map(|profile| {
                 profile.validate()?;
-                let bytes = serde_json::to_vec(&profile).map_err(|error| error.to_string())?;
+                let bytes = serde_json::to_vec(&(&profile, self.air_mode()))
+                    .map_err(|error| error.to_string())?;
                 Ok((profile.id.clone(), format!("{:x}", Sha256::digest(bytes))))
             })
             .transpose()
@@ -229,6 +230,7 @@ impl Studio {
             self.active_machine_profile()
                 .map(|profile| {
                     crate::processing::MachineExportProfile {
+                        air: self.air_mode(),
                         origin: profile.origin,
                 policy: match &profile.coordinate_mode {
                     crate::machine::CoordinateMode::DeclaredBounds => {
@@ -450,17 +452,25 @@ impl Studio {
         use localization::text as tr;
         let before = self.daily.options.clone();
         let options = ui.add_enabled_ui(!self.machine_busy(), |ui| {
-            ui.spacing_mut().item_spacing.y = 6.;
+            let compact = ctx
+                .data_mut(|d| d.get_temp::<bool>(egui::Id::new("processing-compact-473")))
+                .unwrap_or_default();
+            ui.spacing_mut().item_spacing.y = if compact { 3. } else { 6. };
             let width = ui.available_width();
             let placement_width = (width - 90. - 12.).max(100.);
-            ui.horizontal_top(|ui| {
+            let heading = |key| {
+                egui::RichText::new(tr(ctx, key))
+                    .size(if compact { 11. } else { 12. })
+                    .strong()
+            };
+            let position = ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 12.;
                 ui.allocate_ui_with_layout(
                     Vec2::new(placement_width, 0.),
                     egui::Layout::top_down(egui::Align::Min),
                     |ui| {
                         ui.set_width(placement_width);
-                        ui.label(egui::RichText::new(tr(ctx, "daily.start_from")).size(11.));
+                        ui.label(heading("daily.start_from"));
                         let start = egui::ComboBox::from_id_salt("daily-start-from")
                             .width(placement_width)
                             .truncate()
@@ -513,7 +523,7 @@ impl Studio {
                     egui::Layout::top_down(egui::Align::Min),
                     |ui| {
                         ui.set_width(90.);
-                        ui.label(egui::RichText::new(tr(ctx, "daily.job_origin")).size(11.));
+                        ui.label(heading("daily.job_origin"));
                         ui.add_enabled_ui(
                             self.daily.options.start == StartFrom::CurrentPosition,
                             |ui| {
@@ -538,16 +548,18 @@ impl Studio {
                     },
                 );
             });
+            let line = ui.visuals().widgets.noninteractive.bg_stroke;
+            let block = position.response.rect;
+            ui.painter()
+                .vline(block.left() + placement_width + 6., block.y_range(), line);
+            if !compact {
+                ui.separator();
+            }
             ui.horizontal(|ui| {
                 let head = ui.checkbox(&mut self.daily.show_head, tr(ctx, "daily.show_head"));
                 if self.daily_observed_position().is_none() {
                     head.on_hover_text(tr(ctx, "daily.wait_position"));
                 }
-                ui.add_enabled(
-                    false,
-                    egui::Checkbox::new(&mut false, tr(ctx, "daily.air_assist")),
-                )
-                .on_disabled_hover_text(tr(ctx, "daily.air_unavailable"));
             });
         });
         #[cfg(test)]

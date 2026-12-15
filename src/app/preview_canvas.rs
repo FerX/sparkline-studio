@@ -294,7 +294,11 @@ pub(super) fn layers(ctx: &egui::Context, legend: &[preview::LegendEntry]) -> Ve
             }
             None => layers.push(PanelLayer {
                 id: entry.layer,
-                name: entry.layer_name.clone(),
+                name: if entry.air_assist {
+                    format!("{} · {}", entry.layer_name, tr(ctx, "auto.short"))
+                } else {
+                    entry.layer_name.clone()
+                },
                 color: entry.color,
                 modes: vec![mode],
             }),

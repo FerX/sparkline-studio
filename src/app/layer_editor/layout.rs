@@ -360,6 +360,7 @@ impl LayerEditor {
                     reveal,
                     axis,
                     PRESET_ROW_MIN_WIDTH + FIELD_GAP,
+                    self.air_available,
                 );
                 // What the row leaves, up to the widest field. A row with
                 // less than a usable control moves it to a line of its own.
@@ -708,6 +709,7 @@ fn layer_metadata(
     reveal: Option<&FocusRequest>,
     axis: FieldAxis,
     trailing: f32,
+    air_available: bool,
 ) {
     let available = ui.available_width();
     let spacing = ui.spacing();
@@ -717,7 +719,21 @@ fn layer_metadata(
         + spacing.icon_spacing;
     // The name keeps the shared field width; only a narrow row shortens it
     // so every control stays on one line.
+    let show_air = (air_available || draft.layer.air_assist)
+        && !draft
+            .layer
+            .palette_key
+            .is_some_and(crate::palette::PaletteKey::is_tool);
+    let extra = if show_air {
+        text_width(ui, egui::TextStyle::Body, tr(ui.ctx(), "auto.short"))
+            + spacing.icon_width
+            + spacing.icon_spacing
+            + spacing.item_spacing.x
+    } else {
+        0.
+    };
     let name_width = (available
+        - extra
         - axis.0
         - FIELD_GAP
         - output_width
@@ -733,6 +749,17 @@ fn layer_metadata(
         axis,
     );
     let _output = ui.checkbox(&mut draft.layer.enabled, output_text);
+    if show_air {
+        ui.checkbox(&mut draft.layer.air_assist, tr(ui.ctx(), "auto.short"))
+            .on_hover_text(tr(
+                ui.ctx(),
+                if air_available {
+                    "daily.air_assist"
+                } else {
+                    "daily.air_unavailable"
+                },
+            ));
+    }
     global_passes(ui, draft, reveal, None);
     #[cfg(test)]
     ui.ctx().data_mut(|data| {

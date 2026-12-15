@@ -1062,6 +1062,7 @@ fn qualification_document() -> Document {
 
 fn qualification_preview(document: Document) -> preview::ResultData {
     let profile = crate::processing::MachineExportProfile {
+        air: Default::default(),
         origin: crate::machine::OriginCorner::LowerLeft,
         s_max: 1000,
         workspace_mm: document.page_size(),

@@ -1,3 +1,4 @@
+use super::automation::{Event, Run};
 use super::cause::{Cause, ControllerCode};
 use super::controller_text::{self, Message, Residue};
 use super::coordinates::{
@@ -21,6 +22,7 @@ pub struct ExecutionSnapshot {
     pub plan_id: String,
     pub program_sha256: String,
     pub program: ProgramSource,
+    pub(crate) automation: Option<Run>,
 }
 
 impl ExecutionSnapshot {
@@ -49,6 +51,7 @@ impl ExecutionSnapshot {
             plan_id: plan_id.to_ascii_lowercase(),
             program_sha256,
             program,
+            automation: None,
         })
     }
 
@@ -59,6 +62,7 @@ impl ExecutionSnapshot {
             program_sha256: plan_id.clone(),
             plan_id,
             program,
+            automation: None,
         })
     }
 }
@@ -221,7 +225,16 @@ fn harmless_prefix(line: &[u8]) -> bool {
             .is_some_and(|comment| !comment.iter().any(|b| matches!(b, b'(' | b')')))
 }
 
+#[derive(Default)]
+struct ActionBarrier {
+    waiting_idle: bool,
+    ready: bool,
+    sent: bool,
+    await_ack: bool,
+}
+
 pub struct GrblSession {
+    actions: ActionBarrier,
     profile: MachineProfile,
     detected_firmware: Option<ControllerDialect>,
     state: SessionState,
@@ -295,6 +308,7 @@ impl GrblSession {
             detected_firmware: None,
             state: SessionState::Ready,
             snapshot: None,
+            actions: ActionBarrier::default(),
             direct_frame: None,
             low_power_frame: None,
             powered_reset_required: false,
@@ -728,6 +742,10 @@ impl GrblSession {
             .recovered_wco
             .filter(|_| !self.diagnostic_mode)
             .map(|_| WorkOffsetBarrier::Prefix);
+        self.actions = ActionBarrier::default();
+        if let Some(run) = &snapshot.automation {
+            run.send(Event::Start);
+        }
         self.snapshot = Some(snapshot);
         self.program_cursor = Some(cursor);
         self.staged_line = None;
@@ -933,6 +951,54 @@ impl GrblSession {
         });
     }
 
+    fn actions(&self) -> Option<&Run> {
+        self.snapshot.as_ref()?.automation.as_ref()
+    }
+
+    fn finish_actions(&mut self, event: Event) {
+        if let Some(run) = self.snapshot.as_mut().and_then(|s| s.automation.take()) {
+            run.finish(event);
+        }
+        self.actions = ActionBarrier::default();
+    }
+
+    fn admit_air_line(&mut self) -> bool {
+        let line = self.staged_line.as_deref().unwrap();
+        let event = match line {
+            b"M8\n" | b"M7\n" | b"(SL air on)\n" => Event::AirOn,
+            b"M9\n" | b"(SL air off)\n" => Event::AirOff,
+            _ => return true,
+        };
+        if !self.in_flight.is_empty() {
+            return false;
+        }
+        if !self.actions.sent
+            && self
+                .actions()
+                .is_some_and(|run| run.has(event) && run.air.command(event == Event::AirOn) == line)
+        {
+            if !self.actions.ready {
+                if !self.actions.waiting_idle {
+                    self.actions.waiting_idle = true;
+                    self.status_barrier_armed = false;
+                    self.status_pending = true;
+                }
+                return false;
+            }
+            self.actions.sent = true;
+            self.actions().unwrap().send(event);
+            if self.actions().unwrap().status().waiting.is_some() {
+                return false;
+            }
+        }
+        // Never pipeline motion behind a rejected coolant command.
+        self.actions = ActionBarrier {
+            await_ack: true,
+            ..Default::default()
+        };
+        true
+    }
+
     pub fn next_write(&mut self) -> Result<Option<PendingWrite>, String> {
         if let Some(byte) = self.realtime.front().copied() {
             return Ok(Some(PendingWrite {
@@ -990,6 +1056,16 @@ impl GrblSession {
             return Ok(None);
         }
         if self.current.is_none() {
+            if self.actions.await_ack && !self.in_flight.is_empty() {
+                return Ok(None);
+            }
+            self.actions.await_ack = false;
+            if self
+                .actions()
+                .is_some_and(|run| run.status().waiting.is_some())
+            {
+                return Ok(None);
+            }
             if self
                 .bound_dialect()
                 .is_some_and(|dialect| dialect.spec().one_line_per_ack)
@@ -1012,6 +1088,9 @@ impl GrblSession {
                 return Ok(None);
             };
             if self.reserved_rx_bytes + line_len > self.rx_credit {
+                return Ok(None);
+            }
+            if !self.admit_air_line() {
                 return Ok(None);
             }
             let line = self.staged_line.take().unwrap();
@@ -1300,6 +1379,7 @@ impl GrblSession {
             return Err("Stop requires an active execution".into());
         }
         let was_holding = self.state == SessionState::Holding;
+        self.finish_actions(Event::Stopped);
         self.discard_ordinary();
         self.state = SessionState::Stopping;
         self.control_transition_ms = Some(self.last_progress_ms);
@@ -1454,6 +1534,7 @@ impl GrblSession {
     }
 
     pub fn disconnect(&mut self) {
+        self.finish_actions(Event::Disconnected);
         let active = matches!(
             self.state,
             SessionState::Running
@@ -1695,7 +1776,19 @@ impl GrblSession {
                 self.work_position_mm = Some(position);
                 self.work_position_observed_ms = Some(now_ms);
             }
+            if self.actions.waiting_idle
+                && solicited
+                && self.status_barrier_armed
+                && state == "Idle"
+                && self.state == SessionState::Running
+            {
+                self.actions.ready = true;
+                self.actions.waiting_idle = false;
+            }
             if confirms_resume && matches!(state, "Run" | "Idle") {
+                if let Some(run) = self.actions() {
+                    run.send(Event::Resumed);
+                }
                 self.resume_phase = None;
                 self.control_transition_ms = None;
                 self.last_ack_or_motion_ms = now_ms;
@@ -1723,6 +1816,9 @@ impl GrblSession {
                     || (self.state == SessionState::Running && self.resume_phase.is_none())
                 {
                     self.state = SessionState::Holding;
+                    if let Some(run) = self.actions() {
+                        run.send(Event::Paused);
+                    }
                     self.control_transition_ms = None;
                 }
             } else if state == "Idle"
@@ -1860,6 +1956,7 @@ impl GrblSession {
                     self.any_job_byte_written = false;
                 } else {
                     self.state = SessionState::Complete;
+                    self.finish_actions(Event::Completed);
                     self.any_job_byte_written = false;
                     self.status_barrier_armed = false;
                 }
@@ -2019,6 +2116,7 @@ impl GrblSession {
     }
 
     fn discard_ordinary(&mut self) {
+        self.finish_actions(Event::Error);
         self.work_offset_barrier = None;
         self.resume_phase = None;
         self.realtime.retain(|byte| *byte != b'~');
@@ -2754,6 +2852,107 @@ mod tests {
         let source = ProgramSource::admit_spooled_for_test(Arc::new(bytes), directory).unwrap();
         let plan_id = source.metadata().sha256.clone();
         ExecutionSnapshot::from_program(plan_id, source).unwrap()
+    }
+
+    #[test]
+    fn air792_no_motion_before_coolant_acknowledgement() {
+        let mut session = GrblSession::new(profile(), 1000).unwrap();
+        session.start(snapshot(b"M8\nG1 X2\nM9\n"), 0).unwrap();
+        assert_eq!(write_pending(&mut session, 1).bytes, b"M8\n");
+        assert!(session.next_write().unwrap().is_none());
+        let _ = session.receive(b"error:20\n", 2);
+        assert_ne!(session.state(), SessionState::Running);
+        assert_eq!(session.progress().fully_written_lines, 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn air792_required_action_stays_interruptible_and_rejects_late_answers() {
+        use crate::machine::automation::{Action, Hook, Mode, Settings};
+        let mut start = Hook::new(Event::Start);
+        start.mode = Mode::Required;
+        start.action = Action::Script;
+        start.target = "/usr/bin/false".into();
+        let run = Run::new(Settings {
+            hooks: vec![start],
+            ..Default::default()
+        })
+        .unwrap();
+        let mut job = snapshot(b"G1 X2\n");
+        job.automation = Some(run.clone());
+        let mut session = GrblSession::new(profile(), 1000).unwrap();
+        session.start(job, 0).unwrap();
+        assert!(session.next_write().unwrap().is_none());
+        for _ in 0..200 {
+            if run.status().failed.is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(run.status().failed, Some(Event::Start));
+        assert!(session.next_write().unwrap().is_none());
+        session.stop().unwrap();
+        assert_eq!(write_pending(&mut session, 1).bytes, b"!");
+        run.monitor().retry();
+        assert_eq!(session.progress().fully_written_lines, 0);
+        assert_eq!(session.state(), SessionState::Stopping);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn air792_external_change_waits_for_ack_then_fresh_idle_and_confirmation() {
+        use crate::machine::automation::{Action, Air, Hook, Mode, Settings};
+        let hooks = [Event::AirOn, Event::AirOff].map(|event| {
+            let mut hook = Hook::new(event);
+            hook.mode = Mode::Required;
+            hook.action = Action::Script;
+            hook.target = "/usr/bin/true".into();
+            hook.delay_ms = 50;
+            hook
+        });
+        let run = Run::new(Settings {
+            air: Air::External,
+            hooks: hooks.to_vec(),
+        })
+        .unwrap();
+        let mut job = snapshot(b"G21\n(SL air on)\nG1 X2\n(SL air off)\nM5\n");
+        job.automation = Some(run.clone());
+        let mut session = GrblSession::new(profile(), 1000).unwrap();
+        session.start(job, 0).unwrap();
+        assert_eq!(write_pending(&mut session, 1).bytes, b"G21\n");
+        assert!(session.next_write().unwrap().is_none());
+        session.receive(b"ok\n", 2).unwrap();
+        for (i, (event, marker)) in [
+            (Event::AirOn, b"(SL air on)\n".as_slice()),
+            (Event::AirOff, b"(SL air off)\n"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let now = 3 + 10 * i as u64;
+            assert!(session.next_write().unwrap().is_none());
+            session.receive(b"<Idle|MPos:0,0,0>\n", now).unwrap();
+            assert!(run.status().waiting.is_none());
+            assert_eq!(write_pending(&mut session, now + 1).kind, WriteKind::Status);
+            session.receive(b"<Idle|MPos:0,0,0>\n", now + 2).unwrap();
+            assert!(session.next_write().unwrap().is_none());
+            assert_eq!(run.status().waiting, Some(event));
+            for _ in 0..300 {
+                if run.status().waiting.is_none() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            assert_eq!(write_pending(&mut session, now + 3).bytes, marker);
+            assert!(session.next_write().unwrap().is_none());
+            session.receive(b"ok\n", now + 4).unwrap();
+            write_pending(&mut session, now + 5);
+            session.receive(b"ok\n", now + 6).unwrap();
+        }
+        assert_eq!(session.state(), SessionState::Running);
+        assert_eq!(write_pending(&mut session, 25).kind, WriteKind::Status);
+        session.receive(b"<Idle|MPos:0,0,0>\n", 26).unwrap();
+        assert_eq!(session.state(), SessionState::Complete);
     }
 
     fn write_pending(session: &mut GrblSession, now: u64) -> PendingWrite {

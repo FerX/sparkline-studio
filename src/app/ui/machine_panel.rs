@@ -11,7 +11,8 @@ use eframe::egui::{self, Vec2};
 
 impl Studio {
     pub(super) fn show_machine_panel(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        static_panel_header(ui, &text(ctx, "machine"));
+        let heading = static_panel_header(ui, &text(ctx, "machine"));
+        self.automation_header(ui, heading);
         #[cfg(test)]
         ctx.data_mut(|data| {
             data.insert_temp(
@@ -64,7 +65,12 @@ impl Studio {
             } else {
                 0.
             };
-        let body_height = (ui.available_height() - footer_height - 8.).max(0.);
+        let padding = if processing && compact_processing {
+            3.
+        } else {
+            8.
+        };
+        let body_height = (ui.available_height() - footer_height - padding).max(0.);
         if self.machine_ui.sidebar_tab == MachineTab::Position && body_height >= 130. {
             ui.allocate_ui_with_layout(
                 Vec2::new(ui.available_width(), body_height),

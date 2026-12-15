@@ -74,6 +74,8 @@ pub struct MachinePreferences {
     /// earlier builds still read it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub parking: Vec<Parking>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub automations: std::collections::BTreeMap<String, super::automation::Settings>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -130,6 +132,12 @@ impl MachinePreferences {
             if !position_keys.insert((position.profile_id.as_str(), position.name.to_lowercase())) {
                 return Err("Position names must be unique per device".into());
             }
+        }
+        if self.automations.len() > 200 {
+            return Err("Too many automation profiles".into());
+        }
+        for settings in self.automations.values() {
+            settings.validate()?;
         }
         if self.parking.len() > 200 {
             return Err("Use at most 200 parking points".into());
@@ -244,6 +252,7 @@ impl PositionDraft {
             positions,
             macros: current.macros.clone(),
             parking: current.parking.clone(),
+            automations: current.automations.clone(),
         };
         proposal.validate()?;
         Ok(proposal)
@@ -434,6 +443,7 @@ mod tests {
                 source: "M5\nS0".into(),
             }],
             parking: vec![],
+            automations: Default::default(),
         };
         store.save(&preferences).unwrap();
         assert_eq!(store.load().unwrap(), preferences);
@@ -455,6 +465,7 @@ mod tests {
             ],
             macros: vec![macro_entry()],
             parking: vec![],
+            automations: Default::default(),
         };
         let mut draft = PositionDraft::capture(&source, "a");
         assert_eq!(draft.profile_id(), "a");
@@ -482,6 +493,7 @@ mod tests {
             positions: vec![position("a-1", "a", "First", [1.0, 2.0])],
             macros: vec![],
             parking: vec![],
+            automations: Default::default(),
         };
         let draft = PositionDraft::capture(&source, "a");
         assert!(draft.propose(&source, "b").is_err());
@@ -500,6 +512,7 @@ mod tests {
             ],
             macros: vec![],
             parking: vec![],
+            automations: Default::default(),
         };
         let mut empty = PositionDraft::capture(&source, "a");
         empty.entries.clear();
@@ -526,6 +539,7 @@ mod tests {
             ],
             macros: vec![],
             parking: vec![],
+            automations: Default::default(),
         };
         assert!(duplicate_ids.validate().is_err());
 
@@ -536,6 +550,7 @@ mod tests {
             ],
             macros: vec![],
             parking: vec![],
+            automations: Default::default(),
         };
         assert!(duplicate_names.validate().is_err());
     }

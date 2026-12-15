@@ -63,6 +63,7 @@ pub struct Plan {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlanProvenance {
+    pub air_assist: bool,
     pub start_motion: usize,
     pub end_motion: usize,
     pub layer_id: u64,
@@ -87,6 +88,9 @@ fn plan_id(
         hash.update(span.start_motion.to_le_bytes());
         hash.update(span.end_motion.to_le_bytes());
         hash.update(span.layer_id.to_le_bytes());
+        if span.air_assist {
+            hash.update(b"air-on");
+        }
         hash.update(span.stage_id.to_le_bytes());
         hash.update(span.stage_name.len().to_le_bytes());
         hash.update(span.stage_name.as_bytes());
@@ -128,6 +132,7 @@ impl Motion {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct MachineExportProfile {
+    pub air: crate::machine::automation::Air,
     pub origin: crate::machine::OriginCorner,
     pub s_max: u32,
     pub workspace_mm: [f64; 2],
@@ -149,6 +154,9 @@ impl MachineExportProfile {
             hash.update(self.origin.label_key().as_bytes());
         }
         hash.update(self.s_max.to_le_bytes());
+        if self.air != Default::default() {
+            hash.update([self.air as u8]);
+        }
         for value in self.workspace_mm {
             hash.update(value.to_bits().to_le_bytes());
         }
@@ -163,6 +171,7 @@ impl MachineExportProfile {
         declared_bounds: bool,
     ) -> crate::gcode_import::ImportProfile {
         crate::gcode_import::ImportProfile {
+            air: self.air,
             workspace_mm: self.workspace_mm,
             s_max: self.s_max,
             declared_bounds,
@@ -268,8 +277,14 @@ impl Plan {
                 .ok_or("Motion index is out of range")?,
         )
     }
+    pub fn needs_air(&self) -> bool {
+        self.provenance.iter().any(|span| span.air_assist)
+    }
     pub fn export(&self, c: &AtomicBool) -> Result<Vec<u8>, String> {
         self.validate_with_cancel(c)?;
+        if self.needs_air() {
+            return Err("Choose an Air Assist device before exporting".into());
+        }
         if self.placement_identity.is_some() {
             return self.serialize_placed(1000, c);
         }
@@ -314,7 +329,9 @@ impl Plan {
             },
             resources::serialized_scratch(self.count, self.boundaries.len())?,
         ])?;
-        if self.placement_identity.is_some()
+        if self.needs_air()
+            || profile.air.is_native()
+            || self.placement_identity.is_some()
             || profile.origin != crate::machine::OriginCorner::LowerLeft
         {
             let bytes = self.serialize_oriented(
@@ -322,6 +339,7 @@ impl Plan {
                 profile.origin,
                 profile.workspace_mm,
                 profile.policy,
+                profile.air,
                 cancel,
             )?;
             resources::admit(&[self.materialized_bytes()?, bytes.capacity()])?;
@@ -1090,7 +1108,7 @@ fn shared_cut_fragments(
             local_passes
                 .try_reserve(1)
                 .map_err(|_| "Not enough memory for shared-cut recipes")?;
-            local_passes.push((layer.id, stage.recipe.passes));
+            local_passes.push((layer.id, stage.recipe.passes, layer.air_assist));
         }
     }
     local_passes.sort_unstable_by_key(|entry| entry.0);
@@ -1148,6 +1166,9 @@ fn shared_cut_fragments(
         let pass_scope = u64::from(unit.provenance.global_repeat)
             .checked_mul(u64::from(passes))
             .and_then(|base| base.checked_add(u64::from(unit.provenance.local_pass)))
+            // A shared edge with different Air Assist requirements is not the same operation.
+            .and_then(|pass| pass.checked_mul(2))
+            .and_then(|pass| pass.checked_add(u64::from(local_passes[recipe].2)))
             .ok_or("Shared-cut pass scope overflow")?;
         let mut vertices = oriented_line_points(points, item.orientation)?;
         let mut start = vertices.next().ok_or("Shared-cut Line is empty")?;
@@ -1367,6 +1388,7 @@ impl PreparedUnit {
             return Err("Optimized processing unit produced no motion".into());
         }
         builder.provenance.push(PlanProvenance {
+            air_assist: false,
             start_motion,
             end_motion,
             layer_id: self.provenance.layer_id,
@@ -3004,6 +3026,11 @@ fn prepare_optimized_reported(
         if raster[3] != 0 {
             target.copy_from_slice(raster);
         }
+    }
+    for span in &mut builder.provenance {
+        span.air_assist = doc
+            .layer(span.layer_id)
+            .is_some_and(|layer| layer.air_assist);
     }
     let mut plan = builder.finish(cancel)?;
     plan.contour_contact = contour_contact;

@@ -236,6 +236,7 @@ mod tests {
             .plan
             .export_for_machine(
                 &MachineExportProfile {
+                    air: Default::default(),
                     origin: crate::machine::OriginCorner::LowerLeft,
                     policy: CoordinatePolicy::DeclaredBounds,
                     s_max: 1000,

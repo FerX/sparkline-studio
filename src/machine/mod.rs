@@ -1,3 +1,4 @@
+pub(crate) mod automation;
 mod cause;
 mod connection_capture;
 mod controller_text;

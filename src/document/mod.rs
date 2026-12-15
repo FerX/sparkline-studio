@@ -152,6 +152,8 @@ pub struct Layer {
         skip_serializing_if = "layer_is_shown"
     )]
     pub view_enabled: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub air_assist: bool,
     pub program: ProcessingProgram,
     #[serde(default, skip_serializing_if = "MaterialLinks::is_empty")]
     pub material_links: MaterialLinks,
@@ -180,6 +182,7 @@ impl Layer {
             palette_key: None,
             enabled: true,
             view_enabled: true,
+            air_assist: false,
             program: ProcessingProgram::single(ProcessingStage {
                 id: stage_id,
                 name: "Line".into(),
@@ -273,6 +276,8 @@ enum LayerWire {
         enabled: bool,
         #[serde(default = "default_layer_visibility")]
         view_enabled: bool,
+        #[serde(default)]
+        air_assist: bool,
         program: ProcessingProgram,
         #[serde(default)]
         material_links: MaterialLinks,
@@ -294,6 +299,7 @@ impl<'de> Deserialize<'de> for Layer {
                 palette_key,
                 enabled,
                 view_enabled,
+                air_assist,
                 program,
                 material_links,
             } => Ok(Self {
@@ -304,6 +310,7 @@ impl<'de> Deserialize<'de> for Layer {
                 palette_key,
                 enabled,
                 view_enabled,
+                air_assist,
                 program,
                 material_links,
             }),
@@ -931,6 +938,7 @@ impl Document {
             palette_key: Some(PaletteKey::Gray),
             enabled: true,
             view_enabled: true,
+            air_assist: false,
             program: ProcessingProgram::single(ProcessingStage {
                 id: stage_id,
                 name: "Line".into(),
@@ -1042,6 +1050,7 @@ impl Document {
             palette_key: None,
             enabled: true,
             view_enabled: true,
+            air_assist: false,
             program,
             material_links: MaterialLinks::default(),
         };
@@ -2318,6 +2327,7 @@ impl LegacyLayer {
             palette_key: None,
             enabled: self.enabled,
             view_enabled: true,
+            air_assist: false,
             program: legacy_program(
                 self.mode,
                 self.speed_mm_min,

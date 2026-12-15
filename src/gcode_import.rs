@@ -18,6 +18,7 @@ const FOOTER: &[u8] = b"M5\nS0\nG21 G17 G90 G94 G54 G40 G49\n";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ImportProfile {
+    pub air: crate::machine::automation::Air,
     pub workspace_mm: [f64; 2],
     pub s_max: u32,
     pub declared_bounds: bool,
@@ -53,6 +54,9 @@ impl ImportProfile {
             digest.update(value.to_bits().to_le_bytes());
         }
         digest.update(self.s_max.to_le_bytes());
+        if self.air != Default::default() {
+            digest.update([self.air as u8]);
+        }
         digest.update([
             u8::from(self.declared_bounds),
             u8::from(self.assumes_g54_page_origin),
@@ -189,6 +193,7 @@ struct Interpreter<'a> {
     power: f64,
     spindle: u8,
     ended: bool,
+    air_on: bool,
     motion_bounds: [f64; 4],
     geometry_bounds: Option<[f64; 4]>,
     feeds: Vec<f64>,
@@ -213,6 +218,7 @@ impl<'a> Interpreter<'a> {
             power: 0.0,
             spindle: 5,
             ended: false,
+            air_on: false,
             motion_bounds: [0.0; 4],
             geometry_bounds: None,
             feeds: vec![],
@@ -234,6 +240,20 @@ impl<'a> Interpreter<'a> {
     fn apply_inner(&mut self, block: &Block) -> Result<(), String> {
         if self.ended {
             return Err("Commands after program end are not supported".into());
+        }
+        // An imported program may only use the configured native output. Keep
+        // coolant commands standalone so each receives its own acknowledgement.
+        if matches!(block.canonical.as_str(), "M7" | "M8" | "M9") {
+            let air = self.profile.air;
+            let on = block.canonical != "M9";
+            if !air.is_native() || block.canonical.as_bytes() != air.command(on).trim_ascii() {
+                return Err("Air Assist command does not match the device".into());
+            }
+            if on && self.air_on {
+                return Err("Air Assist is already on".into());
+            }
+            self.air_on = on;
+            return Ok(());
         }
         let mut values = std::collections::BTreeMap::new();
         let mut groups = std::collections::BTreeMap::new();
@@ -451,6 +471,9 @@ impl<'a> Interpreter<'a> {
         source_sha256: String,
         profile: &ImportProfile,
     ) -> Result<ReviewedGcode, String> {
+        if self.air_on {
+            return Err("Switch Air Assist off with M9 before program end".into());
+        }
         if self.cutting_moves == 0 {
             return Err("File needs actual feed-controlled machining motion".into());
         }
@@ -747,8 +770,27 @@ mod tests {
         }
     }
 
+    #[test]
+    fn air792_native_import_must_be_matched_standalone_and_balanced() {
+        let mut device = profile();
+        let data = b"M8\nG1 X12 F500\nM9\n";
+        assert!(review(data).is_err());
+        device.air = crate::machine::automation::Air::M8;
+        let check = |bytes: &[u8]| review_bytes(bytes, &device, &AtomicBool::new(false), |_, _| {});
+        assert!(check(data).is_ok());
+        for bytes in [
+            b"M7\nG1 X12 F500\nM9\n".as_slice(),
+            b"M8 G1 X12 F500\nM9\n",
+            b"M8\nG1 X12 F500\n",
+            b"M8\nM8\nG1 X12 F500\nM9\n",
+        ] {
+            assert!(check(bytes).is_err());
+        }
+    }
+
     fn profile() -> ImportProfile {
         ImportProfile {
+            air: Default::default(),
             workspace_mm: [100.0, 100.0],
             s_max: 1_000,
             declared_bounds: true,

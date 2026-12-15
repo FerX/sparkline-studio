@@ -112,6 +112,7 @@ pub(crate) fn display_ink(ink: u8, shade: bool) -> [u8; 4] {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LegendEntry {
+    pub air_assist: bool,
     pub layer: u64,
     pub layer_name: String,
     pub name: String,
@@ -230,6 +231,7 @@ fn calculate_requested(
     }
     let bound = if bind {
         let profile = profile.unwrap_or(processing::MachineExportProfile {
+            air: Default::default(),
             origin: crate::machine::OriginCorner::LowerLeft,
             policy: plan.coordinate_policy,
             s_max: 1000,
@@ -257,6 +259,7 @@ fn calculate_requested(
                 .iter()
                 .filter(|stage| used_stages.contains(&(layer.id, stage.id)))
                 .map(|stage| LegendEntry {
+                    air_assist: layer.air_assist,
                     layer: layer.id,
                     layer_name: layer.name.clone(),
                     name: if layer.program.stages().len() == 1 {

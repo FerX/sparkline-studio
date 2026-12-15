@@ -724,6 +724,7 @@ fn macro_outcome_stays_in_view_and_only_the_saved_list_scrolls() {
             let path = position_preferences_path("macro-outcome");
             app.machine_ui.preferences_store = MachinePreferencesStore::new(path.clone());
             app.machine_ui.preferences = MachinePreferences {
+                automations: Default::default(),
                 positions: vec![],
                 macros: (0..20)
                     .map(|index| CommandMacro {
@@ -1044,6 +1045,7 @@ fn macro_bin_click_removes_only_that_macro_and_runs_nothing() {
             source: source.into(),
         };
         app.machine_ui.preferences = MachinePreferences {
+            automations: Default::default(),
             positions: vec![saved_fixture(&app, [20., 30.])],
             macros: vec![
                 entry("macro-1", "Laser off".into(), "M5\nS0"),
@@ -2749,6 +2751,17 @@ fn processing_all_options_and_actions_fit_without_mutation_469() {
                             )))
                             .unwrap();
                         assert_eq!(origin.size(), Vec2::splat(78.));
+                        assert!(
+                            body.expand(0.5).contains_rect(origin),
+                            "{locale:?} {size:?} origin {origin:?} outside {body:?}"
+                        );
+                        let (recipe, clip) = data
+                            .get_temp::<(Rect, Rect)>(egui::Id::new("layer-recipe-test-rect"))
+                            .unwrap();
+                        assert!(
+                            clip.expand(0.5).contains_rect(recipe),
+                            "{locale:?} {size:?} recipe {recipe:?} outside {clip:?}"
+                        );
                         assert!(placement.right() < origin.left());
                         assert!(controls.bottom() <= tabs[0].1.top());
                         let compact = data

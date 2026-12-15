@@ -777,6 +777,7 @@ impl Studio {
                 profile.id,
                 profile.name,
                 crate::processing::MachineExportProfile {
+                    air: self.air_mode(),
                     origin: profile.origin,
 policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::DeclaredBounds => crate::processing::coordinate_policy::CoordinatePolicy::DeclaredBounds, crate::machine::CoordinateMode::ManualPositioning => crate::processing::coordinate_policy::CoordinatePolicy::ManualPositioning },
                     s_max: profile.s_max,
@@ -2112,6 +2113,7 @@ mod tests {
         }
         assert_eq!(format_duration(&ctx, 125.), "Tempo stimato: 2:05");
         let fill = preview::LegendEntry {
+            air_assist: false,
             layer: 1,
             layer_name: "Layer".into(),
             name: "Layer".into(),
@@ -2159,6 +2161,7 @@ mod tests {
             let mut app = ready(&ctx);
             app.preview.as_mut().unwrap().legend = (0..81)
                 .map(|index| preview::LegendEntry {
+                    air_assist: false,
                     layer: index,
                     layer_name: format!("Layer {index}"),
                     name: format!("Calibration row {index} column 10"),

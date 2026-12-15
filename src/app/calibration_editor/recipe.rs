@@ -327,6 +327,7 @@ impl RecipeDraft {
             palette_key: None,
             enabled: true,
             view_enabled: true,
+            air_assist: false,
             program: self.program.clone(),
             material_links: MaterialLinks::default(),
         };

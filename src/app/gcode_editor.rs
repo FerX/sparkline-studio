@@ -248,6 +248,7 @@ impl super::Studio {
             return;
         };
         let export_profile = crate::processing::MachineExportProfile {
+            air: self.air_mode(),
             origin: machine
                 .as_ref()
                 .map_or(crate::machine::OriginCorner::LowerLeft, |p| p.origin),
@@ -299,6 +300,7 @@ impl super::Studio {
                         .active_machine_profile()
                         .ok_or("Choose a device before running the reviewed program")?;
                     let export_profile = crate::processing::MachineExportProfile {
+                        air: self.air_mode(),
                         origin: machine.origin,
                         policy: match machine.coordinate_mode { CoordinateMode::ManualPositioning => crate::processing::coordinate_policy::CoordinatePolicy::ManualPositioning, CoordinateMode::DeclaredBounds => crate::processing::coordinate_policy::CoordinatePolicy::DeclaredBounds },
                         s_max: machine.s_max,
@@ -629,6 +631,7 @@ mod tests {
 
     fn profile() -> ImportProfile {
         ImportProfile {
+            air: Default::default(),
             workspace_mm: [100.0, 100.0],
             s_max: 1000,
             declared_bounds: true,

@@ -324,6 +324,7 @@ impl Studio {
             self.notice = self.notice_text("layer.notice.document_changed");
             return;
         }
+        editor.air_available = self.air_mode() != Default::default();
         match editor.show(ctx) {
             LayerEditorAction::None => self.layer_editor = Some(editor),
             LayerEditorAction::Cancel => self.notice = self.notice_text("layer.notice.cancelled"),

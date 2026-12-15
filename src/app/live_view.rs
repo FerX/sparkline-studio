@@ -131,6 +131,7 @@ impl Studio {
         let result = preview::calculate(self.doc.clone(), Arc::new(Default::default()))
             .map_err(|_| "The document has no plan to show")?;
         let profile = MachineExportProfile {
+            air: Default::default(),
             origin: OriginCorner::LowerLeft,
             policy: CoordinatePolicy::DeclaredBounds,
             s_max: 1000,
@@ -792,6 +793,7 @@ mod tests {
             .add("Round", Geometry::Ellipse, [50., 40.], [16., 12.]);
         let result = preview::calculate(app.doc.clone(), Arc::new(AtomicBool::new(false))).unwrap();
         let profile = MachineExportProfile {
+            air: Default::default(),
             origin: OriginCorner::LowerLeft,
             policy: CoordinatePolicy::DeclaredBounds,
             s_max: 1000,

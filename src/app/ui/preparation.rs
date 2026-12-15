@@ -8,7 +8,7 @@ use eframe::egui::{self, Color32, Rect, Stroke, Vec2};
 mod tests;
 
 impl Studio {
-    pub(super) fn show_preparation(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+    pub(super) fn show_preparation(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, short: bool) {
         static_panel_header(ui, &text(ctx, "preparation"));
         // Reserve a usable Machine region even at the supported compact height.
         let remaining = ui.available_height();
@@ -17,8 +17,10 @@ impl Studio {
             .clamp(150.0, 280.0);
         let visible_layer_rows = 5;
         let control_height = ui.spacing().interact_size.y.max(22.0);
+        // The fixed table header occupies 32 points including its gap.
+        let header_space = if short { 32. } else { control_height + 19. };
         let complete_rows_height =
-            control_height + 19.0 + visible_layer_rows as f32 * (control_height + 6.0);
+            header_space + visible_layer_rows as f32 * (control_height + 6.0);
         let recipe_height = control_height * 2.0
             + 18.0
             + if self
@@ -33,7 +35,11 @@ impl Studio {
                 0.0
             };
         let minimum_preparation = complete_rows_height + recipe_height + 6.0;
-        let chrome_height = 12. + panel_tabs::HEIGHT + 8. + 24. + 3. * ui.spacing().item_spacing.y;
+        // On short windows give the optional bottom gutter to the job origin
+        // grid. The five rows and the full recipe retain their own allocations.
+        let bottom_gutter = if short { 0. } else { 12. };
+        let chrome_height =
+            bottom_gutter + panel_tabs::HEIGHT + 8. + 24. + 3. * ui.spacing().item_spacing.y;
         // Preserve the primary Machine controls; secondary options can scroll.
         let maximum_preparation = (remaining - chrome_height - 240.)
             .min(540. + recipe_height + 6.)
@@ -54,7 +60,7 @@ impl Studio {
             )
         });
         let (preparation_rect, _) = ui.allocate_exact_size(
-            Vec2::new(ui.available_width(), preparation_height + 12.),
+            Vec2::new(ui.available_width(), preparation_height + bottom_gutter),
             egui::Sense::hover(),
         );
         let mut preparation_ui = ui.new_child(
@@ -142,6 +148,9 @@ impl Studio {
         let mut delete_layer = false;
         let mut change_mode = None;
         let mut change_output = None;
+        let mut change_air = None;
+        let available = self.air_mode() != Default::default();
+        let air = available || self.doc.layers.iter().any(|l| l.air_assist);
         let mut change_visibility = None;
         ui.horizontal_top(|ui| {
             let table_width = (ui.available_width() - 38.0).max(180.0);
@@ -203,7 +212,7 @@ impl Studio {
                     let speed_width = 44.0;
                     let power_width = 40.0;
                     let output_width = ui.spacing().interact_size.y.max(22.0);
-                    let gap_width = 30.0;
+                    let gap_width = 30.0 + if air { 6.0 + output_width } else { 0. };
                     let mode_width = (content_width
                         - palette_width
                         - speed_width
@@ -242,6 +251,22 @@ impl Studio {
                             Color32::from_rgb(210, 65, 55),
                             output_width,
                         );
+                        if air {
+                            icons::heading_symbol(
+                                ui,
+                                "air-assist",
+                                &text(
+                                    ctx,
+                                    if available {
+                                        "daily.air_assist"
+                                    } else {
+                                        "daily.air_unavailable"
+                                    },
+                                ),
+                                TOOL_BLUE,
+                                output_width,
+                            );
+                        }
                         icons::heading_symbol(
                             ui,
                             "layer-show",
@@ -270,12 +295,17 @@ impl Studio {
                                 speed: speed_width,
                                 power: power_width,
                                 checkbox: output_width,
+                                air,
+                                available,
                             };
                             for layer in layers {
                                 let id = layer.id;
                                 let row = layer.show(ui, columns, active == id);
                                 if let Some(value) = row.inner.mode {
                                     change_mode = Some((id, value));
+                                }
+                                if let Some(value) = row.inner.air {
+                                    change_air = Some((id, value));
                                 }
                                 if let Some(value) = row.inner.output {
                                     change_output = Some((id, value));
@@ -349,6 +379,23 @@ impl Studio {
         });
         if let Some((id, mode)) = change_mode {
             self.edit_layer_table(id, Some(mode), None);
+        }
+        if let Some((id, value)) = change_air {
+            self.finish_edit();
+            let before = self.doc.clone();
+            let result = self
+                .doc
+                .layers
+                .iter_mut()
+                .find(|l| {
+                    l.id == id
+                        && !l
+                            .palette_key
+                            .is_some_and(crate::palette::PaletteKey::is_tool)
+                })
+                .ok_or_else(|| "Processing layer missing".to_owned())
+                .map(|layer| layer.air_assist = value);
+            self.finish_document_action(before, result);
         }
         if let Some((id, enabled)) = change_output {
             self.edit_layer_table(id, None, Some(enabled));

@@ -41,6 +41,7 @@ fn manual_placement(initial_um: [i32; 2], translation_um: [i32; 2]) -> Placement
 
 fn profile(policy: CoordinatePolicy) -> MachineExportProfile {
     MachineExportProfile {
+        air: Default::default(),
         origin: crate::machine::OriginCorner::LowerLeft,
         s_max: 1_000,
         workspace_mm: [400.0, 300.0],
