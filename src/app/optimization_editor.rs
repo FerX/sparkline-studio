@@ -1,6 +1,15 @@
-//! Shared-sidebar draft editor for deterministic path optimization.
+//! Modal draft editor for deterministic path optimization.
 
+mod guide;
 use super::Document;
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
+enum Section {
+    #[default]
+    Order,
+    Travel,
+    Entry,
+    Shared,
+}
 use crate::path_optimization::{self, DirectionOrder};
 use crate::processing::Plan;
 use eframe::egui;
@@ -50,6 +59,7 @@ pub(super) struct OptimizationEditor {
     pub(super) source_revision: u64,
     document: Document,
     settings: path_optimization::OptimizationSettings,
+    section: Section,
     generation: u64,
     proposal: Option<OptimizationPreview>,
     error: Option<String>,
@@ -75,6 +85,7 @@ impl OptimizationEditor {
             error: None,
             job: None,
             pending: false,
+            section: Section::default(),
         };
         editor.recompute();
         editor
@@ -196,15 +207,142 @@ impl OptimizationEditor {
         }
     }
 
-    pub(super) fn sidebar(&mut self, ui: &mut egui::Ui) -> OptimizationEditorAction {
-        let mut changed = false;
-        let footer = super::editor_footer::EditorFooter::reserve(ui);
+    pub(super) fn dialog(&mut self, ui: &mut egui::Ui, title: &str) -> OptimizationEditorAction {
+        use super::{editor_footer::EditorFooter, panel_tabs};
+        let ctx = ui.ctx().clone();
+        let viewport = ctx.screen_rect().size();
+        ui.set_width((viewport.x - 64.).clamp(440., 940.));
+        ui.set_height((viewport.y - 72.).clamp(350., 570.));
+        ui.heading(title);
+        ui.label(tr(&ctx, "optimization_editor.scope"));
+        ui.add_space(6.);
+        let footer = EditorFooter::reserve(ui);
         let mut body = footer.body(ui);
-        egui::ScrollArea::vertical().show(&mut body, |ui| {
-            ui.heading(tr(ui.ctx(), "optimization_editor.title"));
-            ui.small(tr(ui.ctx(), "optimization_editor.scope"));
-            ui.separator();
-            ui.strong(tr(ui.ctx(), "optimization_editor.coverage"));
+        let mut changed = false;
+        body.spacing_mut().item_spacing.y = 0.;
+        let top = panel_tabs::Placement::Top;
+        let fill = body.visuals().window_fill();
+        panel_tabs::on_surface(
+            &mut body,
+            "optimization-sections",
+            &mut self.section,
+            &[
+                (
+                    Section::Order,
+                    tr(&ctx, "optimization_editor.execution_order"),
+                ),
+                (Section::Travel, tr(&ctx, "optimization_editor.travel_tab")),
+                (Section::Entry, tr(&ctx, "optimization_editor.entry")),
+                (Section::Shared, tr(&ctx, "optimization_editor.coverage")),
+            ],
+            top,
+            fill,
+        );
+        let content = (body.available_height() - 132.).max(80.);
+        panel_tabs::attached_content(&mut body, top, 12, |ui| {
+            ui.spacing_mut().item_spacing.y = 9.;
+            egui::ScrollArea::vertical()
+                .id_salt(("opt-settings", self.section))
+                .max_height(content)
+                .min_scrolled_height(content)
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    if ui.available_width() >= 720. {
+                        ui.spacing_mut().item_spacing.x = 18.;
+                        ui.columns(2, |cols| {
+                            cols[0].spacing_mut().item_spacing.x = 8.;
+                            changed = self.controls(&mut cols[0]);
+                            guide::example(&mut cols[1], self.section);
+                        });
+                    } else {
+                        changed = self.controls(ui);
+                        ui.separator();
+                        guide::example(ui, self.section);
+                    }
+                });
+        });
+        if changed {
+            self.recompute();
+        }
+        body.add_space(10.);
+        body.spacing_mut().item_spacing.y = 4.;
+        egui::ScrollArea::vertical()
+            .id_salt("optimization-result")
+            .show(&mut body, |ui| {
+                self.result(ui);
+            });
+        let actions = footer.actions_with_label(
+            ui,
+            self.proposal.is_some() && !self.is_pending(),
+            "optimization_editor.apply",
+        );
+        if actions.cancel {
+            OptimizationEditorAction::Cancel
+        } else if actions.apply {
+            OptimizationEditorAction::Apply
+        } else {
+            OptimizationEditorAction::None
+        }
+    }
+
+    fn result(&self, ui: &mut egui::Ui) {
+        if self.is_pending() {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(tr(ui.ctx(), "optimization_editor.calculating"));
+            });
+        }
+        if let Some(error) = &self.error {
+            super::form_controls::error_details(ui, "optimization_editor.error", error);
+        }
+        if let Some(proposal) = &self.proposal {
+            ui.strong(tr(ui.ctx(), "optimization_editor.result"));
+            let plan = &proposal.plan;
+            let fields = [
+                (
+                    "optimization_editor.powered",
+                    format!(
+                        "{:.3} → {:.3} mm",
+                        proposal.original_powered_mm, plan.powered_length_mm
+                    ),
+                ),
+                (
+                    "optimization_editor.travel",
+                    format!(
+                        "{:.2} → {:.2} mm",
+                        proposal.original_travel_mm, plan.travel_length_mm
+                    ),
+                ),
+                (
+                    "optimization_editor.removed",
+                    format!(
+                        "{:.3} mm",
+                        (proposal.original_powered_mm - plan.powered_length_mm).max(0.)
+                    ),
+                ),
+                ("optimization_editor.motions", plan.count.to_string()),
+            ];
+            let show = |ui: &mut egui::Ui, (key, value): (&str, String)| {
+                ui.weak(tr(ui.ctx(), key));
+                ui.strong(value);
+            };
+            if ui.available_width() >= 720. {
+                ui.add_space(4.);
+                ui.columns(4, |cols| {
+                    for (col, field) in cols.iter_mut().zip(fields) {
+                        show(col, field);
+                    }
+                });
+            } else {
+                for field in fields {
+                    ui.horizontal(|ui| show(ui, field));
+                }
+            }
+        }
+    }
+    fn controls(&mut self, ui: &mut egui::Ui) -> bool {
+        let mut changed = false;
+        if self.section == Section::Shared {
             changed |= ui
                 .checkbox(
                     &mut self.settings.remove_shared_cuts,
@@ -231,16 +369,29 @@ impl OptimizationEditor {
                     }
                 });
             });
-            ui.separator();
-            changed |= ui
-                .checkbox(
-                    &mut self.settings.enabled,
-                    tr(ui.ctx(), "optimization_editor.enable"),
-                )
-                .changed();
-            ui.add_enabled_ui(self.settings.enabled, |ui| {
-                ui.label(tr(ui.ctx(), "optimization_editor.execution_order"));
-                ui.small(tr(ui.ctx(), "optimization_editor.fixed_order"));
+
+            ui.small(tr(ui.ctx(), "optimization_editor.tolerance_help"));
+            return changed;
+        }
+        changed |= ui
+            .checkbox(
+                &mut self.settings.enabled,
+                tr(ui.ctx(), "optimization_editor.enable"),
+            )
+            .changed();
+        ui.label(tr(ui.ctx(), "optimization_editor.enable_help"));
+        ui.separator();
+        ui.label(tr(
+            ui.ctx(),
+            match self.section {
+                Section::Order => "optimization_editor.fixed_order",
+                Section::Travel => "optimization_editor.travel_help",
+                Section::Entry => "optimization_editor.entry_help",
+                Section::Shared => unreachable!(),
+            },
+        ));
+        ui.add_enabled_ui(self.settings.enabled, |ui| match self.section {
+            Section::Order => {
                 changed |= ui
                     .checkbox(
                         &mut self.settings.inner_first,
@@ -270,7 +421,8 @@ impl OptimizationEditor {
                         .num_columns(2)
                         .show(ui, |ui| {
                             for (id, name) in sources {
-                                ui.label(name);
+                                ui.add(egui::Label::new(&name).truncate())
+                                    .on_hover_text(name);
                                 let mut value =
                                     self.settings.priorities.get(&id).copied().unwrap_or(0);
                                 if ui
@@ -291,8 +443,8 @@ impl OptimizationEditor {
                             }
                         });
                 }
-                ui.separator();
-                ui.label(tr(ui.ctx(), "optimization_editor.additional_options"));
+            }
+            Section::Travel => {
                 changed |= ui
                     .checkbox(
                         &mut self.settings.reduce_travel,
@@ -330,96 +482,36 @@ impl OptimizationEditor {
                         .response
                         .labelled_by(caption.id);
                 });
-                ui.separator();
-                egui::CollapsingHeader::new(tr(ui.ctx(), "optimization_editor.entry")).show(
-                    ui,
-                    |ui| {
-                        ui.small(tr(ui.ctx(), "optimization_editor.entry_help"));
-                        changed |= ui
-                            .checkbox(
-                                &mut self.settings.best_start,
-                                tr(ui.ctx(), "optimization_editor.best_start"),
-                            )
-                            .changed();
-                        changed |= ui
-                            .checkbox(
-                                &mut self.settings.corners,
-                                tr(ui.ctx(), "optimization_editor.corners"),
-                            )
-                            .changed();
-                        changed |= ui
-                            .checkbox(
-                                &mut self.settings.best_direction,
-                                tr(ui.ctx(), "optimization_editor.best_direction"),
-                            )
-                            .changed();
-                        changed |= ui
-                            .checkbox(
-                                &mut self.settings.hide_backlash,
-                                tr(ui.ctx(), "optimization_editor.hide_backlash"),
-                            )
-                            .changed();
-                    },
-                );
-            });
-            ui.separator();
-            if self.is_pending() {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label(tr(ui.ctx(), "optimization_editor.calculating"));
-                });
             }
-            if let Some(error) = &self.error {
-                super::form_controls::error_details(ui, "optimization_editor.error", error);
+            Section::Entry => {
+                changed |= ui
+                    .checkbox(
+                        &mut self.settings.best_start,
+                        tr(ui.ctx(), "optimization_editor.best_start"),
+                    )
+                    .changed();
+                changed |= ui
+                    .checkbox(
+                        &mut self.settings.corners,
+                        tr(ui.ctx(), "optimization_editor.corners"),
+                    )
+                    .changed();
+                changed |= ui
+                    .checkbox(
+                        &mut self.settings.best_direction,
+                        tr(ui.ctx(), "optimization_editor.best_direction"),
+                    )
+                    .changed();
+                changed |= ui
+                    .checkbox(
+                        &mut self.settings.hide_backlash,
+                        tr(ui.ctx(), "optimization_editor.hide_backlash"),
+                    )
+                    .changed();
             }
-            if let Some(proposal) = &self.proposal {
-                ui.strong(tr(ui.ctx(), "optimization_editor.result"));
-                ui.label(super::localization::text_with(
-                    ui.ctx(),
-                    "optimization_editor.powered",
-                    &[
-                        ("before", format!("{:.3}", proposal.original_powered_mm)),
-                        ("after", format!("{:.3}", proposal.plan.powered_length_mm)),
-                        (
-                            "removed",
-                            format!(
-                                "{:.3}",
-                                (proposal.original_powered_mm - proposal.plan.powered_length_mm)
-                                    .max(0.)
-                            ),
-                        ),
-                    ],
-                ));
-                ui.label(super::localization::text_with(
-                    ui.ctx(),
-                    "optimization_editor.travel",
-                    &[
-                        ("before", format!("{:.2}", proposal.original_travel_mm)),
-                        ("after", format!("{:.2}", proposal.plan.travel_length_mm)),
-                    ],
-                ));
-                ui.small(super::localization::text_with(
-                    ui.ctx(),
-                    "optimization_editor.motions",
-                    &[("count", proposal.plan.count.to_string())],
-                ));
-            }
+            Section::Shared => unreachable!(),
         });
-        if changed {
-            self.recompute();
-        }
-        let actions = footer.actions_with_label(
-            ui,
-            self.proposal.is_some() && !self.is_pending(),
-            "optimization_editor.apply",
-        );
-        if actions.cancel {
-            OptimizationEditorAction::Cancel
-        } else if actions.apply {
-            OptimizationEditorAction::Apply
-        } else {
-            OptimizationEditorAction::None
-        }
+        changed
     }
 }
 
@@ -443,6 +535,7 @@ mod tests {
             error: None,
             job: None,
             pending: false,
+            section: Section::default(),
         }
     }
 
@@ -577,5 +670,52 @@ mod tests {
             "Dall’alto verso il basso"
         );
         assert_ne!(direction_label(&ctx, DirectionOrder::None), "None");
+    }
+}
+
+#[cfg(test)]
+mod dialog_tests {
+    use super::*;
+    use crate::app::localization::{self, UiLocale};
+
+    #[test]
+    fn optimization_modal_keeps_tabs_and_actions_inside_the_window() {
+        for locale in [UiLocale::Italian, UiLocale::English] {
+            for size in [egui::vec2(1000., 700.), egui::vec2(1280., 985.)] {
+                let ctx = egui::Context::default();
+                localization::set_locale(&ctx, locale);
+                let mut app = super::super::Studio::initialize(&ctx, false, None);
+                app.open_optimization();
+                assert!(app.menu_modal_open());
+                let mut first = None;
+                for section in [
+                    Section::Order,
+                    Section::Travel,
+                    Section::Entry,
+                    Section::Shared,
+                ] {
+                    let editor = app.optimization_editor.as_mut().unwrap();
+                    editor.section = section;
+                    editor.settings.enabled = true;
+                    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+                    for _ in 0..4 {
+                        let _ = ctx.run(
+                            egui::RawInput {
+                                screen_rect: Some(screen),
+                                ..Default::default()
+                            },
+                            |ctx| app.optimization_modal(ctx),
+                        );
+                    }
+                    let rect = ctx
+                        .data_mut(|d| {
+                            d.get_temp::<egui::Rect>(egui::Id::new("optimization-modal-test"))
+                        })
+                        .unwrap();
+                    assert!(screen.contains_rect(rect), "{size:?} {rect:?}");
+                    assert_eq!(*first.get_or_insert(rect), rect);
+                }
+            }
+        }
     }
 }

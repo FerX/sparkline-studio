@@ -1,17 +1,19 @@
 //! Local device settings and the operator side of the execution gate.
-use super::{ExecutionSnapshot, RuntimeState, Studio};
+use super::{ExecutionSnapshot, Studio};
+mod manual;
 use crate::app::{
     editor_footer::EditorFooter, form_controls, localization::text as tr,
     numeric_stepper::DragValue,
 };
 use crate::machine::automation::{Action, Air, Event, Hook, Mode, Monitor, Run, Settings};
 use eframe::egui;
-use std::{sync::Arc, time::Duration};
+use std::time::Duration;
 
 #[derive(Default)]
 pub(super) struct Panel {
     draft: Option<Draft>,
     run: Option<Monitor>,
+    manual: Option<manual::Request>,
 }
 impl Panel {
     pub(super) fn open(&self) -> bool {
@@ -47,6 +49,7 @@ impl Studio {
         snapshot: &mut ExecutionSnapshot,
         generated: bool,
     ) -> Result<(), String> {
+        self.machine_ui.automation.manual = None;
         let Some(mut settings) = self.device_actions().cloned() else {
             return Ok(());
         };
@@ -83,13 +86,13 @@ impl Studio {
         Ok(())
     }
 
-    fn can_edit_actions(&self) -> bool {
+    pub(super) fn can_edit_actions(&self) -> bool {
         self.machine_ui.active().is_some()
             && !self.machine_ui.busy()
             && self.machine_ui.start_job.is_none()
             && self.machine_ui.preferences_error.is_none()
     }
-    fn edit_actions(&mut self) {
+    pub(super) fn edit_actions(&mut self) {
         let Some(profile) = self.machine_ui.active() else {
             return;
         };
@@ -115,91 +118,6 @@ impl Studio {
         {
             self.edit_actions();
         }
-    }
-
-    pub(in crate::app) fn automation_header(&mut self, ui: &mut egui::Ui, heading: egui::Rect) {
-        use crate::app::icons;
-        use egui::{pos2, Align2, Color32, FontId, Rect, Vec2};
-        let ctx = ui.ctx().clone();
-        let label = tr(&ctx, "auto.title");
-        let enabled = self.can_edit_actions();
-        let ink = if enabled {
-            Color32::WHITE
-        } else {
-            Color32::from_white_alpha(160)
-        };
-        let font = FontId::proportional(12.);
-        let width = ui
-            .painter()
-            .layout_no_wrap(label.clone(), font.clone(), ink)
-            .size()
-            .x
-            + 33.;
-        let mut button = heading;
-        button.min.x = heading.right() - width;
-        let response = ui.interact(
-            button,
-            ui.make_persistent_id("machine-automations"),
-            if enabled {
-                egui::Sense::click()
-            } else {
-                egui::Sense::hover()
-            },
-        );
-        response
-            .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, &label));
-        if enabled && (response.hovered() || response.has_focus()) {
-            ui.painter()
-                .rect_filled(button.shrink(1.), 3., Color32::from_black_alpha(48));
-        }
-        let y = heading.center().y;
-        ui.painter().vline(
-            button.left(),
-            y - 7.0..=y + 7.0,
-            egui::Stroke::new(1., Color32::from_white_alpha(90)),
-        );
-        icons::paint(
-            ui,
-            "settings",
-            Rect::from_center_size(pos2(button.left() + 15., y), Vec2::splat(15.)),
-            ink,
-        );
-        ui.painter().text(
-            pos2(button.right() - 4., y),
-            Align2::RIGHT_CENTER,
-            &label,
-            font.clone(),
-            ink,
-        );
-        if response.clicked() && enabled {
-            self.edit_actions();
-        }
-        let hint = self.machine_ui.active().map_or_else(
-            || tr(&ctx, "devices.select_first"),
-            |p| format!("{} · {}", p.name, tr(&ctx, "auto.hint")),
-        );
-        response.on_hover_text(hint);
-        let mode = match self.air_mode() {
-            Air::Disabled => return,
-            Air::M7 => "M7".into(),
-            Air::M8 => "M8".into(),
-            Air::External => tr(&ctx, "auto.external"),
-        };
-        let text = ui.painter().text(
-            pos2(button.left() - 10., y),
-            Align2::RIGHT_CENTER,
-            mode,
-            font,
-            Color32::WHITE,
-        );
-        let wind = Rect::from_center_size(pos2(text.left() - 12., y), Vec2::splat(16.));
-        icons::paint(ui, "air-assist", wind, Color32::WHITE);
-        ui.interact(
-            wind.union(text),
-            ui.make_persistent_id("machine-air-output"),
-            egui::Sense::hover(),
-        )
-        .on_hover_text(tr(&ctx, "auto.output"));
     }
 
     pub(super) fn automation_modal(&mut self, ctx: &egui::Context) -> bool {
@@ -273,17 +191,11 @@ impl Studio {
         let title = format!("{} · {}", tr(ctx, "auto.title"), draft.name);
         let busy = self.machine_ui.busy() || self.machine_ui.start_job.is_some();
         let same_profile = self.machine_ui.active().is_some_and(|p| p.id == draft.id);
-        let ready = self.machine_ui.runtime.as_ref().is_some_and(|runtime| {
-            matches!(
-                runtime.status().state,
-                RuntimeState::Ready | RuntimeState::Complete
-            )
-        });
-        let manual = ready
-            && same_profile
-            && self.air_mode() == draft.config.air
+        let manual = same_profile
             && draft.config.air.is_native()
-            && !busy;
+            && draft.config.air == self.air_mode()
+            && self.manual_air_ready()
+            && draft.test.is_none();
         let mut switch = None;
         let response = form_controls::named_dialog(ctx, "device-automation".into(), &title, |ui| {
             ui.set_width((ctx.screen_rect().width() - 60.).clamp(340., 680.));
@@ -408,14 +320,7 @@ impl Studio {
             })
         });
         if let Some(on) = switch {
-            let bytes = Arc::new(draft.config.air.command(on).to_vec());
-            if let Err(error) = ExecutionSnapshot::from_bytes(bytes).and_then(|snapshot| {
-                self.machine_ui
-                    .runtime
-                    .as_mut()
-                    .ok_or("Device disconnected")?
-                    .start(snapshot)
-            }) {
+            if let Err(error) = self.request_air(ctx, on) {
                 draft.error = Some(error);
             } else {
                 draft.manual_note = Some(if on {
@@ -441,6 +346,9 @@ impl Studio {
             }
             match self.machine_ui.preferences_store.save(&next) {
                 Ok(()) => {
+                    if self.device_actions() != next.automations.get(&draft.id) {
+                        self.machine_ui.automation.manual = None;
+                    }
                     self.machine_ui.preferences = next;
                     self.invalidate_daily_preview();
                     return true;

@@ -952,10 +952,6 @@ impl Studio {
             self.snap_sidebar(ctx);
             return;
         }
-        if self.optimization_editor.is_some() {
-            self.optimization_sidebar(ctx);
-            return;
-        }
         if self.tool == Tool::Cad {
             self.cad_sidebar(ctx);
             return;
@@ -2638,7 +2634,7 @@ mod tests {
                     "{language:?}: Start left its fixed action row"
                 );
                 assert_eq!(preview.height(), if compact { 28. } else { 32. });
-                assert_eq!(start.height(), if compact { 28. } else { 40. });
+                assert_eq!(start.height(), preview.height());
                 let (recipe, recipe_clip) = ctx
                     .data_mut(|data| {
                         data.get_temp::<(Rect, Rect)>(egui::Id::new("layer-recipe-test-rect"))
@@ -2879,7 +2875,7 @@ mod tests {
     }
 
     #[test]
-    fn processing_job_actions_stay_top_and_labeled_optimization_bottom_470() {
+    fn processing_optimization_stays_between_run_controls_and_scrolling_options_470() {
         for language in [UiLocale::English, UiLocale::Italian] {
             for dark in [false, true] {
                 let ctx = egui::Context::default();
@@ -2932,13 +2928,22 @@ mod tests {
                     })
                     .unwrap()
                 };
-                let bottom = optimization();
+                let button = optimization();
+                let automation = || ctx.data_mut(|data| {
+                    data.get_temp::<Rect>(egui::Id::new("processing-automation"))
+                }).unwrap();
+                let actions = automation();
+                assert_eq!(actions.size(), button.0.size());
+                assert_eq!(actions.top(), button.0.top());
+                assert!(actions.left() > button.0.right());
+                assert!((actions.right() - initial.0.right()).abs() < 1.);
+                assert!(button.1.contains_rect(actions));
                 assert_eq!(initial.0.width(), 40.);
                 assert_eq!(initial.0.height(), 32.);
                 assert!(initial.1.contains_rect(initial.0));
-                assert_eq!(bottom.0.height(), 32.);
-                assert!(bottom.1.contains_rect(bottom.0));
-                assert!(bottom.0.top() >= body.bottom());
+                assert_eq!(button.0.height(), 32.);
+                assert!(button.1.contains_rect(button.0));
+                assert!(button.0.bottom() <= body.top());
                 let tabs = ctx
                     .data_mut(|data| {
                         data.get_temp::<Vec<(egui::Id, Rect)>>(egui::Id::new((
@@ -2947,7 +2952,7 @@ mod tests {
                         )))
                     })
                     .unwrap();
-                assert!(bottom.0.bottom() <= tabs[0].1.top());
+                assert!(button.0.bottom() <= tabs[0].1.top());
                 let status = ctx
                     .data_mut(|data| data.get_temp::<Rect>(egui::Id::new("processing-status-467")))
                     .unwrap();
@@ -2957,7 +2962,7 @@ mod tests {
                     })
                     .unwrap();
                 assert!(initial.0.top() >= status.bottom());
-                assert!(controls.bottom() <= body.top());
+                assert!(controls.bottom() <= button.0.top());
                 assert!(controls.contains_rect(initial.0));
                 frame(vec![egui::Event::PointerMoved(body.center())]);
                 frame(vec![egui::Event::MouseWheel {
@@ -2969,8 +2974,9 @@ mod tests {
                     frame(vec![]);
                 }
                 assert_eq!(tools(), initial);
-                assert_eq!(optimization(), bottom);
-                let pos = bottom.0.center();
+                assert_eq!(optimization(), button);
+                assert_eq!(automation(), actions);
+                let pos = button.0.center();
                 for pressed in [true, false] {
                     frame(vec![
                         egui::Event::PointerMoved(pos),

@@ -1001,6 +1001,7 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
             self.machine_ui
                 .set_semantic_status(ctx, "machine.offline", &[]);
         }
+        self.poll_manual_air();
         if self.machine_ui.runtime.is_none() {
             self.machine_ui.runtime_notice = None;
         }

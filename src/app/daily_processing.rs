@@ -552,9 +552,6 @@ impl Studio {
             let block = position.response.rect;
             ui.painter()
                 .vline(block.left() + placement_width + 6., block.y_range(), line);
-            if !compact {
-                ui.separator();
-            }
             ui.horizontal(|ui| {
                 let head = ui.checkbox(&mut self.daily.show_head, tr(ctx, "daily.show_head"));
                 if self.daily_observed_position().is_none() {

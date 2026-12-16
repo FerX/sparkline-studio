@@ -11,8 +11,7 @@ use eframe::egui::{self, Vec2};
 
 impl Studio {
     pub(super) fn show_machine_panel(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        let heading = static_panel_header(ui, &text(ctx, "machine"));
-        self.automation_header(ui, heading);
+        static_panel_header(ui, &text(ctx, "machine"));
         #[cfg(test)]
         ctx.data_mut(|data| {
             data.insert_temp(
@@ -26,10 +25,13 @@ impl Studio {
         if self.machine_ui.sidebar_tab == MachineTab::Processing {
             self.processing_machine_strip(ui, ctx);
             self.machine_controls(ui, ctx);
+            self.processing_settings(ui, ctx);
             let compact = ctx
                 .data_mut(|data| data.get_temp::<bool>(egui::Id::new("processing-compact-473")))
                 .unwrap_or(false);
-            ui.add_space(if compact { 0. } else { 8. });
+            if !compact {
+                ui.separator();
+            }
         } else if self.machine_ui.sidebar_tab == MachineTab::Position {
             self.position_machine_strip(ui);
         } else if self.machine_busy() {
@@ -49,22 +51,7 @@ impl Studio {
         let compact_processing = ctx
             .data_mut(|data| data.get_temp::<bool>(egui::Id::new("processing-compact-473")))
             .unwrap_or(false);
-        let utility_height = if processing {
-            if compact_processing {
-                28.
-            } else {
-                32.
-            }
-        } else {
-            0.
-        };
-        let footer_height = panel_tabs::HEIGHT
-            + utility_height
-            + if processing {
-                ui.spacing().item_spacing.y
-            } else {
-                0.
-            };
+        let footer_height = panel_tabs::HEIGHT;
         let padding = if processing && compact_processing {
             3.
         } else {
@@ -88,6 +75,9 @@ impl Studio {
                 },
             );
         } else {
+            if processing {
+                ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
+            }
             egui::ScrollArea::vertical()
                 .id_salt(("machine-sidebar-scroll", self.machine_ui.sidebar_tab as u8))
                 .max_height(body_height)
@@ -110,14 +100,12 @@ impl Studio {
                         MachineTab::Position => self.machine_position_controls(ui),
                         MachineTab::Processing => {
                             self.daily_processing_controls(ui, ctx);
+                            self.processing_air(ui);
                         }
                     }
                 });
         }
         ui.add_space((ui.available_height() - footer_height).max(0.));
-        if processing {
-            self.machine_processing_optimization(ui, ctx);
-        }
         if panel_tabs::bottom_icons(
             ui,
             "machine-sections",

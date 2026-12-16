@@ -2018,6 +2018,7 @@ impl eframe::App for Studio {
         self.recovery_review_modal(ctx);
         self.recovery_close_modal(ctx);
         self.settings_editor_modal(ctx);
+        self.optimization_modal(ctx);
         self.advanced_duplicate_modal(ctx);
         self.feedback_modal(ctx);
         self.devices_modal(ctx);

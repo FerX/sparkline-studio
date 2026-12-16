@@ -72,6 +72,7 @@ impl Studio {
             || self.advanced_duplicate.is_some()
             || self.layer_removal.is_some()
             || self.settings_editor.is_some()
+            || self.optimization_editor.is_some()
             || self.workspace_dialog.is_some()
             || self.calibration_editor.is_some()
             || self.box_editor.is_some()

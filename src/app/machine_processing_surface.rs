@@ -120,7 +120,8 @@ impl Studio {
             }
             ui.spacing_mut().item_spacing.y = if processing_compact(ctx) { 4. } else { 8. };
             let gap = ui.spacing().item_spacing.x;
-            let width = ((ui.available_width() - 40. - 2. * gap) / 2.).max(40.);
+            let width = (ui.available_width() - gap) / 2.;
+            let height = processing_height(ctx);
             ui.horizontal(|ui| {
                 // While a job runs the same place opens its Live view.
                 let live = self.live_button_shown();
@@ -130,7 +131,7 @@ impl Studio {
                     &localization::text(ctx, if live { "live.button" } else { "preview" }),
                     live || self.job.is_none(),
                     ORANGE,
-                    Vec2::new(width, if processing_compact(ctx) { 28. } else { 32. }),
+                    Vec2::new(width, height),
                     false,
                 );
                 if preview.clicked() {
@@ -146,7 +147,7 @@ impl Studio {
                     &localization::text(ctx, "frame"),
                     self.frame_available(),
                     BLUE,
-                    Vec2::new(width, if processing_compact(ctx) { 28. } else { 32. }),
+                    Vec2::new(width - 40. - gap, height),
                     false,
                 )
                 .on_disabled_hover_text(localization::text(ctx, "frame.requires_connection"));
@@ -168,7 +169,7 @@ impl Studio {
                     );
                 });
                 ui.allocate_ui_with_layout(
-                    Vec2::new(40., if processing_compact(ctx) { 28. } else { 32. }),
+                    Vec2::new(40., height),
                     egui::Layout::left_to_right(egui::Align::Center),
                     |ui| self.machine_processing_tools(ui, ctx),
                 );
@@ -331,42 +332,52 @@ impl Studio {
         }
     }
 
-    pub(in crate::app) fn machine_processing_optimization(
-        &mut self,
-        ui: &mut egui::Ui,
-        ctx: &egui::Context,
-    ) {
-        let optimization = icons::sized_labeled_action(
-            ui,
-            "optimization",
-            &localization::text(ctx, "optimization"),
-            true,
-            BLUE,
-            Vec2::new(
-                ui.available_width(),
-                if processing_compact(ctx) { 28. } else { 32. },
-            ),
-            false,
+    pub(in crate::app) fn processing_settings(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let size = Vec2::new(
+            (ui.available_width() - ui.spacing().item_spacing.x) / 2.,
+            processing_height(ctx),
         );
-        if optimization.clicked() {
-            self.open_optimization();
-        }
-        #[cfg(test)]
-        ctx.data_mut(|data| {
-            data.insert_temp(
-                egui::Id::new("processing-optimization-470"),
-                (optimization.rect, ui.clip_rect()),
+        ui.horizontal(|ui| {
+            let optimization = icons::sized_labeled_action(
+                ui,
+                "optimization",
+                &localization::text(ctx, "processing.optimization"),
+                true,
+                BLUE,
+                size,
+                false,
+            );
+            if optimization.clicked() {
+                self.open_optimization();
+            }
+            let automation = icons::sized_labeled_action(
+                ui,
+                "settings",
+                &localization::text(ctx, "auto.title"),
+                self.can_edit_actions(),
+                BLUE,
+                size,
+                false,
             )
+            .on_hover_text(localization::text(ctx, "auto.hint"));
+            if automation.clicked() {
+                self.edit_actions();
+            }
+            #[cfg(test)]
+            ctx.data_mut(|data| {
+                data.insert_temp(
+                    egui::Id::new("processing-optimization-470"),
+                    (optimization.rect, ui.clip_rect()),
+                );
+                data.insert_temp(egui::Id::new("processing-automation"), automation.rect);
+            });
         });
     }
 
     fn machine_processing_tools(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let menu = egui::menu::menu_custom_button(
             ui,
-            egui::Button::new("").min_size(Vec2::new(
-                40.,
-                if processing_compact(ctx) { 28. } else { 32. },
-            )),
+            egui::Button::new("").min_size(Vec2::new(40., processing_height(ctx))),
             |ui| {
                 if ui
                     .add_enabled(
@@ -430,17 +441,18 @@ fn processing_action(
         label,
         enabled,
         ORANGE,
-        Vec2::new(
-            ui.available_width(),
-            if processing_compact(ui.ctx()) {
-                28.
-            } else {
-                40.
-            },
-        ),
+        Vec2::new(ui.available_width(), processing_height(ui.ctx())),
         emphasized,
     )
     .on_hover_text(label)
+}
+
+fn processing_height(ctx: &egui::Context) -> f32 {
+    if processing_compact(ctx) {
+        28.
+    } else {
+        32.
+    }
 }
 
 fn processing_compact(ctx: &egui::Context) -> bool {
@@ -460,7 +472,7 @@ fn comfortable_processing_height(ui: &egui::Ui) -> f32 {
     let origin = label + 6. + 78.;
     let options = placement.max(origin) + 6. + row;
     32. + 4.
-        + 80.
+        + 72.
         + 8.
         + options
         + 32.

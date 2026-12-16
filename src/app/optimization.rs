@@ -14,18 +14,28 @@ impl Studio {
         self.begin_editor(EditorKind::Optimization);
         self.optimization_editor = Some(OptimizationEditor::new(self.doc.clone(), self.revision));
     }
-    pub(super) fn optimization_sidebar(&mut self, ctx: &egui::Context) {
+    pub(super) fn optimization_modal(&mut self, ctx: &egui::Context) {
         let Some(mut editor) = self.optimization_editor.take() else {
             return;
         };
         editor.poll(ctx);
-        let mut action = OptimizationEditorAction::None;
-        ui::side_panel(ctx, &self.preferences.panels, "preparation").show(ctx, |ui| {
-            action = editor.sidebar(ui);
+        let title = localization::text(ctx, "optimization_editor.title");
+        let modal =
+            form_controls::named_dialog(ctx, egui::Id::new("optimization-dialog"), &title, |ui| {
+                editor.dialog(ui, &title)
+            });
+        #[cfg(test)]
+        ctx.data_mut(|d| {
+            d.insert_temp(
+                egui::Id::new("optimization-modal-test"),
+                modal.response.rect,
+            )
         });
-        if ctx.input(|input| input.key_pressed(Key::Escape)) {
-            action = OptimizationEditorAction::Cancel;
-        }
+        let action = if modal.should_close() {
+            OptimizationEditorAction::Cancel
+        } else {
+            modal.inner
+        };
         self.finish_optimization_action(editor, action);
     }
 

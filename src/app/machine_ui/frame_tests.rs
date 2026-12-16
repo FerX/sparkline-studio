@@ -2767,9 +2767,9 @@ fn processing_all_options_and_actions_fit_without_mutation_469() {
                         let compact = data
                             .get_temp::<bool>(egui::Id::new("processing-compact-473"))
                             .unwrap_or(false);
-                        assert_eq!(controls.height(), if compact { 60. } else { 80. });
+                        assert_eq!(controls.height(), if compact { 60. } else { 72. });
                         for action in actions {
-                            assert_eq!(action.height(), if compact { 28. } else { 40. });
+                            assert_eq!(action.height(), if compact { 28. } else { 32. });
                             assert!(controls.contains_rect(action));
                         }
                         assert!(
