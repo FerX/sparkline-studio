@@ -8,8 +8,8 @@ pub(super) struct Request {
     profile: String,
     epoch: u64,
     plan: String,
-    on: bool,
-    confirmed: Option<Instant>,
+    pub(super) on: bool,
+    pub(super) confirmed: Option<Instant>,
 }
 
 fn manual_snapshot(
@@ -76,6 +76,7 @@ impl Studio {
         let monitor = snapshot.automation.as_ref().map(Run::monitor);
         let plan = snapshot.plan_id.clone();
         self.machine_ui.runtime.as_mut().unwrap().start(snapshot)?;
+        self.track_air(None);
         self.machine_ui.automation.run = monitor;
         self.machine_ui.automation.manual = Some(Request {
             profile,
@@ -125,6 +126,9 @@ impl Studio {
                     if !status.done {
                         return;
                     }
+                }
+                if !last.on {
+                    self.machine_ui.automation.guard = None;
                 }
                 self.machine_ui
                     .automation

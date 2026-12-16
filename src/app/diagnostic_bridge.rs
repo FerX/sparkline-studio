@@ -328,6 +328,8 @@ impl Studio {
             // The built-in simulator only: this never opens a serial port.
             Some("machine_connection") => {
                 return match request.get("section").and_then(|section| section.as_str()) {
+                    #[cfg(debug_assertions)]
+                    Some("air_off_timeout") => self.diagnostic_air_timeout(ctx),
                     Some("simulator") => self
                         .connect_simulator(ctx)
                         .map_err(|_| "The simulator could not be connected"),

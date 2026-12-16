@@ -851,8 +851,13 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
                 } else {
                     match result {
                         Ok(mut snapshot) => {
+                            let first_air = job.live.as_ref().map(|live| {
+                                live.plan.provenance.first().is_some_and(|span| {
+                                    span.start_motion == 0 && span.air_assist
+                                })
+                            });
                             if let Err(error) =
-                                self.prepare_automation(&mut snapshot, job.live.is_some())
+                                self.prepare_automation(&mut snapshot, first_air)
                             {
                                 self.machine_ui.status = error;
                                 return;
@@ -872,6 +877,9 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
                                     match result {
                                         Err(error) => self.machine_ui.status = error,
                                         Ok(()) => {
+                                            if let Some(live) = &job.live {
+                                                self.track_job_air(&live.plan);
+                                            }
                                             let table = job.line_map.try_recv().ok().flatten();
                                             self.machine_ui.live_job = job.live.map(|result| {
                                                 super::live_job::LiveJob::new(
@@ -1002,6 +1010,7 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
                 .set_semantic_status(ctx, "machine.offline", &[]);
         }
         self.poll_manual_air();
+        self.poll_air_guard(ctx);
         if self.machine_ui.runtime.is_none() {
             self.machine_ui.runtime_notice = None;
         }
@@ -3827,11 +3836,21 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
             }
             return;
         }
-        if let Some(runtime) = self.machine_ui.runtime.as_mut() {
-            self.machine_ui.last_query_request = None;
+        if self.machine_ui.runtime.is_some() {
             if let Some(job) = self.machine_ui.start_job.take() {
                 job.cancel.store(true, Ordering::Relaxed);
             }
+            if !self.defer_air_disconnect(ctx) {
+                self.disconnect_now();
+            }
+            return;
+        }
+        self.connect_selected(ctx);
+    }
+
+    fn disconnect_now(&mut self) {
+        if let Some(runtime) = self.machine_ui.runtime.as_mut() {
+            self.machine_ui.last_query_request = None;
             let result = runtime.disconnect();
             self.machine_ui.status = match result {
                 Ok(()) => runtime.poll().message.clone(),
@@ -3840,8 +3859,10 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
             self.machine_ui.status_semantic = None;
             self.machine_ui.operation_review = None;
             self.machine_ui.operation_review_error = None;
-            return;
         }
+    }
+
+    fn connect_selected(&mut self, ctx: &egui::Context) {
         let Some(profile) = self.machine_ui.active().cloned() else {
             return;
         };

@@ -227,6 +227,7 @@ fn harmless_prefix(line: &[u8]) -> bool {
 
 #[derive(Default)]
 struct ActionBarrier {
+    initial_off: bool,
     waiting_idle: bool,
     ready: bool,
     sent: bool,
@@ -744,6 +745,7 @@ impl GrblSession {
             .map(|_| WorkOffsetBarrier::Prefix);
         self.actions = ActionBarrier::default();
         if let Some(run) = &snapshot.automation {
+            self.actions.initial_off = run.initial_air_off;
             run.send(Event::Start);
         }
         self.snapshot = Some(snapshot);
@@ -972,11 +974,23 @@ impl GrblSession {
         if !self.in_flight.is_empty() {
             return false;
         }
-        if !self.actions.sent
-            && self
-                .actions()
-                .is_some_and(|run| run.has(event) && run.air.command(event == Event::AirOn) == line)
+        if self
+            .actions()
+            .is_some_and(|run| run.has(event) && run.air.command(event == Event::AirOn) == line)
+            && !self.admit_air_event(event)
         {
+            return false;
+        }
+        // Never pipeline motion behind a rejected coolant command.
+        self.actions = ActionBarrier {
+            await_ack: true,
+            ..Default::default()
+        };
+        true
+    }
+
+    fn admit_air_event(&mut self, event: Event) -> bool {
+        if !self.actions.sent {
             if !self.actions.ready {
                 if !self.actions.waiting_idle {
                     self.actions.waiting_idle = true;
@@ -991,11 +1005,6 @@ impl GrblSession {
                 return false;
             }
         }
-        // Never pipeline motion behind a rejected coolant command.
-        self.actions = ActionBarrier {
-            await_ack: true,
-            ..Default::default()
-        };
         true
     }
 
@@ -1065,6 +1074,14 @@ impl GrblSession {
                 .is_some_and(|run| run.status().waiting.is_some())
             {
                 return Ok(None);
+            }
+            // Restore an external output left on manually before the first
+            // motion. Keep the reviewed program and its line map unchanged.
+            if self.actions.initial_off {
+                if !self.admit_air_event(Event::AirOff) {
+                    return Ok(None);
+                }
+                self.actions = ActionBarrier::default();
             }
             if self
                 .bound_dialect()
@@ -2896,6 +2913,44 @@ mod tests {
         run.monitor().retry();
         assert_eq!(session.progress().fully_written_lines, 0);
         assert_eq!(session.state(), SessionState::Stopping);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn air_shutdown_external_reset_precedes_the_first_line_and_requires_idle() {
+        use crate::machine::automation::{Action, Air, Hook, Mode, Settings};
+        let hooks = [Event::AirOn, Event::AirOff].map(|event| {
+            let mut hook = Hook::new(event);
+            hook.mode = Mode::Required;
+            hook.action = Action::Script;
+            hook.target = "/usr/bin/true".into();
+            hook.delay_ms = 50;
+            hook
+        });
+        let mut run = Run::new(Settings {
+            air: Air::External,
+            hooks: hooks.to_vec(),
+        })
+        .unwrap();
+        run.initial_air_off = true;
+        let mut job = snapshot(b"G21\nG1 X2\nM5\n");
+        job.automation = Some(run.clone());
+        let mut session = GrblSession::new(profile(), 1000).unwrap();
+        session.start(job, 0).unwrap();
+        assert!(session.next_write().unwrap().is_none());
+        assert_eq!(write_pending(&mut session, 1).kind, WriteKind::Status);
+        session.receive(b"<Idle|MPos:0,0,0>\n", 2).unwrap();
+        assert!(session.next_write().unwrap().is_none());
+        assert_eq!(run.status().waiting, Some(Event::AirOff));
+        for _ in 0..300 {
+            if run.status().waiting.is_none() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(write_pending(&mut session, 3).bytes, b"G21\n");
+        session.receive(b"ok\n", 4).unwrap();
+        assert_eq!(write_pending(&mut session, 5).bytes, b"G1 X2\n");
     }
 
     #[cfg(unix)]

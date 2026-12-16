@@ -699,7 +699,7 @@ impl Studio {
 
         // Close review owns modal input, including Quit requested from About.
         self.about_open = false;
-        if self.live_shape_blocks_output() {
+        if self.air_exit_pending() || self.live_shape_blocks_output() {
             if origin == crate::native_quit::QuitOrigin::Viewport {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             } else {
@@ -712,7 +712,7 @@ impl Studio {
         let decision = crate::native_quit::decide_close(CloseConditions {
             material_io: self.materials_store.busy() || self.material_file_job.is_some(),
             project_io: self.project_io.is_busy() || self.chat.file_pending.is_some(),
-            machine: self.machine_busy(),
+            machine: self.machine_blocks_quit(),
             dirty: self.dirty(),
             recovery_ready: self.recovery.ready_to_close(),
         });
@@ -737,20 +737,33 @@ impl Studio {
                 self.pending = Some("quit".into());
                 ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
             }
-            CloseDecision::BeginRecoveryShutdown => {
-                if origin == crate::native_quit::QuitOrigin::Viewport {
+            CloseDecision::BeginRecoveryShutdown | CloseDecision::Finish => {
+                self.close_origin = Some(origin);
+                let waiting = self.begin_air_quit(ctx, false);
+                if origin == crate::native_quit::QuitOrigin::Viewport
+                    && (waiting || !self.recovery.ready_to_close())
+                {
                     ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
                 }
-                self.close_origin = Some(origin);
-                self.recovery
-                    .request_clean_shutdown(recovery_integration::unix_ms_now());
-                ctx.request_repaint();
-                self.notice = localization::text(ctx, "recovery.closing");
+                if !waiting {
+                    self.continue_quit_after_air(ctx, false);
+                }
             }
-            CloseDecision::Finish => {
-                self.close_origin = Some(origin);
-                self.finish_close_request(ctx);
-            }
+        }
+    }
+
+    fn continue_quit_after_air(&mut self, ctx: &egui::Context, discard: bool) {
+        if discard {
+            self.saved = self.doc.clone();
+            self.unsaved_origin = false;
+            self.recovery.discard_current_after_review(recovery_integration::unix_ms_now());
+        }
+        if self.recovery.ready_to_close() {
+            self.finish_close_request(ctx);
+        } else {
+            self.recovery.request_clean_shutdown(recovery_integration::unix_ms_now());
+            ctx.request_repaint();
+            self.notice = localization::text(ctx, "recovery.closing");
         }
     }
 
@@ -2052,6 +2065,7 @@ impl eframe::App for Studio {
         self.import_progress_modal(ctx);
         self.pdf_export_ui(ctx);
         self.pending_project_modal(ctx);
+        self.air_exit_modal(ctx);
         self.synchronize_system_menu(ctx);
         self.automation(ctx, previous_frame);
         self.observe_recovery(ctx);

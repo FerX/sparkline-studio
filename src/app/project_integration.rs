@@ -185,12 +185,9 @@ impl Studio {
                         self.pending = None;
                         ctx.request_repaint();
                         if action == "quit" {
-                            self.saved = self.doc.clone();
-                            self.unsaved_origin = false;
-                            self.recovery
-                                .discard_current_after_review(recovery_integration::unix_ms_now());
-                            self.recovery
-                                .request_clean_shutdown(recovery_integration::unix_ms_now());
+                            if !self.begin_air_quit(ctx, true) {
+                                self.continue_quit_after_air(ctx, true);
+                            }
                         } else {
                             self.perform(&action);
                         }
@@ -369,9 +366,11 @@ impl Studio {
                     self.adopt_current_project_save(ctx, receipt);
                     self.pending = None;
                     match continuation {
-                        Some(Continuation::Quit) => self
-                            .recovery
-                            .request_clean_shutdown(recovery_integration::unix_ms_now()),
+                        Some(Continuation::Quit) => {
+                            if !self.begin_air_quit(ctx, false) {
+                                self.continue_quit_after_air(ctx, false);
+                            }
+                        }
                         Some(Continuation::New) => self.perform("new"),
                         Some(Continuation::ChooseOpen) => self.perform("open"),
                         Some(Continuation::OpenRecent) => self.perform("open-recent"),

@@ -251,6 +251,7 @@ pub struct Run {
     queue: Arc<Queue>,
     rules: Vec<(Event, Mode)>,
     pub air: Air,
+    pub(crate) initial_air_off: bool,
 }
 impl Run {
     pub fn new(settings: Settings) -> Result<Self, String> {
@@ -272,6 +273,7 @@ impl Run {
             control,
             rules,
             air,
+            initial_air_off: false,
         })
     }
     pub fn status(&self) -> Status {

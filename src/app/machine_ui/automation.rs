@@ -1,6 +1,7 @@
 //! Local device settings and the operator side of the execution gate.
 use super::{ExecutionSnapshot, Studio};
 mod manual;
+mod shutdown;
 use crate::app::{
     editor_footer::EditorFooter, form_controls, localization::text as tr,
     numeric_stepper::DragValue,
@@ -14,10 +15,13 @@ pub(super) struct Panel {
     draft: Option<Draft>,
     run: Option<Monitor>,
     manual: Option<manual::Request>,
+    guard: Option<shutdown::Guard>,
+    shutdown: Option<shutdown::Pending>,
 }
 impl Panel {
     pub(super) fn open(&self) -> bool {
-        self.draft.is_some()
+        self.shutdown.is_some()
+            || self.draft.is_some()
             || self
                 .run
                 .as_ref()
@@ -47,13 +51,12 @@ impl Studio {
     pub(super) fn prepare_automation(
         &mut self,
         snapshot: &mut ExecutionSnapshot,
-        generated: bool,
+        first_air: Option<bool>,
     ) -> Result<(), String> {
-        self.machine_ui.automation.manual = None;
         let Some(mut settings) = self.device_actions().cloned() else {
             return Ok(());
         };
-        if !generated {
+        if first_air.is_none() {
             // Imported comments are never instructions for local accessories.
             settings.hooks.retain(|hook| !hook.event.air());
             settings.air = Air::Disabled;
@@ -80,7 +83,9 @@ impl Studio {
         {
             return Err("The previous device actions are still running".into());
         }
-        let run = Run::new(settings)?;
+        let mut run = Run::new(settings)?;
+        run.initial_air_off =
+            run.air == Air::External && first_air == Some(false) && self.owns_air_output();
         self.machine_ui.automation.run = Some(run.monitor());
         snapshot.automation = Some(run);
         Ok(())
@@ -121,6 +126,9 @@ impl Studio {
     }
 
     pub(super) fn automation_modal(&mut self, ctx: &egui::Context) -> bool {
+        if self.air_exit_pending() {
+            return true;
+        }
         if let Some(run) = &self.machine_ui.automation.run {
             let status = run.status();
             if let Some(event) = status.failed {
@@ -337,6 +345,18 @@ impl Studio {
             return true;
         }
         if response.inner.apply && same_profile && !busy {
+            if self.owns_air_output()
+                && self.device_actions().is_some_and(|old| {
+                    old.air != draft.config.air
+                        || [Event::AirOn, Event::AirOff]
+                            .iter()
+                            .any(|&e| old.hook(e) != draft.config.hook(e))
+                })
+            {
+                draft.error = Some(tr(ctx, "auto.turn_off_first"));
+                self.machine_ui.automation.draft = Some(draft);
+                return true;
+            }
             let mut next = self.machine_ui.preferences.clone();
             if draft.config == Settings::default() {
                 next.automations.remove(&draft.id);
