@@ -122,7 +122,13 @@ impl Store {
         relaunch(verified.exe)
             .env(ACTIVATE, &ready.id)
             .spawn()
-            .map_err(|_| Error::Startup)?;
+            .map_err(|error| {
+                Error::launch_failure(if cfg!(windows) {
+                    error.raw_os_error()
+                } else {
+                    None
+                })
+            })?;
         Ok(())
     }
 }
@@ -194,12 +200,12 @@ impl AfterClose {
         let Some((store, ready)) = self.0.lock().ok().and_then(|mut slot| slot.take()) else {
             return;
         };
-        if store.restart(&ready).is_err() {
+        if let Err(error) = store.restart(&ready) {
             // The application closed cleanly, but the verified replacement became unavailable.
             if let Ok(exe) = std::env::current_exe() {
                 let _ = relaunch(exe)
                     .env_remove(ACTIVATE)
-                    .arg("--update-failed")
+                    .arg(error.failure_flag())
                     .spawn();
             }
         }

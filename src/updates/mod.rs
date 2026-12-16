@@ -30,6 +30,40 @@ pub(crate) enum Error {
     Expired,
     Incompatible,
     Startup,
+    AccessDenied,
+    FileBusy,
+    Protection,
+}
+
+impl Error {
+    fn launch_failure(code: Option<i32>) -> Self {
+        match code {
+            Some(5) => Self::AccessDenied,
+            Some(32 | 33) => Self::FileBusy,
+            Some(225 | 226) => Self::Protection,
+            _ => Self::Startup,
+        }
+    }
+
+    fn failure_flag(self) -> &'static str {
+        match self {
+            Self::AccessDenied => "--update-failed=denied",
+            Self::FileBusy => "--update-failed=busy",
+            Self::Protection => "--update-failed=protection",
+            _ => "--update-failed",
+        }
+    }
+
+    pub(crate) fn from_failure_flag(arg: &str) -> Option<Self> {
+        [
+            Self::Startup,
+            Self::AccessDenied,
+            Self::FileBusy,
+            Self::Protection,
+        ]
+        .into_iter()
+        .find(|e| e.failure_flag() == arg)
+    }
 }
 
 impl From<std::io::Error> for Error {

@@ -196,3 +196,22 @@ fn automatic_preference_is_persistent_and_separate_from_user_data() {
         "qa".into()
     ]));
 }
+
+#[test]
+fn launch_errors_cross_restart_without_paths_or_vendor_guesses() {
+    for (code, expected) in [
+        (5, Error::AccessDenied),
+        (32, Error::FileBusy),
+        (33, Error::FileBusy),
+        (225, Error::Protection),
+        (226, Error::Protection),
+        (2, Error::Startup),
+    ] {
+        let error = Error::launch_failure(Some(code));
+        assert_eq!(error, expected);
+        assert_eq!(Error::from_failure_flag(error.failure_flag()), Some(error));
+    }
+    assert_eq!(Error::launch_failure(None), Error::Startup);
+    assert_eq!(Error::from_failure_flag("--update-failed=unknown"), None);
+    assert_eq!(Error::Storage.failure_flag(), "--update-failed");
+}

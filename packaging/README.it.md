@@ -13,7 +13,7 @@ python3 scripts/build-macos-app.py --target aarch64-apple-darwin --output "dist/
 python3 scripts/build-macos-dmg.py "dist/arm/SparkLine Studio.app" --output dist/arm/SparkLine-Studio-macOS-arm64-783.dmg
 bash packaging/portable-mac.sh "dist/arm/SparkLine Studio.app" dist/arm/SparkLine-Studio-macOS-arm64-783-Portable.zip
 # Windows x64, MinGW-w64 and 7-Zip
-python3 scripts/build-windows-app.py --output dist/SparkLine-Studio-Windows-x64-783.zip
+python3 scripts/build-windows-app.py
 # Linux, native architecture
 python3 scripts/build-linux-app.py
 ```
@@ -35,12 +35,44 @@ dipendenze nel contenitore e richiedono rete. Non lanciarle sulla macchina host.
   package-x64.sh in x86_64 sullo stesso output.
 - Windows x64, esegui win.sh su rust:1.96.0-trixie ARM64. Per generare Setup
   e la variante portatile esegui windows-pack.sh in un nuovo contenitore
-  Debian con Python 3, zip, unzip, file e NSIS.
+  Debian con Python 3.11 o successivo e NSIS 3.
 - Per DEB e AppImage usa Debian con dpkg, squashfs-tools, desktop-file-utils,
   file, Python 3 e le librerie grafiche. Prepara una copia di /work con il runtime
   dell’architettura scelta verificato contro runtime.json prima del montaggio.
   Esegui linux-pack.sh con aarch64 o x86_64. Se la versione disponibile
   del runtime non coincide, interrompi la procedura.
+
+## Firma Windows facoltativa
+
+Per i sorgenti successivi alla 792 il nome del pacchetto deriva da
+`BUILD_REVISION`. Il programma, i due processi di supporto e il Setup
+leggono la versione del prodotto dal progetto principale.
+
+Per lo sviluppo locale senza firma lascia assenti tutte e tre le variabili
+indicate sotto. Per firmare, configura entrambe le fasi (`win.sh` e
+`windows-pack.sh`) con osslsigncode, provato alla versione 2.9, e con gli
+stessi valori. Una configurazione incompleta interrompe la procedura.
+
+- `SPARKLINE_WINDOWS_SIGNER` è il percorso assoluto di un eseguibile
+  esterno che riceve il file originale e il percorso di un nuovo file firmato.
+  Deve terminare con codice zero solo in caso di successo.
+- `SPARKLINE_WINDOWS_CA` è il percorso assoluto del file PEM con le
+  autorità attendibili per la verifica.
+- `SPARKLINE_WINDOWS_LEAF_SHA256` è l'impronta SHA-256 del certificato
+  del firmatario in formato DER, espressa in 64 cifre esadecimali.
+
+Le chiavi rimangono esterne. Prima di distribuire verifica anche la marca
+temporale, la validità della catena e l'identità in Windows. Usa la stessa
+cartella di uscita per entrambe le fasi. La seconda legge lo ZIP e il
+relativo file di controllo. Controlla le firme, incorpora il programma di
+rimozione firmato e firma il Setup. Le DLL di terzi rimangono invariate.
+
+Per verificare in isolamento il rifiuto di un certificato diverso o di un file
+modificato esegui `python3 -B -m unittest discover -s scripts -p test_windows_signing.py`.
+La prova completa richiede MinGW, OpenSSL e osslsigncode su un sistema POSIX.
+Usa un certificato temporaneo senza installarlo nel sistema.
+
+## Aggiornamenti
 
 Per creare gli archivi di aggiornamento usa scripts/prepare_update.py prepare
 sulla cartella estratta o sul bundle macOS con il manifesto accanto.

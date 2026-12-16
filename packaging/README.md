@@ -13,7 +13,7 @@ python3 scripts/build-macos-app.py --target aarch64-apple-darwin --output "dist/
 python3 scripts/build-macos-dmg.py "dist/arm/SparkLine Studio.app" --output dist/arm/SparkLine-Studio-macOS-arm64-783.dmg
 bash packaging/portable-mac.sh "dist/arm/SparkLine Studio.app" dist/arm/SparkLine-Studio-macOS-arm64-783-Portable.zip
 # Windows x64, MinGW-w64 and 7-Zip
-python3 scripts/build-windows-app.py --output dist/SparkLine-Studio-Windows-x64-783.zip
+python3 scripts/build-windows-app.py
 # Linux, native architecture
 python3 scripts/build-linux-app.py
 ```
@@ -35,7 +35,8 @@ inside containers.
   then `package-x64.sh` on x86_64 with the same output directory.
 - **Windows x64** — Run `win.sh` on ARM64 in `rust:1.96.0-trixie`. To create
   the installer and portable ZIP, run `windows-pack.sh` in a fresh Debian
-  container with Python 3, zip, unzip, file and NSIS.
+  container with Python 3.11 or later and NSIS 3.
+  See [Windows signing](README.it.md#firma-windows-facoltativa) for optional Authenticode signing.
 - **DEB and AppImage** — Use Debian with dpkg, squashfs-tools, desktop-file-utils,
   file, Python 3 and the graphics libraries. Before mounting a copy of `/work`,
   add the matching runtime and verify it against [runtime.json](runtime.json).

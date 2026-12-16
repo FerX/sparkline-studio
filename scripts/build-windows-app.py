@@ -22,6 +22,7 @@ import package_licenses
 import package_output
 import package_privacy
 import package_source
+import windows_signing
 TARGET = 'x86_64-pc-windows-gnu'
 WORKER_IDENTITY = 'SparkLine Python worker protocol1 Monty1.4.0'
 PDF_IDENTITY = 'SparkLine PDF worker protocol2 Hayro0.9.0 source-preserve3'
@@ -191,6 +192,12 @@ def package(output, gui, worker, pdf_worker, graphics, spec, mappings):
         staged_pdf_worker = package_source.stage_verified_binary(
             pdf_worker, runtime / 'sparkline-pdf-worker.exe', receipt['artifacts']['pdf-worker'])
         check_identity(staged_gui, staged_worker, staged_pdf_worker, revision)
+        signing = windows_signing.configuration()
+        if signing:
+            programs = {'gui': staged_gui, 'worker': staged_worker, 'pdf-worker': staged_pdf_worker}
+            signed = {k: windows_signing.sign(path, signing) for k, path in programs.items()}
+            receipt = dict(receipt, unsigned_artifacts=receipt['artifacts'], artifacts=signed,
+                           authenticode_leaf_sha256=signing[2])
         (runtime / 'python-worker.json').write_text(json.dumps({
             'identity': WORKER_IDENTITY, 'sha256': receipt['artifacts']['worker']}, indent=2) + '\n')
         (runtime / 'pdf-worker.json').write_text(json.dumps({

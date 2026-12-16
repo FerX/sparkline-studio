@@ -213,6 +213,9 @@ impl Updates {
                 Error::Expired => "updates.expired",
                 Error::Incompatible => "updates.incompatible",
                 Error::Startup => "updates.startup",
+                Error::AccessDenied => "updates.denied",
+                Error::FileBusy => "updates.busy",
+                Error::Protection => "updates.protection",
             };
             ui.label(text(ctx, key));
         }
@@ -222,16 +225,13 @@ impl Updates {
 impl Studio {
     pub(crate) fn initialize_updates(&mut self, after: AfterClose) {
         self.updates.after = after;
-        self.updates.scheduled = !cfg!(debug_assertions)
+        let failed = std::env::args().find_map(|arg| Error::from_failure_flag(&arg));
+        self.updates.scheduled = failed.is_none()
+            && !cfg!(debug_assertions)
             && self.automation.is_none()
-            && !std::env::args().any(|a| {
-                matches!(
-                    a.as_str(),
-                    "--preferences-file" | "--demo" | "--update-failed"
-                )
-            });
-        if std::env::args().any(|a| a == "--update-failed") {
-            self.updates.error = Some(Error::Startup);
+            && !std::env::args().any(|a| matches!(a.as_str(), "--preferences-file" | "--demo"));
+        if let Some(error) = failed {
+            self.updates.error = Some(error);
             self.updates.notice = true;
         }
         match Store::new(&self.preferences_path) {
@@ -313,8 +313,13 @@ impl Studio {
                     ui.horizontal(|ui| {
                         let key = if self.updates.ready.is_some() {
                             "updates.ready"
-                        } else if self.updates.error.is_some() {
-                            "updates.startup"
+                        } else if let Some(error) = self.updates.error {
+                            match error {
+                                Error::AccessDenied => "updates.denied_notice",
+                                Error::FileBusy => "updates.busy_notice",
+                                Error::Protection => "updates.protection_notice",
+                                _ => "updates.startup",
+                            }
                         } else {
                             "updates.available"
                         };
