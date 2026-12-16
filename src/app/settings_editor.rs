@@ -1,6 +1,7 @@
 //! Application-local Settings modal. The modal edits a draft and never touches a document.
 
 mod ai;
+mod display;
 
 use super::preset_controls::tr;
 use super::*;
@@ -147,7 +148,7 @@ impl Studio {
                 ui.set_width((viewport.x - 64.).clamp(480., MODAL_WIDTH));
                 let has_feedback = editor.damaged_file_warning.is_some() || editor.error.is_some();
                 let reserved = if has_feedback { 310. } else { 230. };
-                let content_height = (viewport.y - reserved).clamp(160., CONTENT_HEIGHT);
+                let content_height = (viewport.y - reserved).clamp(60., CONTENT_HEIGHT);
                 ui.heading(&title);
                 if let Some(warning) = &editor.damaged_file_warning {
                     show_settings_error(ui, "settings.notice.damaged_file", warning);
@@ -674,10 +675,15 @@ fn display_settings(ui: &mut egui::Ui, preferences: &mut Preferences) {
         "settings_toolbar_icon_size",
         "settings_operation_width",
         "settings_operation_side",
+        "settings_interface_zoom",
+        "settings_grid_contrast",
+        "settings_major_grid",
     ]
     .map(|key| tr(language, key));
     let label_width =
         super::form_controls::label_column_width(ui, &captions.each_ref().map(String::as_str));
+    display::controls(ui, &mut preferences.display, label_width);
+    ui.separator();
     section_title(ui, tr(language, "settings_navigation"));
     egui::ComboBox::from_id_salt("scroll-navigation")
         .width(ui.available_width())

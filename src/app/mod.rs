@@ -282,6 +282,7 @@ pub(crate) struct Studio {
     conic: Option<conic_tools::Session>,
     live_shapes: live_shapes::State,
     zoom: f32,
+    canvas_interface_zoom: f32,
     view_zoom_rect: Option<egui::Rect>,
     // Full layout size and the fit reference, excluding secondary-rail transitions.
     view_zoom_reference: Option<(egui::Vec2, egui::Vec2)>,
@@ -476,6 +477,8 @@ impl Studio {
         };
         let loaded = crate::preferences::load_preferences(&preferences_path);
         let preferences = loaded.preferences;
+        // Handle the same shortcuts through the local preference and Settings draft.
+        ctx.options_mut(|options| options.zoom_with_keyboard = false);
         let active_locale = localization::locale_for_preference(preferences.display.language);
         let notice = localization::text_for(active_locale, "journey.context.ready");
         let mut doc = if demo && project.is_none() {
@@ -540,6 +543,7 @@ impl Studio {
             live_shapes: Default::default(),
             drawing_edit_pose: None,
             zoom: 1.,
+            canvas_interface_zoom: ctx.zoom_factor(),
             view_zoom_rect: None,
             view_zoom_reference: None,
             offset: Vec2::ZERO,

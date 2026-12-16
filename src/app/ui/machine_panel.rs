@@ -1,5 +1,4 @@
 //! Placement of the Machine sidebar controls and its fixed navigation footer.
-use super::static_panel_header;
 use crate::app::{
     localization::text,
     machine_ui::{MachineTab, MACHINE_SURFACE_ID},
@@ -11,7 +10,7 @@ use eframe::egui::{self, Vec2};
 
 impl Studio {
     pub(super) fn show_machine_panel(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        static_panel_header(ui, &text(ctx, "machine"));
+        let mut scroll_settings = false;
         #[cfg(test)]
         ctx.data_mut(|data| {
             data.insert_temp(
@@ -25,10 +24,14 @@ impl Studio {
         if self.machine_ui.sidebar_tab == MachineTab::Processing {
             self.processing_machine_strip(ui, ctx);
             self.machine_controls(ui, ctx);
-            self.processing_settings(ui, ctx);
             let compact = ctx
                 .data_mut(|data| data.get_temp::<bool>(egui::Id::new("processing-compact-473")))
                 .unwrap_or(false);
+            let row = 28. + ui.spacing().item_spacing.y;
+            scroll_settings = compact && ui.available_height() < panel_tabs::HEIGHT + 3. * row + 3.;
+            if !scroll_settings {
+                self.processing_settings(ui, ctx);
+            }
             if !compact {
                 ui.separator();
             }
@@ -99,6 +102,9 @@ impl Studio {
                         }
                         MachineTab::Position => self.machine_position_controls(ui),
                         MachineTab::Processing => {
+                            if scroll_settings {
+                                self.processing_settings(ui, ctx);
+                            }
                             self.daily_processing_controls(ui, ctx);
                             self.processing_air(ui);
                         }

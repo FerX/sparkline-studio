@@ -9,7 +9,7 @@ use kurbo::Shape;
 mod display_paths;
 mod engraving_areas;
 pub(super) use engraving_areas::EngravingAreas;
-mod grid;
+pub(super) mod grid;
 mod observation;
 mod page_pick;
 mod textures;
@@ -22,7 +22,7 @@ use textures::{object_texture, paint_textured_quad, texture_page_quad};
 
 pub(super) const PAGE_FIT_PADDING: f64 = 48.;
 
-const WORKSPACE_BACKGROUND: Color32 = Color32::from_rgb(226, 231, 235);
+pub(super) const WORKSPACE_BACKGROUND: Color32 = Color32::from_rgb(226, 231, 235);
 const WORKSPACE_ESCAPE_PASS: &str = "workspace-escape-pass";
 
 pub(super) fn is_escape_press(event: &egui::Event) -> bool {
@@ -946,9 +946,18 @@ impl Studio {
                 }
                 // The canvas origin follows the left rail. Share the width lost or
                 // recovered by both sides of the view, without changing its scale.
+                let interface_zoom = ctx.zoom_factor();
                 if let Some(previous) = self.view_zoom_rect {
-                    self.offset.x -= (rect.left() - previous.left()) * 0.5;
+                    if self.canvas_interface_zoom != interface_zoom {
+                        // Preserve the model point at the centre and pixels per mm.
+                        let ratio = self.canvas_interface_zoom / interface_zoom;
+                        self.offset = rect.size() * 0.5 + (self.offset - previous.size() * 0.5) * ratio;
+                        self.zoom *= ratio;
+                    } else {
+                        self.offset.x -= (rect.left() - previous.left()) * 0.5;
+                    }
                 }
+                self.canvas_interface_zoom = interface_zoom;
                 self.view_zoom_rect = Some(rect);
                 // Keep the last Fit reference stable when only the secondary rail changes.
                 // Genuine window/panel resizing still updates it; an explicit Fit uses the
@@ -1808,6 +1817,9 @@ impl Studio {
                         ctx.pixels_per_point() as f64,
                         page_size,
                     ) {
+                        let lines = grid::GridLines::new(
+                            page_background(self.preferences.display.white_page, true, workspace_background),
+                            self.display_preview(), ctx.pixels_per_point());
                         for axis in 0..2 {
                             let count = (page_size[axis] / step).floor() as usize;
                             for n in 0..=count {
@@ -1823,7 +1835,7 @@ impl Studio {
                             };
                             clipped.line_segment(
                                 [self.screen(a, rect), self.screen(b, rect)],
-                                Stroke::new(0.5, Color32::from_gray(237)),
+                                lines.at(n),
                             );
                             }
                         }

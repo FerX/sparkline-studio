@@ -67,6 +67,9 @@ pub struct DisplayPreferences {
     pub toolbar_icon_size: ToolbarIconSize,
     pub rulers_visible: bool,
     pub grid_visible: bool,
+    pub interface_zoom_percent: u8,
+    pub grid_contrast: u8,
+    pub grid_major_every: u8,
     /// Display-only Page fill. Geometry, export, Preview and machine output are unchanged.
     pub white_page: bool,
     pub image_colors: bool,
@@ -79,6 +82,11 @@ pub struct DisplayPreferences {
     pub language: LanguagePreference,
 }
 
+impl DisplayPreferences {
+    pub const GRID_INTERVALS: [u8; 4] = [0, 2, 5, 10];
+    pub const ZOOM_RANGE: std::ops::RangeInclusive<u8> = 75..=150;
+}
+
 impl Default for DisplayPreferences {
     fn default() -> Self {
         Self {
@@ -87,6 +95,9 @@ impl Default for DisplayPreferences {
             toolbar_icon_size: ToolbarIconSize::Medium,
             rulers_visible: true,
             grid_visible: true,
+            interface_zoom_percent: 100,
+            grid_contrast: 50,
+            grid_major_every: 5,
             white_page: true,
             image_colors: true,
             file_fills: true,
@@ -349,6 +360,12 @@ impl Preferences {
         self.layer_defaults
             .validate()
             .map_err(PreferenceError::Invalid)?;
+        if !DisplayPreferences::ZOOM_RANGE.contains(&self.display.interface_zoom_percent)
+            || !DisplayPreferences::GRID_INTERVALS.contains(&self.display.grid_major_every)
+            || self.display.grid_contrast > 100
+        {
+            return Err(PreferenceError::Invalid("Invalid interface zoom or grid contrast".into()));
+        }
         if self.display.decimal_places > 6 {
             return Err(PreferenceError::Invalid(
                 "display decimal places must be between 0 and 6".into(),

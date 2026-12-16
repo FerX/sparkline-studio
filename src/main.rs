@@ -198,7 +198,7 @@ fn main() -> eframe::Result {
             )
             .with_inner_size([1280., 820.])
             .with_maximized(automation.is_some())
-            .with_min_inner_size([1000., 700.]),
+            .with_min_inner_size([900., 450.]),
         renderer: eframe::Renderer::Glow,
         ..Default::default()
     };

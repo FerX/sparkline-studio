@@ -500,6 +500,12 @@ impl Studio {
 
     /// Panel order gives the inspector the full height below the toolbar.
     pub(super) fn workspace(&mut self, ctx: &egui::Context) {
+        // egui rescales the previous viewport on zoom. Wait for the first real
+        // input rectangle before fitting a document at a saved non-default scale.
+        if self.interface_zoom(ctx) && self.view_zoom_rect.is_none() {
+            ctx.request_discard("Resolve interface zoom before fitting the first page");
+            return;
+        }
         self.top(ctx);
         ctx.data_mut(|data| {
             data.insert_temp(egui::Id::new(super::machine_ui::MACHINE_SURFACE_ID), false)
@@ -1044,8 +1050,7 @@ impl Studio {
                 ui.spacing_mut().item_spacing = Vec2::new(6., if short { 2. } else { 7. });
                 ui.spacing_mut().button_padding = Vec2::new(4., 5.);
                 ui.spacing_mut().interact_size.y = 22.;
-                self.show_preparation(ui, ctx, short);
-                self.show_machine_panel(ui, ctx);
+                self.daily_panels(ui, ctx, short);
             });
         if self.continuous_edit_active()
             && !ctx.input(|i| i.pointer.any_down())

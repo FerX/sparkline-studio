@@ -3894,3 +3894,120 @@ fn low_power_final_detail_never_reuses_laser_off_claim() {
         assert!(!detail.contains("{shape}"));
     }
 }
+
+#[test]
+fn compact_inspector_keeps_actions_and_manual_air_reachable() {
+    use crate::machine::automation::{Air, Settings};
+    let (mut app, ctx) = fixture();
+    ctx.set_os(egui::os::OperatingSystem::Windows);
+    typography::configure(&ctx);
+    localization::set_locale(&ctx, localization::UiLocale::Italian);
+    let id = app.machine_ui.active().unwrap().id.clone();
+    app.machine_ui.preferences.automations.insert(
+        id,
+        Settings {
+            air: Air::M7,
+            hooks: vec![],
+        },
+    );
+    let before = app.doc.clone();
+    let rect = |name| {
+        ctx.data(|d| d.get_temp::<Rect>(egui::Id::new(name)))
+            .unwrap()
+    };
+    let tabs = |name| {
+        ctx.data(|d| d.get_temp::<Vec<(egui::Id, Rect)>>(egui::Id::new(("tab-strip-test", name))))
+            .unwrap()
+    };
+    for (width, height, dpi) in [
+        (1366., 768., 1.),
+        (1366., 696., 1.),
+        (1280., 648., 1.),
+        (1024., 600., 1.),
+        (1093., 557., 1.25),
+        (911., 464., 1.5),
+        (900., 450., 1.),
+    ] {
+        let size = Vec2::new(width, height);
+        let frame = |app: &mut Studio, events| {
+            let mut input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                events,
+                ..Default::default()
+            };
+            input
+                .viewports
+                .get_mut(&egui::ViewportId::ROOT)
+                .unwrap()
+                .native_pixels_per_point = Some(dpi);
+            let _ = ctx.run(input, |ctx| app.workspace(ctx));
+        };
+        for _ in 0..4 {
+            frame(&mut app, vec![]);
+        }
+        let sidebar = rect("sidebar-content-test-rect");
+        let body = rect("machine-auxiliary-test-rect");
+        let (actions, clip) = ctx
+            .data(|d| d.get_temp::<(Rect, Rect)>(egui::Id::new("machine-essential-test-rect")))
+            .unwrap();
+        assert!(
+            body.height() >= 55. && actions.bottom() <= clip.bottom(),
+            "{size:?} {actions:?} {body:?}"
+        );
+        for (_, tab) in tabs("machine-sections") {
+            assert!(
+                sidebar.expand(1.).contains_rect(tab),
+                "{size:?} {tab:?} {sidebar:?}"
+            );
+        }
+        if !body.expand(1.).contains_rect(rect("manual-air-row")) {
+            frame(
+                &mut app,
+                vec![
+                    egui::Event::PointerMoved(body.center()),
+                    egui::Event::MouseWheel {
+                        unit: egui::MouseWheelUnit::Point,
+                        delta: Vec2::new(0., -400.),
+                        modifiers: Default::default(),
+                    },
+                ],
+            );
+            for _ in 0..12 {
+                frame(&mut app, vec![]);
+            }
+        }
+        let air = rect("manual-air-row");
+        assert!(
+            body.expand(1.).contains_rect(air),
+            "{size:?} air {air:?} body {body:?}"
+        );
+        if height <= 600. {
+            for index in [0, 1] {
+                let pos = tabs("compact-inspector")[index].1.center();
+                for pressed in [true, false] {
+                    frame(
+                        &mut app,
+                        vec![
+                            egui::Event::PointerMoved(pos),
+                            egui::Event::PointerButton {
+                                pos,
+                                button: egui::PointerButton::Primary,
+                                pressed,
+                                modifiers: Default::default(),
+                            },
+                        ],
+                    );
+                }
+                frame(&mut app, vec![]);
+                assert_eq!(
+                    ctx.data(|d| d.get_temp::<bool>(egui::Id::new("compact-inspector-machine"))),
+                    Some(index == 1)
+                );
+                if index == 0 {
+                    assert!(rect("layer-table-five-473").height() >= 172.);
+                }
+            }
+        }
+        assert_eq!(app.doc, before);
+    }
+}

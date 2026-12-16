@@ -8,13 +8,7 @@ use eframe::egui::{self, Color32, Rect, Stroke, Vec2};
 mod tests;
 
 impl Studio {
-    pub(super) fn show_preparation(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, short: bool) {
-        static_panel_header(ui, &text(ctx, "preparation"));
-        // Reserve a usable Machine region even at the supported compact height.
-        let remaining = ui.available_height();
-        let mut preparation_height = (remaining * 0.30)
-            .min((remaining - 420.0).max(150.0))
-            .clamp(150.0, 280.0);
+    pub(super) fn daily_panels(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, short: bool) {
         let visible_layer_rows = 5;
         let control_height = ui.spacing().interact_size.y.max(22.0);
         // The fixed table header occupies 32 points including its gap.
@@ -40,16 +34,60 @@ impl Studio {
         let bottom_gutter = if short { 0. } else { 12. };
         let chrome_height =
             bottom_gutter + panel_tabs::HEIGHT + 8. + 24. + 3. * ui.spacing().item_spacing.y;
-        // Preserve the primary Machine controls; secondary options can scroll.
-        let maximum_preparation = (remaining - chrome_height - 240.)
+        // Keep five rows, both headers, the divider, fixed actions and two
+        // scrollable rows. Below that budget give each section the full column.
+        let machine_budget = 240.;
+        let header = 24. + ui.spacing().item_spacing.y;
+        // The extra manual row otherwise ends halfway under the footer on
+        // short windows. Keep the saved splitter range on larger desktops.
+        let stacked_budget = if self.air_mode() != Default::default() {
+            if short {
+                310.
+            } else {
+                295.
+            }
+        } else {
+            machine_budget
+        };
+        let separate =
+            ui.available_height() < header + minimum_preparation + chrome_height + stacked_budget;
+        if separate {
+            let id = egui::Id::new("compact-inspector-machine");
+            let mut machine = ctx.data_mut(|d| d.get_temp::<bool>(id)).unwrap_or(true);
+            if panel_tabs::on_surface(
+                ui,
+                "compact-inspector",
+                &mut machine,
+                &[
+                    (false, text(ctx, "preparation")),
+                    (true, text(ctx, "machine")),
+                ],
+                panel_tabs::Placement::Top,
+                super::panel_fill(ctx),
+            ) {
+                self.finish_edit();
+                ctx.data_mut(|d| d.insert_temp(id, machine));
+            }
+            if machine {
+                self.show_machine_panel(ui, ctx);
+                return;
+            }
+        } else {
+            static_panel_header(ui, &text(ctx, "preparation"));
+        }
+        let bottom_gutter = if separate { 0. } else { bottom_gutter };
+        let remaining = ui.available_height();
+        let maximum_preparation = (remaining - chrome_height - machine_budget)
             .min(540. + recipe_height + 6.)
             .max(minimum_preparation);
-        preparation_height = self.preparation_height(
-            ctx,
-            preparation_height,
-            minimum_preparation,
-            maximum_preparation,
-        );
+        let preparation_height = if separate {
+            (remaining - panel_tabs::HEIGHT - 2. * ui.spacing().item_spacing.y).max(0.)
+        } else {
+            let automatic = (remaining * 0.30)
+                .min((remaining - 420.0).max(150.0))
+                .clamp(150.0, 280.0);
+            self.preparation_height(ctx, automatic, minimum_preparation, maximum_preparation)
+        };
         let layer_table_height =
             (preparation_height - recipe_height - 6.0).clamp(complete_rows_height, 540.0);
         #[cfg(test)]
@@ -84,6 +122,19 @@ impl Studio {
                     .max_height(preparation_height)
                     .auto_shrink([false, false])
                     .show(ui, |ui| self.materials_contents(ctx, ui));
+            } else if preparation_height < minimum_preparation {
+                egui::ScrollArea::vertical()
+                    .id_salt("short-preparation")
+                    .max_height(preparation_height)
+                    .min_scrolled_height(0.)
+                    .show(ui, |ui| {
+                        self.show_preparation_layers(
+                            ui,
+                            ctx,
+                            layer_table_height,
+                            preparation_blocked,
+                        )
+                    });
             } else {
                 self.show_preparation_layers(ui, ctx, layer_table_height, preparation_blocked);
             }
@@ -98,13 +149,17 @@ impl Studio {
         ) {
             self.set_preparation_section(section);
         }
-        self.preparation_resize_handle(
-            ui,
-            ctx,
-            preparation_height,
-            minimum_preparation,
-            maximum_preparation,
-        );
+        if !separate {
+            self.preparation_resize_handle(
+                ui,
+                ctx,
+                preparation_height,
+                minimum_preparation,
+                maximum_preparation,
+            );
+            static_panel_header(ui, &text(ctx, "machine"));
+            self.show_machine_panel(ui, ctx);
+        }
     }
 
     fn show_preparation_layers(

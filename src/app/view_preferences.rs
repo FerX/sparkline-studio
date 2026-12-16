@@ -5,6 +5,7 @@ use crate::preferences::{LanguagePreference, PreferenceError, ThemePreference};
 #[derive(Clone)]
 pub(super) enum ViewPreference {
     Grid(bool),
+    InterfaceZoom(u8),
     FileFills(bool),
     EngravingAreas(bool),
     Snap(bool),
@@ -76,6 +77,7 @@ impl Studio {
         let mut draft = self.preferences.clone();
         match change {
             ViewPreference::Grid(value) => draft.display.grid_visible = value,
+            ViewPreference::InterfaceZoom(value) => draft.display.interface_zoom_percent = value,
             ViewPreference::EngravingAreas(value) => draft.display.engraving_areas = value,
             ViewPreference::FileFills(value) => draft.display.file_fills = value,
             ViewPreference::Snap(_) | ViewPreference::SnapSettings(_) => unreachable!(),
