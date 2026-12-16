@@ -36,6 +36,7 @@ pub(in crate::app) struct PolyEditor {
     progress: f64,
     playing: bool,
     camera: Vec2,
+    rotation: Option<views::Rotation>,
     selected: usize,
     edge: Option<usize>,
     sheet: [f64; 2],
@@ -125,6 +126,7 @@ impl PolyEditor {
             progress,
             playing: false,
             camera: Vec2::new(0.55, -0.65),
+            rotation: None,
             selected: 0,
             edge: None,
             sheet,
@@ -138,6 +140,7 @@ impl PolyEditor {
         self.print_notice = None;
         self.print_page = 0;
         self.failure = None;
+        self.rotation = None;
         self.review = None;
         let token = self.cancel.clone();
         let draft = self.draft.clone();

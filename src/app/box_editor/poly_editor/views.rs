@@ -34,17 +34,78 @@ fn depth_at(v: V, polygon: &Surface) -> Option<f64> {
     let points: Vec<_> = polygon.points.iter().copied().map(xy).collect();
     inside(xy(v), &points).then(|| a.2 - ((v.0 - a.0) * n.0 + (v.1 - a.1) * n.1) / n.2)
 }
+pub(super) struct Rotation {
+    origin: Pos2,
+    camera: Vec2,
+    button: egui::PointerButton,
+    moved: bool,
+}
+
 impl PolyEditor {
+    fn rotate_view(&mut self, ui: &egui::Ui, rect: Rect) {
+        use egui::Event;
+        if !ui.is_enabled() || !ui.input(|i| i.focused) {
+            self.rotation = None;
+            return;
+        }
+        let visible = rect.intersect(ui.clip_rect());
+        let threshold = ui.ctx().options(|o| o.input_options.max_click_dist);
+        // A fast drag can end before egui reports a dragged response.
+        for event in ui.input(|i| i.events.clone()) {
+            match event {
+                Event::PointerButton {
+                    pos,
+                    button,
+                    pressed: true,
+                    ..
+                } if self.rotation.is_none()
+                    && visible.contains(pos)
+                    && ui.ctx().layer_id_at(pos) == Some(ui.layer_id()) =>
+                {
+                    self.rotation = Some(Rotation {
+                        origin: pos,
+                        camera: self.camera,
+                        button,
+                        moved: false,
+                    });
+                }
+                Event::PointerMoved(pos) => self.rotate_to(pos, threshold),
+                Event::PointerButton {
+                    pos,
+                    button,
+                    pressed: false,
+                    ..
+                } if self.rotation.as_ref().is_some_and(|r| r.button == button) => {
+                    self.rotate_to(pos, threshold);
+                    self.rotation = None;
+                }
+                Event::PointerGone | Event::WindowFocused(false) => self.rotation = None,
+                _ => {}
+            }
+        }
+    }
+
+    fn rotate_to(&mut self, pos: Pos2, threshold: f32) {
+        if let Some(rotation) = &mut self.rotation {
+            let delta = pos - rotation.origin;
+            if delta.is_finite() && (rotation.moved || delta.length() > threshold) {
+                rotation.moved = true;
+                self.camera = rotation.camera + delta * 0.01;
+            }
+        }
+    }
+
     pub(super) fn views(&mut self, ui: &mut egui::Ui, m: &Model) {
-        let size = Vec2::new(
-            ui.available_width(),
-            ui.available_height().clamp(300., 650.),
-        );
+        let available = ui.available_size();
+        let stacked = available.x < 480.;
+        // Reserve a second row only when the views cannot sit side by side.
+        let min_height = if stacked { 300. } else { 150. };
+        let size = Vec2::new(available.x, available.y.clamp(min_height, 650.));
         let (r, _) = ui.allocate_exact_size(size, Sense::hover());
         let gap = ui.spacing().item_spacing;
         let mut flat = r;
         let mut spatial = r;
-        if r.width() < 480. {
+        if stacked {
             flat.max.y = r.center().y - gap.y / 2.;
             spatial.min.y = r.center().y + gap.y / 2.;
         } else {
@@ -57,8 +118,8 @@ impl PolyEditor {
                 ui.id().with(("poly-view", three)),
                 Sense::click_and_drag(),
             );
-            if three && response.dragged() {
-                self.camera += response.drag_delta() * 0.01;
+            if three {
+                self.rotate_view(ui, rect);
             }
             let painter = ui.painter_at(rect);
             painter.rect_filled(rect, 0., ui.visuals().extreme_bg_color);

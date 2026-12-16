@@ -511,3 +511,114 @@ fn polyhedron_complete_shell_is_one_reversible_edit_with_existing_layers() {
         Some(&d)
     );
 }
+
+#[test]
+fn polyhedron_previews_fit_the_remaining_rows_above_the_footer() {
+    let design = Design {
+        wood: true,
+        edge: 40.,
+        ..Design::default()
+    };
+    let model = design.build(&CancellationToken::new()).unwrap();
+    let mut editor = PolyEditor::new(0, design, [300., 200.], 1.);
+    for (width, height, expected) in [
+        (600., 185., 185.),
+        (720., 270., 270.),
+        (720., 520., 520.),
+        (720., 800., 650.),
+        (720., 75., 150.),
+        (420., 185., 300.),
+        (420., 380., 380.),
+    ] {
+        let ctx = egui::Context::default();
+        let _ = ctx.run(Default::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |parent| {
+                let available =
+                    egui::Rect::from_min_size(parent.cursor().min, Vec2::new(width, height));
+                let mut ui = parent.new_child(egui::UiBuilder::new().max_rect(available));
+                editor.views(&mut ui, &model);
+                let [flat, spatial] = [false, true].map(|three| {
+                    ctx.read_response(ui.id().with(("poly-view", three)))
+                        .unwrap()
+                        .rect
+                });
+                assert!(!flat.intersects(spatial));
+                assert_eq!(flat.union(spatial).height(), expected);
+                if expected <= height {
+                    assert!(available.contains_rect(flat.union(spatial)));
+                }
+            });
+        });
+    }
+}
+
+#[test]
+fn polyhedron_rotation_includes_release_and_respects_clicks_and_focus() {
+    use egui::{Event, Pos2};
+    let design = Design {
+        wood: true,
+        edge: 40.,
+        ..Design::default()
+    };
+    let model = design.build(&CancellationToken::new()).unwrap();
+    let mut editor = PolyEditor::new(0, design, [300., 200.], 1.);
+    let ctx = egui::Context::default();
+    let mut frame = |events| {
+        let mut centers = [Pos2::ZERO; 2];
+        let _ = ctx.run(
+            egui::RawInput {
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    ui.set_width(600.);
+                    ui.set_height(185.);
+                    editor.views(ui, &model);
+                    centers = [false, true].map(|three| {
+                        ctx.read_response(ui.id().with(("poly-view", three)))
+                            .unwrap()
+                            .rect
+                            .center()
+                    });
+                });
+            },
+        );
+        (editor.camera, centers)
+    };
+    let (start, [flat, p]) = frame(vec![]);
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        pressed,
+        button: egui::PointerButton::Primary,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let delta = Vec2::new(65., 35.);
+    let q = p + delta;
+    let press = || button(p, true);
+    let release = || button(q, false);
+    assert_eq!(
+        frame(vec![button(flat, true), Event::PointerMoved(q), release()]).0,
+        start
+    );
+    assert_eq!(
+        frame(vec![press(), button(p + Vec2::splat(1.), false)]).0,
+        start
+    );
+    frame(vec![press()]);
+    frame(vec![Event::WindowFocused(false)]);
+    assert_eq!(frame(vec![release()]).0, start);
+    let once = start + delta * 0.01;
+    assert_eq!(
+        frame(vec![press(), Event::PointerMoved(q), release()]).0,
+        once
+    );
+    frame(vec![press()]);
+    assert_eq!(
+        frame(vec![Event::PointerMoved(q), release()]).0,
+        once + delta * 0.01
+    );
+    frame(vec![press()]);
+    frame(vec![Event::PointerMoved(p + delta * 0.5)]);
+    assert_eq!(frame(vec![release()]).0, once + delta * 0.01 + delta * 0.01);
+}
