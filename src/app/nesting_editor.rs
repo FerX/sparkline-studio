@@ -466,7 +466,7 @@ impl NestingEditor {
         let mut action = NestingAction::None;
         let viewport = ctx.screen_rect().size();
         let width = (viewport.x - 48.0).clamp(860.0, 1160.0);
-        let height = (viewport.y - 48.0).clamp(560.0, 780.0);
+        let height = (viewport.y - 48.0).clamp(0.0, 780.0);
         let response = egui::Modal::new(egui::Id::new("nesting-editor"))
             .frame(super::form_controls::dialog_frame(ctx))
             .show(ctx, |ui| {
@@ -493,7 +493,12 @@ impl NestingEditor {
                     ui.allocate_ui_with_layout(
                         Vec2::new(ui.available_width().max(360.0), body_height),
                         egui::Layout::top_down(egui::Align::Min),
-                        |ui| self.review_column(ui, body_height),
+                        |ui| {
+                            egui::ScrollArea::vertical()
+                                .id_salt("nesting-review")
+                                .max_height(body_height)
+                                .show(ui, |ui| self.review_column(ui, body_height));
+                        },
                     );
                 });
 
@@ -879,7 +884,8 @@ impl NestingEditor {
             }
         }
 
-        let preview_height = (height * 0.66).max(260.0);
+        let used = ui.cursor().top() - ui.min_rect().top();
+        let preview_height = (height * 0.66).min(height - used).max(120.0);
         let (response, painter) = ui.allocate_painter(
             Vec2::new(ui.available_width(), preview_height),
             Sense::click_and_drag(),
@@ -888,7 +894,8 @@ impl NestingEditor {
             self.preview_pan += ui.ctx().input(|input| input.pointer.delta());
         }
         if response.hovered() {
-            let scroll = ui.ctx().input(|input| input.smooth_scroll_delta.y);
+            // Zooming the drawing must not also move the surrounding review.
+            let scroll = ui.input_mut(|input| std::mem::take(&mut input.smooth_scroll_delta.y));
             if scroll.abs() > f32::EPSILON {
                 self.preview_zoom = (self.preview_zoom * (scroll * 0.002).exp()).clamp(0.25, 8.0);
             }
@@ -2333,10 +2340,20 @@ mod handoff_tests {
                 .len(),
             1
         );
-        let _ = ctx.run(Default::default(), |ctx| app.nesting_window(ctx));
-        assert!(ctx
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900., 450.));
+        for _ in 0..3 {
+            let _ = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    ..Default::default()
+                },
+                |ctx| app.nesting_window(ctx),
+            );
+        }
+        let dialog = ctx
             .data(|data| data.get_temp::<egui::Rect>(egui::Id::new("nesting-modal-test-rect")))
-            .is_some());
+            .unwrap();
+        assert!(screen.contains_rect(dialog), "{dialog:?}");
         app.begin_nesting_for_ids(&ctx, vec![first, second]);
         await_capture(&mut app, &ctx);
         let capture = app

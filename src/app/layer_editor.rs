@@ -2202,7 +2202,7 @@ mod tests {
     }
 
     #[test]
-    fn setup_row_holds_name_output_passes_and_preset_on_one_line_695() {
+    fn preset_stays_aligned_with_title_above_layer_fields() {
         use super::super::localization::{set_locale, UiLocale};
         use crate::preferences::LanguagePreference;
 
@@ -2218,18 +2218,34 @@ mod tests {
             let mut editor = editor(&[layer]);
             editor.preferences.display.language = language;
             let before = editor.materialize().unwrap();
-            for viewport in [Vec2::new(1280., 820.), Vec2::new(667., 467.)] {
+            editor.air_available = true;
+            ctx.all_styles_mut(|style| {
+                style.spacing.item_spacing = Vec2::new(10., 8.);
+                style.spacing.interact_size.y = super::super::form_controls::FIELD_HEIGHT;
+                style.spacing.button_padding = Vec2::new(12., 7.);
+            });
+            for (viewport, scale) in [
+                (Vec2::new(1280., 820.), 1.),
+                (Vec2::new(1050., 600.), 1.),
+                (Vec2::new(940., 600.), 1.),
+                (Vec2::new(940., 600.), 2.),
+                (Vec2::new(939., 600.), 2.),
+                (Vec2::new(911., 459.), 1.5),
+                (Vec2::new(667., 467.), 1.),
+            ] {
                 for _ in 0..4 {
-                    let _ = ctx.run(
-                        egui::RawInput {
-                            screen_rect: Some(egui::Rect::from_min_size(
-                                egui::Pos2::ZERO,
-                                viewport,
-                            )),
-                            ..Default::default()
-                        },
-                        |ctx| assert!(matches!(editor.show(ctx), LayerEditorAction::None)),
-                    );
+                    let mut input = egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, viewport)),
+                        ..Default::default()
+                    };
+                    input
+                        .viewports
+                        .get_mut(&egui::ViewportId::ROOT)
+                        .unwrap()
+                        .native_pixels_per_point = Some(scale);
+                    let _ = ctx.run(input, |ctx| {
+                        assert!(matches!(editor.show(ctx), LayerEditorAction::None))
+                    });
                 }
                 let (name, output, passes, preset, body) = ctx.data(|data| {
                     let (name, output): (egui::Rect, egui::Rect) =
@@ -2243,31 +2259,43 @@ mod tests {
                         data.get_temp(egui::Id::new("layer-body-test")).unwrap();
                     (name, output, passes, preset, body)
                 });
-                for rect in [name, output, passes, preset] {
+                for rect in [name, output, passes] {
                     assert!(body.expand(1.).contains_rect(rect), "{rect:?} in {body:?}");
                 }
                 assert!(
                     preset.width() >= 109.,
                     "{locale:?}/{viewport:?}: {preset:?}"
                 );
-                let same_row = (preset.center().y - passes.center().y).abs() <= 1.;
-                if viewport.x > 1000. {
-                    // The whole setup reads left to right on one line.
-                    assert!(same_row, "{locale:?}: {passes:?}, {preset:?}");
-                    for pair in [name, output, passes, preset].windows(2) {
+                let heading = ctx
+                    .data(|d| d.get_temp::<egui::Rect>(egui::Id::new("layer-heading-test")))
+                    .unwrap();
+                assert!(
+                    (heading.center().y - preset.center().y).abs() <= 1.
+                        && heading.right() < preset.left(),
+                    "{locale:?}/{viewport:?}: {heading:?}, {preset:?}"
+                );
+                assert!(preset.bottom() <= body.top());
+                let expected = if viewport.x >= 1050. { 40. } else { 32. };
+                assert!((preset.height() - expected).abs() <= 1.);
+                if viewport.x > 900. {
+                    let (stage, _) = ctx
+                        .data(|d| {
+                            d.get_temp::<(egui::Rect, egui::Rect)>(egui::Id::new(
+                                "stage-metadata-test",
+                            ))
+                        })
+                        .unwrap();
+                    assert!(
+                        (name.right() - stage.right()).abs() <= 1.,
+                        "{locale:?}/{viewport:?}: {name:?}, {stage:?}"
+                    );
+                    for pair in [name, output, passes].windows(2) {
                         assert!(
                             (pair[0].center().y - pair[1].center().y).abs() <= 1.
                                 && pair[1].left() >= pair[0].right(),
-                            "{locale:?}: {pair:?}"
+                            "{locale:?}/{viewport:?}: {pair:?}"
                         );
                     }
-                } else {
-                    // A narrow dialog moves the preset control below, whole.
-                    assert!(
-                        (same_row && preset.left() >= passes.right())
-                            || preset.top() >= passes.bottom() - 1.,
-                        "{locale:?}/{viewport:?}: {passes:?}, {preset:?}"
-                    );
                 }
                 assert_eq!(editor.materialize().unwrap(), before);
             }
@@ -2329,7 +2357,7 @@ mod tests {
                 let (body, _, _): (egui::Rect, Vec2, Vec2) = ctx
                     .data(|data| data.get_temp(egui::Id::new("layer-body-test")))
                     .unwrap();
-                for rect in [layer_name, output, passes, preset] {
+                for rect in [layer_name, output, passes] {
                     assert!(body.expand(1.).contains_rect(rect), "{rect:?} in {body:?}");
                     assert!(rect.width() > 1.);
                 }
@@ -2352,13 +2380,7 @@ mod tests {
                     assert!((layer_name.center().y - output.center().y).abs() <= 1.);
                     assert!((stage_name.center().y - stage_output.center().y).abs() <= 1.);
                 }
-                // The preset control ends the setup row, or wraps below it whole.
-                assert!(
-                    ((preset.center().y - passes.center().y).abs() <= 1.
-                        && preset.left() >= passes.right())
-                        || preset.top() >= passes.bottom() - 1.,
-                    "{locale:?}/{size:?}/{font_scale}: {passes:?}, {preset:?}"
-                );
+                assert!(preset.bottom() <= body.top());
                 // The mode's own fields share one axis too: beside the common
                 // fields when two columns fit, beneath them otherwise.
                 let mode = parameter("layer_editor.mode");

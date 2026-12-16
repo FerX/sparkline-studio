@@ -283,7 +283,7 @@ pub(super) fn header(ui: &mut egui::Ui, title: &str) {
                 ui.label(
                     super::typography::emphasis(ui, title)
                         .color(Color32::WHITE)
-                        .size(16.),
+                        .size(super::typography::PANEL_TITLE_SIZE),
                 );
             });
         });
@@ -302,7 +302,7 @@ fn static_panel_header(ui: &mut egui::Ui, title: &str) -> Rect {
     let galley = egui::WidgetText::from(
         super::typography::emphasis(ui, title)
             .color(Color32::WHITE)
-            .size(14.),
+            .size(super::typography::PANEL_TITLE_SIZE),
     )
     .into_galley(
         ui,
@@ -1048,8 +1048,8 @@ impl Studio {
                 }
                 let short = ctx.screen_rect().height() < 760.;
                 ui.spacing_mut().item_spacing = Vec2::new(6., if short { 2. } else { 7. });
-                ui.spacing_mut().button_padding = Vec2::new(4., 5.);
-                ui.spacing_mut().interact_size.y = 22.;
+                super::form_controls::compact_fields(ui);
+                ui.spacing_mut().button_padding.x = 4.;
                 self.daily_panels(ui, ctx, short);
             });
         if self.continuous_edit_active()
@@ -2601,9 +2601,10 @@ mod tests {
                 set_locale(&ctx, language);
                 studio.daily.show_head = true;
                 studio.daily.error = Some("Changed captured position. ".repeat(16));
-                for _ in 0..4 {
+                let mut render = |events| {
                     let _ = ctx.run(
                         egui::RawInput {
+                            events,
                             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
                             ..Default::default()
                         },
@@ -2613,6 +2614,9 @@ mod tests {
                             egui::CentralPanel::default().show(ctx, |_| {});
                         },
                     );
+                };
+                for _ in 0..4 {
+                    render(Vec::new());
                 }
                 let preview = ctx
                     .data_mut(|data| {
@@ -2640,15 +2644,6 @@ mod tests {
                 );
                 assert_eq!(preview.height(), if compact { 28. } else { 32. });
                 assert_eq!(start.height(), preview.height());
-                let (recipe, recipe_clip) = ctx
-                    .data_mut(|data| {
-                        data.get_temp::<(Rect, Rect)>(egui::Id::new("layer-recipe-test-rect"))
-                    })
-                    .expect("basic layer recipe geometry");
-                assert!(
-                    recipe.top() >= recipe_clip.top() && recipe.bottom() <= recipe_clip.bottom(),
-                    "{language:?} {size:?}: recipe {recipe:?}, clip {recipe_clip:?}"
-                );
                 let (controls, clip) = ctx
                     .data_mut(|data| {
                         data.get_temp::<(Rect, Rect)>(egui::Id::new("machine-essential-test-rect"))
@@ -2677,6 +2672,36 @@ mod tests {
                         "{language:?} {size:?}: tabs clipped by error/options: {rect:?} {clip:?}"
                     );
                 }
+                // In the tabbed layout the recipe is only drawn after selecting Preparation.
+                let inspector = ctx.data(|data| {
+                    data.get_temp::<Vec<(egui::Id, Rect)>>(egui::Id::new((
+                        "tab-strip-test",
+                        "compact-inspector",
+                    )))
+                });
+                if let Some(tabs) = inspector {
+                    assert_eq!(tabs.len(), 2);
+                    let pos = tabs[0].1.center();
+                    render(vec![egui::Event::PointerMoved(pos)]);
+                    for pressed in [true, false] {
+                        render(vec![egui::Event::PointerButton {
+                            pos,
+                            button: egui::PointerButton::Primary,
+                            pressed,
+                            modifiers: egui::Modifiers::NONE,
+                        }]);
+                    }
+                    render(Vec::new());
+                }
+                let (recipe, recipe_clip) = ctx
+                    .data_mut(|data| {
+                        data.get_temp::<(Rect, Rect)>(egui::Id::new("layer-recipe-test-rect"))
+                    })
+                    .expect("basic layer recipe geometry");
+                assert!(
+                    recipe.top() >= recipe_clip.top() && recipe.bottom() <= recipe_clip.bottom(),
+                    "{language:?} {size:?}: recipe {recipe:?}, clip {recipe_clip:?}"
+                );
             }
         }
     }
@@ -2934,9 +2959,12 @@ mod tests {
                     .unwrap()
                 };
                 let button = optimization();
-                let automation = || ctx.data_mut(|data| {
-                    data.get_temp::<Rect>(egui::Id::new("processing-automation"))
-                }).unwrap();
+                let automation = || {
+                    ctx.data_mut(|data| {
+                        data.get_temp::<Rect>(egui::Id::new("processing-automation"))
+                    })
+                    .unwrap()
+                };
                 let actions = automation();
                 assert_eq!(actions.size(), button.0.size());
                 assert_eq!(actions.top(), button.0.top());

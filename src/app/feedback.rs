@@ -303,26 +303,28 @@ impl Studio {
                         ui.label(localization::text(ctx, "feedback.working"));
                     });
                 }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if busy {
-                        if ui
-                            .button(localization::text(ctx, "settings_cancel"))
-                            .clicked()
-                        {
-                            if let Some(job) = &self.feedback.job {
-                                job.cancel();
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if busy {
+                            if ui
+                                .button(localization::text(ctx, "settings_cancel"))
+                                .clicked()
+                            {
+                                if let Some(job) = &self.feedback.job {
+                                    job.cancel();
+                                }
                             }
+                        } else {
+                            export = ui
+                                .add_enabled(
+                                    !self.feedback.description.trim().is_empty()
+                                        && self.feedback.description.len() <= 16 * 1024,
+                                    egui::Button::new(localization::text(ctx, "feedback.save")),
+                                )
+                                .clicked();
+                            close = ui.button(localization::text(ctx, "close")).clicked();
                         }
-                    } else {
-                        export = ui
-                            .add_enabled(
-                                !self.feedback.description.trim().is_empty()
-                                    && self.feedback.description.len() <= 16 * 1024,
-                                egui::Button::new(localization::text(ctx, "feedback.save")),
-                            )
-                            .clicked();
-                        close = ui.button(localization::text(ctx, "close")).clicked();
-                    }
+                    });
                 });
             });
         if response.should_close() || close {

@@ -449,6 +449,7 @@ impl Studio {
         ctx.set_visuals(egui::Visuals::light());
         ctx.all_styles_mut(|style| {
             style.spacing.item_spacing = Vec2::new(10., 8.);
+            style.spacing.interact_size.y = form_controls::FIELD_HEIGHT;
             style.spacing.button_padding = Vec2::new(12., 7.);
             style.visuals.selection.bg_fill = BLUE;
             style.visuals.selection.stroke = Stroke::new(1., Color32::WHITE);

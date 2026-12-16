@@ -1091,6 +1091,54 @@ mod tests {
     }
 
     #[test]
+    fn short_windows_keep_dialogs_and_layer_preset_commands_inside_the_viewport() {
+        for name in ["box", "carton", "feedback", "presets"] {
+            let ctx = egui::Context::default();
+            let mut app = Studio::initialize(&ctx, true, None);
+            let _ = ctx.run(Default::default(), |_| {});
+            match name {
+                "box" => app.begin_box_editor(&ctx),
+                "carton" => app.open_carton_editor(&ctx),
+                "feedback" => app.open_feedback(),
+                _ => app
+                    .open_diagnostic_dialog(
+                        &ctx,
+                        &serde_json::json!({"dialog":"layer_editor","layer":0,"section":"presets"}),
+                    )
+                    .unwrap(),
+            }
+            for size in [egui::vec2(1366., 688.), egui::vec2(900., 450.)] {
+                let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+                for _ in 0..3 {
+                    let _ = ctx.run(
+                        egui::RawInput {
+                            screen_rect: Some(screen),
+                            ..Default::default()
+                        },
+                        |ctx| match name {
+                            "feedback" => app.feedback_modal(ctx),
+                            "presets" => app.layer_editor_modal(ctx),
+                            _ => app.box_window(ctx),
+                        },
+                    );
+                }
+                ctx.memory(|memory| {
+                    let mut count = 0;
+                    for layer in memory.areas().visible_layer_ids() {
+                        if let Some(rect) = memory.area_rect(layer.id) {
+                            if rect != screen && rect.width() > 150. && rect.height() > 65. {
+                                assert!(screen.expand(1.).contains_rect(rect), "{name} {rect:?}");
+                                count += 1;
+                            }
+                        }
+                    }
+                    assert!(count >= if name == "presets" { 2 } else { 1 }, "{name}");
+                });
+            }
+        }
+    }
+
+    #[test]
     fn dialog_commands_open_a_draft_and_never_change_the_document_684() {
         let dir = tempfile::tempdir().unwrap();
         let ctx = egui::Context::default();

@@ -379,7 +379,7 @@ impl Studio {
                     ui,
                     &code,
                     color,
-                    Vec2::new(44., 28.),
+                    Vec2::new(44., form_controls::FIELD_HEIGHT),
                     *destination == Some(target),
                 );
                 #[cfg(test)]

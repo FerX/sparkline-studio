@@ -508,47 +508,31 @@ impl CalibrationEditor {
     /// One header line: the title with its command on the left and the single
     /// preset control at the right, all as tall as a button.
     fn header(&mut self, ui: &mut egui::Ui, width: f32, preferences: &mut Preferences) {
-        let row_height = (ui.text_style_height(&egui::TextStyle::Button)
-            + 2. * ui.spacing().button_padding.y)
-            .max(ui.spacing().interact_size.y)
-            .max(ui.text_style_height(&egui::TextStyle::Heading));
-        let preset_width = super::preset_controls::PRESET_MENU_WIDTH;
-        let heading_width = width - preset_width - ui.spacing().item_spacing.x;
-        ui.horizontal_top(|ui| {
-            ui.spacing_mut().interact_size.y = row_height;
-            ui.allocate_ui_with_layout(
-                Vec2::new(heading_width, row_height),
-                egui::Layout::left_to_right(egui::Align::Center),
-                |ui| {
-                    ui.set_min_width(heading_width);
-                    ui.heading(tr(ui.ctx(), "lab.title"));
-                    if let Some(saved) = &self.saved_source {
-                        if ui
-                            .add_enabled(
-                                saved.config == self.config,
-                                egui::Button::new(tr(ui.ctx(), "lab.results.open")),
-                            )
-                            .clicked()
-                        {
-                            self.results_editor = Some(results::ResultsEditor::new(saved.clone()));
-                        }
-                    }
-                },
-            );
-            ui.allocate_ui_with_layout(
-                Vec2::new(preset_width, 0.),
-                egui::Layout::top_down(egui::Align::Min),
-                |ui| {
-                    // A draft with a rejected range can be neither saved nor
-                    // replaced until the range is repaired.
-                    let valid = !self.sweep_inputs.invalid(&self.config);
-                    let reason = tr(ui.ctx(), "lab.presets_invalid_test");
-                    ui.add_enabled_ui(valid, |ui| self.preset_controls(ui, preferences))
-                        .response
-                        .on_disabled_hover_text(reason);
-                },
-            );
-        });
+        let saved = self.saved_source.as_ref().map(|s| s.config == self.config);
+        let mut open_results = false;
+        super::form_controls::preset_header(
+            ui,
+            width,
+            |ui| {
+                ui.heading(tr(ui.ctx(), "lab.title"));
+                if let Some(enabled) = saved {
+                    open_results = ui
+                        .add_enabled(enabled, egui::Button::new(tr(ui.ctx(), "lab.results.open")))
+                        .clicked();
+                }
+            },
+            |ui| {
+                // Invalid sweeps cannot be saved or replaced until repaired.
+                let valid = !self.sweep_inputs.invalid(&self.config);
+                let reason = tr(ui.ctx(), "lab.presets_invalid_test");
+                ui.add_enabled_ui(valid, |ui| self.preset_controls(ui, preferences))
+                    .response
+                    .on_disabled_hover_text(reason);
+            },
+        );
+        if open_results {
+            self.results_editor = self.saved_source.clone().map(results::ResultsEditor::new);
+        }
     }
 
     fn preset_controls(&mut self, ui: &mut egui::Ui, preferences: &mut Preferences) {

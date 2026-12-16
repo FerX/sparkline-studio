@@ -503,21 +503,8 @@ impl CartonEditor {
         self.poll(ctx);
         self.page_size = source.active_page_record().ok().map(|page| page.size);
         let mut action = CartonAction::None;
-        let viewport = ctx.screen_rect().size();
         let fullscreen = review_window::fullscreen(ctx);
-        // The same window as the rectangular box: the type selector switches
-        // the content, not the frame.
-        let (width, height) = if fullscreen {
-            (
-                (viewport.x - 48.0).max(760.0),
-                (viewport.y - 48.0).max(520.0),
-            )
-        } else {
-            (
-                (viewport.x - 48.0).clamp(760.0, 1120.0),
-                (viewport.y - 48.0).clamp(520.0, 740.0),
-            )
-        };
+        let (width, height) = review_window::dimensions(ctx.screen_rect().size(), fullscreen);
         let title = tr(ctx, "box.title");
         let response = crate::app::form_controls::named_dialog(
             ctx,
@@ -530,9 +517,7 @@ impl CartonEditor {
                 ui.set_width(width);
                 ui.set_height(height);
                 let busy = self.publication_job.is_some();
-                let row_height = (ui.text_style_height(&egui::TextStyle::Button)
-                    + 2. * ui.spacing().button_padding.y)
-                    .max(ui.spacing().interact_size.y);
+                let row_height = crate::app::form_controls::header_height(ui);
                 ui.add_enabled_ui(!busy, |ui| {
                     ui.horizontal_top(|ui| {
                         ui.spacing_mut().interact_size.y = row_height;
@@ -540,7 +525,7 @@ impl CartonEditor {
                         let preset_width = crate::app::preset_controls::PRESET_MENU_WIDTH;
                         let heading_width = width - preset_width - row_height - 2. * gap;
                         ui.allocate_ui_with_layout(
-                            Vec2::new(heading_width, 0.),
+                            Vec2::new(heading_width, row_height),
                             egui::Layout::left_to_right(egui::Align::Center),
                             |ui| {
                                 ui.set_min_width(heading_width);

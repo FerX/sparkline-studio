@@ -7,7 +7,7 @@ pub(super) const ICON_GAP: f32 = 6.;
 pub(super) const PADDING_X: f32 = 6.;
 
 pub(super) fn apply(ui: &mut egui::Ui) {
-    let font = FontId::proportional(13.);
+    let font = FontId::proportional(super::typography::BODY_SIZE);
     let style = ui.style_mut();
     style.override_font_id = Some(font.clone());
     style.text_styles.insert(TextStyle::Button, font.clone());

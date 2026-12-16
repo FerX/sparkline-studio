@@ -4,6 +4,16 @@ use super::{tr, BoxEditor};
 use crate::app::icons;
 use eframe::egui::{self, Sense, Vec2};
 
+pub(super) fn dimensions(viewport: Vec2, fullscreen: bool) -> (f32, f32) {
+    let width = (viewport.x - 48.0).max(760.0);
+    let height = (viewport.y - 48.0).max(0.0);
+    if fullscreen {
+        (width, height)
+    } else {
+        (width.min(1120.0), height.min(740.0))
+    }
+}
+
 impl BoxEditor {
     /// The line between the settings and the review columns.
     pub(super) fn review_divider(&mut self, ui: &mut egui::Ui, body_height: f32) {

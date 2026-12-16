@@ -7,6 +7,9 @@
 use eframe::egui::{self, FontData, FontDefinitions, FontFamily, FontId, TextStyle};
 use std::{collections::BTreeMap, sync::Arc};
 
+pub(super) const BODY_SIZE: f32 = 13.;
+pub(super) const PANEL_TITLE_SIZE: f32 = 15.;
+
 const UI_FONT_NAME: &str = "SparkLine UI Roboto Regular";
 const UI_FONT_BYTES: &[u8] = include_bytes!("../../assets/fonts/text/Roboto-Regular.ttf");
 const UI_BOLD_NAME: &str = "SparkLine UI Roboto Bold";
@@ -68,9 +71,9 @@ fn text_styles() -> BTreeMap<TextStyle, FontId> {
     use FontFamily::{Monospace, Proportional};
 
     [
-        (TextStyle::Small, FontId::new(10.0, Proportional)),
-        (TextStyle::Body, FontId::new(13.0, Proportional)),
-        (TextStyle::Button, FontId::new(13.0, Proportional)),
+        (TextStyle::Small, FontId::new(11.0, Proportional)),
+        (TextStyle::Body, FontId::new(BODY_SIZE, Proportional)),
+        (TextStyle::Button, FontId::new(BODY_SIZE, Proportional)),
         (TextStyle::Heading, FontId::new(18.0, bold_family())),
         (TextStyle::Monospace, FontId::new(12.0, Monospace)),
     ]
@@ -140,7 +143,7 @@ mod tests {
         let styles = text_styles();
         assert_eq!(styles[&TextStyle::Body], FontId::proportional(13.0));
         assert_eq!(styles[&TextStyle::Button], FontId::proportional(13.0));
-        assert_eq!(styles[&TextStyle::Small], FontId::proportional(10.0));
+        assert_eq!(styles[&TextStyle::Small], FontId::proportional(11.0));
         assert_eq!(
             styles[&TextStyle::Heading],
             FontId::new(18.0, bold_family())

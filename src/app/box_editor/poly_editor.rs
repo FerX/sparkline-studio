@@ -783,6 +783,7 @@ impl Studio {
             ui.set_width(size.x);
             ui.set_height(size.y);
             ui.add_enabled_ui(!busy, |ui| {
+                ui.spacing_mut().interact_size.y = crate::app::form_controls::header_height(ui);
                 ui.horizontal_wrapped(|ui| {
                     ui.heading(&title);
                     ui.add_space(super::HEADER_GROUP_GAP);

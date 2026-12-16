@@ -5,6 +5,8 @@
 //! cancellable and revision guarded; only a reviewed proposal can be published.
 
 mod carton_editor;
+mod type_picker;
+use type_picker::box_type_selector;
 mod poly_editor;
 pub(super) use poly_editor::PolyEditor;
 mod compartment_dimensions;
@@ -696,21 +698,8 @@ impl BoxEditor {
             }
         }
         let mut action = BoxAction::None;
-        let viewport = ctx.screen_rect().size();
-        // Full screen fills the program window up to the shared margin; the
-        // normal size keeps its limits.
         let fullscreen = review_window::fullscreen(ctx);
-        let (width, height) = if fullscreen {
-            (
-                (viewport.x - 48.0).max(760.0),
-                (viewport.y - 48.0).max(520.0),
-            )
-        } else {
-            (
-                (viewport.x - 48.0).clamp(760.0, 1120.0),
-                (viewport.y - 48.0).clamp(520.0, 740.0),
-            )
-        };
+        let (width, height) = review_window::dimensions(ctx.screen_rect().size(), fullscreen);
         let title = tr(ctx, "box.title");
         let response =
             super::form_controls::named_dialog(ctx, egui::Id::new("box-designer"), &title, |ui| {
@@ -724,16 +713,14 @@ impl BoxEditor {
                         // One header line. Every control is as tall as a button, so
                         // title, captions, selectors and actions share one centre
                         // line instead of each sitting at its own height.
-                        let row_height = (ui.text_style_height(&egui::TextStyle::Button)
-                            + 2. * ui.spacing().button_padding.y)
-                            .max(ui.spacing().interact_size.y);
+                        let row_height = crate::app::form_controls::header_height(ui);
                         let gap = ui.spacing().item_spacing.x;
                         let preset_width = super::preset_controls::PRESET_MENU_WIDTH;
                         let heading_width = width - preset_width - 2. * row_height - 3. * gap;
                         ui.horizontal_top(|ui| {
                             ui.spacing_mut().interact_size.y = row_height;
                             ui.allocate_ui_with_layout(
-                                Vec2::new(heading_width, 0.),
+                                Vec2::new(heading_width, row_height),
                                 egui::Layout::top_down(egui::Align::Min),
                                 |ui| {
                                     ui.set_min_width(heading_width);
@@ -3302,30 +3289,6 @@ impl BoxType {
             Self::Polyhedra => "poly.title",
         }
     }
-}
-
-/// The type selector shared by both sides of the Box Designer. Returns the
-/// other type when the operator picks it.
-fn box_type_selector(ui: &mut egui::Ui, current: BoxType) -> Option<BoxType> {
-    let caption = ui.label(tr(ui.ctx(), "box.type"));
-    let shown = tr(ui.ctx(), current.key());
-    let mut picked = current;
-    let selector = egui::ComboBox::from_id_salt("box-type")
-        .selected_text(&shown)
-        .show_ui(ui, |ui| {
-            let mut chosen = false;
-            for box_type in [
-                BoxType::Rectangular,
-                BoxType::FoldingCarton,
-                BoxType::Polyhedra,
-            ] {
-                let label = tr(ui.ctx(), box_type.key());
-                chosen |= ui.selectable_value(&mut picked, box_type, label).clicked();
-            }
-            chosen
-        });
-    super::form_controls::finish_combo_choice(selector, caption.id, &shown);
-    (picked != current).then_some(picked)
 }
 
 /// A captioned selector on the same label and field columns as `numeric_row`.

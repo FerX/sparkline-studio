@@ -627,7 +627,7 @@ pub(super) fn panel(ui: &mut Ui, input: PanelInput<'_>, state: &mut DisplayState
         .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing = Vec2::new(8., 4.);
-            ui.spacing_mut().interact_size.y = 22.;
+            super::form_controls::compact_fields(ui);
             // Values stop short of the floating scroll bar.
             ui.set_max_width(ui.available_width() - 6.);
             super::form_controls::section_title(ui, tr(&ctx, "preview_ui.layers"));

@@ -9,7 +9,7 @@ use crate::app::{
 use crate::document::{ProcessingStage, MAX_PROCESSING_STAGES};
 use eframe::egui::{self, Align, Layout, Ui, Vec2};
 
-/// Every field of the form, names and preset selector included, shares one width.
+/// Every field of the form, including names, shares one width.
 /// Widest a field grows when the dialog has room.
 pub(super) const FIELD_WIDTH: f32 = 200.;
 /// Field width when room is short; two columns are judged at this width.
@@ -18,14 +18,11 @@ pub(super) const FIELD_GAP: f32 = 12.;
 pub(super) const FORM_INSET: i8 = 8;
 /// Content width of the Layers dialog: the layer list plus two label/field pairs.
 const LAYERS_CONTENT_WIDTH: f32 = 880.;
-/// Narrowest useful preset control on the layer setup row.
-const PRESET_ROW_MIN_WIDTH: f32 = 110.;
 const LAYER_LIST_WIDTH: f32 = 132.;
 /// Badge-only list for a dialog too narrow to give the names a column.
 const COMPACT_LAYER_LIST_WIDTH: f32 = 76.;
 const LAYER_BADGE_SIZE: Vec2 = Vec2::new(40., 24.);
 const COMPACT_LAYER_BADGE_SIZE: Vec2 = Vec2::new(52., 28.);
-const SETUP_ROW_HEIGHT: f32 = 30.;
 const SETUP_LABEL_WIDTH: f32 = 96.;
 const GLOBAL_PASS_WIDTH: f32 = 72.;
 const NAME_MARGIN: egui::Margin = egui::Margin::symmetric(4, 2);
@@ -180,7 +177,23 @@ impl LayerEditor {
         if self.recipe_only {
             ui.set_min_height(size.y);
         }
-        ui.heading(title);
+        let preset = if self.recipe_only {
+            ui.heading(title);
+            None
+        } else {
+            form_controls::preset_header(
+                ui,
+                size.x,
+                |ui| {
+                    let _heading = ui.heading(title);
+                    #[cfg(test)]
+                    ui.ctx().data_mut(|d| {
+                        d.insert_temp(egui::Id::new("layer-heading-test"), _heading.rect)
+                    });
+                },
+                |ui| self.preset_controls(ui),
+            )
+        };
         ui.add_space(4.);
         let issue = self.validation_error();
         let show_error = self.error_banner(ui, issue.as_ref());
@@ -196,7 +209,6 @@ impl LayerEditor {
 
         let footer = EditorFooter::reserve(ui);
         let mut body = footer.body(ui);
-        let mut preset = None;
         let mut divider = None;
         body.horizontal_top(|ui| {
             if !self.recipe_only {
@@ -237,10 +249,6 @@ impl LayerEditor {
                             .inner_margin(egui::Margin::symmetric(FORM_INSET, 0))
                             .show(ui, |ui| {
                                 if reference {
-                                    if !self.recipe_only {
-                                        preset = self.recipe_presets(ui, axis);
-                                        ui.separator();
-                                    }
                                     reference_layer(ui, &mut self.drafts[self.selected], axis);
                                 } else if self.recipe_only {
                                     global_passes(
@@ -250,7 +258,7 @@ impl LayerEditor {
                                         Some(axis),
                                     );
                                 } else {
-                                    preset = self.layer_setup_row(ui, field, axis);
+                                    self.layer_setup_row(ui, field, axis);
                                 }
                             });
                         if reference {
@@ -339,19 +347,10 @@ impl LayerEditor {
         jump
     }
 
-    /// Name, output, global passes and the preset control on one row. The
-    /// preset control has no caption here: it names itself when free.
-    fn layer_setup_row(
-        &mut self,
-        ui: &mut Ui,
-        reveal: Option<&FocusRequest>,
-        axis: FieldAxis,
-    ) -> Option<ProgramPreset> {
-        self.preset_state.set_caption_width(None);
+    fn layer_setup_row(&mut self, ui: &mut Ui, reveal: Option<&FocusRequest>, axis: FieldAxis) {
         ui.scope(|ui| {
             form_controls::outline_editable_controls(ui);
-            ui.spacing_mut().interact_size.y = SETUP_ROW_HEIGHT;
-            // The checkbox starts where the second parameter column starts.
+            form_controls::compact_fields(ui);
             ui.spacing_mut().item_spacing.x = FIELD_GAP;
             ui.horizontal_wrapped(|ui| {
                 layer_metadata(
@@ -359,48 +358,10 @@ impl LayerEditor {
                     &mut self.drafts[self.selected],
                     reveal,
                     axis,
-                    PRESET_ROW_MIN_WIDTH + FIELD_GAP,
                     self.air_available,
                 );
-                // What the row leaves, up to the widest field. A row with
-                // less than a usable control moves it to a line of its own.
-                let mut room = ui.available_size_before_wrap().x;
-                if room < PRESET_ROW_MIN_WIDTH {
-                    ui.end_row();
-                    room = ui.available_size_before_wrap().x;
-                }
-                let width = room.min(FIELD_WIDTH);
-                self.preset_state.set_selector_width(Some(width));
-                self.preset_controls(ui)
-            })
-            .inner
-        })
-        .inner
-    }
-
-    fn recipe_presets(&mut self, ui: &mut Ui, axis: FieldAxis) -> Option<ProgramPreset> {
-        // The shared preset row draws its caption in this form's label column
-        // and its selector at this form's field width.
-        self.preset_state.set_caption_width(Some(axis.0));
-        self.preset_state.set_selector_width(Some(FIELD_MIN_WIDTH));
-        ui.scope(|ui| {
-            ui.spacing_mut().interact_size.y = SETUP_ROW_HEIGHT;
-            ui.spacing_mut().item_spacing.x = FIELD_GAP;
-            ui.with_layout(
-                Layout::left_to_right(Align::Min).with_main_wrap(true),
-                |ui| {
-                    let width = ui.available_size_before_wrap().x;
-                    ui.allocate_ui_with_layout(
-                        Vec2::new(width, SETUP_ROW_HEIGHT),
-                        Layout::top_down(Align::Min),
-                        |ui| self.preset_controls(ui),
-                    )
-                    .inner
-                },
-            )
-            .inner
-        })
-        .inner
+            });
+        });
     }
 
     fn layer_list(&mut self, ui: &mut egui::Ui, reveal: bool, named: bool) {
@@ -702,13 +663,11 @@ fn name_field(
 }
 
 /// The name, output and global-pass controls, added to the caller's row.
-/// `trailing` is the width the caller still needs on the same row.
 fn layer_metadata(
     ui: &mut Ui,
     draft: &mut LayerDraft,
     reveal: Option<&FocusRequest>,
     axis: FieldAxis,
-    trailing: f32,
     air_available: bool,
 ) {
     let available = ui.available_width();
@@ -724,11 +683,14 @@ fn layer_metadata(
             .layer
             .palette_key
             .is_some_and(crate::palette::PaletteKey::is_tool);
+    // Keep the column gap after the name. Use the tighter option spacing
+    // between adjacent checkboxes and the pass group.
+    const OPTION_GAP: f32 = 8.;
     let extra = if show_air {
         text_width(ui, egui::TextStyle::Body, tr(ui.ctx(), "auto.short"))
             + spacing.icon_width
             + spacing.icon_spacing
-            + spacing.item_spacing.x
+            + OPTION_GAP
     } else {
         0.
     };
@@ -738,9 +700,9 @@ fn layer_metadata(
         - FIELD_GAP
         - output_width
         - global_pass_group_width(ui, None)
-        - trailing
-        - 2. * spacing.item_spacing.x)
-        .clamp(112., FIELD_WIDTH);
+        - spacing.item_spacing.x
+        - OPTION_GAP)
+        .clamp(112., axis.fitted(available).field());
     let _name = name_field(
         ui,
         "layer_editor.name",
@@ -748,6 +710,7 @@ fn layer_metadata(
         name_width,
         axis,
     );
+    ui.spacing_mut().item_spacing.x = OPTION_GAP;
     let _output = ui.checkbox(&mut draft.layer.enabled, output_text);
     if show_air {
         ui.checkbox(&mut draft.layer.air_assist, tr(ui.ctx(), "auto.short"))
@@ -836,7 +799,7 @@ pub(super) fn stage_header(
 ) {
     ui.scope(|ui| {
         form_controls::outline_editable_controls(ui);
-        ui.spacing_mut().interact_size.y = SETUP_ROW_HEIGHT;
+        form_controls::compact_fields(ui);
         // The checkbox starts where the second parameter column starts.
         ui.spacing_mut().item_spacing.x = FIELD_GAP;
         ui.horizontal_wrapped(|ui| {

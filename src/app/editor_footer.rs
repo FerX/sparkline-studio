@@ -1,5 +1,5 @@
 //! Reserve footer space before controls; draw current action eligibility afterward.
-use super::{localization, BLUE};
+use super::{form_controls::ACTION_HEIGHT, localization, BLUE};
 use eframe::egui::{self, Align, Color32, Layout, Rect, Ui, UiBuilder, Vec2};
 
 pub(super) struct EditorFooter {
@@ -15,7 +15,8 @@ pub(super) struct Actions {
 impl EditorFooter {
     pub fn reserve(ui: &mut Ui) -> Self {
         let available = ui.available_rect_before_wrap();
-        let height = (ui.spacing().interact_size.y.max(32.) + 12.).min(ui.clip_rect().height());
+        let height =
+            (ui.spacing().interact_size.y.max(ACTION_HEIGHT) + 12.).min(ui.clip_rect().height());
         let rect = Rect::from_min_max(
             available.left_bottom() - Vec2::new(0., height),
             available.right_bottom(),
@@ -34,7 +35,7 @@ impl EditorFooter {
     pub fn below<R>(ui: &mut Ui, add_actions: impl FnOnce(Self, &mut Ui) -> R) -> R {
         let size = Vec2::new(
             ui.available_width(),
-            ui.spacing().interact_size.y.max(32.) + 12.,
+            ui.spacing().interact_size.y.max(ACTION_HEIGHT) + 12.,
         );
         ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
             ui.set_min_size(size);
@@ -86,7 +87,7 @@ impl EditorFooter {
         row.set_clip_rect(self.clip);
         let cancel = row
             .add_sized(
-                [100., 32.],
+                [100., ACTION_HEIGHT],
                 egui::Button::new(localization::text(row.ctx(), "settings_cancel")),
             )
             .clicked();
@@ -96,7 +97,7 @@ impl EditorFooter {
             forward = ui
                 .add_enabled_ui(enabled, |ui| {
                     ui.add_sized(
-                        [180., 32.],
+                        [180., ACTION_HEIGHT],
                         egui::Button::new(egui::RichText::new(next).color(Color32::WHITE))
                             .fill(BLUE),
                     )
@@ -107,7 +108,7 @@ impl EditorFooter {
             back = ui
                 .add_enabled_ui(previous, |ui| {
                     ui.add_sized(
-                        [100., 32.],
+                        [100., ACTION_HEIGHT],
                         egui::Button::new(localization::text(ui.ctx(), "variable.flow.back")),
                     )
                 })
@@ -126,7 +127,10 @@ impl EditorFooter {
         reason: Option<&str>,
     ) -> bool {
         let width = ((self.rect.width() - 240.) * 0.5 - 16.).clamp(0., 150.);
-        let rect = Rect::from_min_size(self.rect.min + Vec2::new(2., 6.), Vec2::new(width, 32.));
+        let rect = Rect::from_min_size(
+            self.rect.min + Vec2::new(2., 6.),
+            Vec2::new(width, ACTION_HEIGHT),
+        );
         self.secondary_at(ui, label, enabled, reason, rect)
     }
     /// Align a secondary command with its parameter column, preserving the footer.
@@ -140,7 +144,7 @@ impl EditorFooter {
         let width = ((self.rect.width() - 240.) * 0.5 - 16.).clamp(0., 150.);
         let rect = Rect::from_min_size(
             egui::pos2(center_x - width * 0.5, self.rect.top() + 6.),
-            Vec2::new(width, 32.),
+            Vec2::new(width, ACTION_HEIGHT),
         );
         self.secondary_at(ui, label, enabled, None, rect)
     }
@@ -160,7 +164,7 @@ impl EditorFooter {
         child.set_clip_rect(self.clip);
         child
             .add_enabled_ui(enabled, |ui| {
-                ui.add_sized([rect.width(), 32.], egui::Button::new(label))
+                ui.add_sized([rect.width(), ACTION_HEIGHT], egui::Button::new(label))
             })
             .inner
             .on_disabled_hover_text(reason.unwrap_or_default())
@@ -301,14 +305,17 @@ impl EditorFooter {
         let total = cancel_width + apply_width + gap;
         row.add_space(((available - total) * 0.5).max(0.));
         let cancel_response = row
-            .add_sized([cancel_width, 32.], egui::Button::new(&cancel_label))
+            .add_sized(
+                [cancel_width, ACTION_HEIGHT],
+                egui::Button::new(&cancel_label),
+            )
             .on_hover_text(cancel);
         let mut rects = vec![cancel_response.rect];
         let applied = apply.is_some_and(|(label, enabled)| {
             let response = row
                 .add_enabled_ui(enabled, |ui| {
                     ui.add_sized(
-                        [apply_width, 32.],
+                        [apply_width, ACTION_HEIGHT],
                         egui::Button::new(egui::RichText::new(label).color(Color32::WHITE))
                             .fill(color),
                     )

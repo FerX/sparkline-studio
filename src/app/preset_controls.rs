@@ -22,7 +22,7 @@ pub(super) const PRESET_SELECTOR_WIDTH: f32 = 180.;
 pub(super) const PRESET_MENU_WIDTH: f32 = 190.;
 /// The list is at least this wide so commands and the name form fit.
 const PRESET_MENU_LIST_WIDTH: f32 = 240.;
-/// Only the preset names scroll; the commands stay in view.
+/// Keep commands visible while scrolling names whenever space permits.
 const PRESET_MENU_NAMES_HEIGHT: f32 = 230.;
 /// In a short window the names give up height down to this, about two rows.
 const PRESET_MENU_NAMES_MIN_HEIGHT: f32 = 72.;
@@ -43,7 +43,6 @@ pub(super) struct PresetControlsState {
     name_draft: String,
     name_focus_pending: bool,
     inline_name: bool,
-    caption_width: Option<f32>,
     selector_width: Option<f32>,
     error: Option<String>,
     /// One selector whose list also holds the commands.
@@ -64,11 +63,6 @@ pub(super) struct PresetControlsState {
 }
 
 impl PresetControlsState {
-    /// Place the caption in the host form's label column, left-aligned.
-    pub(super) fn set_caption_width(&mut self, width: Option<f32>) {
-        self.caption_width = width;
-    }
-
     /// Give the selector the host form's field width instead of the default.
     pub(super) fn set_selector_width(&mut self, width: Option<f32>) {
         self.selector_width = width;
@@ -249,21 +243,9 @@ where
                 if row_tail.is_some() {
                     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                 }
-                let caption = match state.caption_width {
-                    Some(width) => {
-                        ui.allocate_ui_with_layout(
-                            egui::vec2(width, ui.spacing().interact_size.y),
-                            egui::Layout::left_to_right(egui::Align::Center),
-                            |ui| {
-                                ui.set_width(width);
-                                ui.label(tr(language, "preset"))
-                            },
-                        )
-                        .inner
-                    }
-                    None => ui.label(tr(language, "preset")),
-                }
-                .on_hover_text(tr(language, "preset_storage_note"));
+                let caption = ui
+                    .label(tr(language, "preset"))
+                    .on_hover_text(tr(language, "preset_storage_note"));
                 let selector_width = if state.inline_name {
                     let actions_width = if compact { 72. } else { 174. };
                     (ui.available_size_before_wrap().x
@@ -625,15 +607,7 @@ where
             }
             let modified = matches!((&state.baseline, &current), (Some(a), Some(b)) if a != b);
             let visible = if state.selected.is_empty() {
-                // Without a caption beside it the control names itself.
-                tr(
-                    language,
-                    if state.caption_width.is_some() {
-                        "preset_custom"
-                    } else {
-                        "preset"
-                    },
-                )
+                tr(language, "preset")
             } else if modified {
                 format!("• {}", state.selected)
             } else {
@@ -641,17 +615,6 @@ where
             };
             let mut close = false;
             let row = ui.horizontal(|ui| {
-                let caption = state.caption_width.map(|width| {
-                    ui.allocate_ui_with_layout(
-                        egui::vec2(width, ui.spacing().interact_size.y),
-                        egui::Layout::left_to_right(egui::Align::Center),
-                        |ui| {
-                            ui.set_width(width);
-                            ui.label(tr(language, "preset"))
-                        },
-                    )
-                    .inner
-                });
                 let width = state
                     .selector_width
                     .unwrap_or(PRESET_MENU_WIDTH)
@@ -687,14 +650,13 @@ where
                         .max(ui.ctx().screen_rect().left())
                         .min(anchor.rect.min.x);
                 }
-                egui::popup::popup_below_widget(
+                bounded_preset_popup(
                     ui,
                     popup,
                     &anchor,
-                    egui::popup::PopupCloseBehavior::CloseOnClickOutside,
+                    // Preserve the selector width when the menu needs a scrollbar.
+                    inner,
                     |ui| {
-                        ui.set_min_width(PRESET_MENU_LIST_WIDTH);
-                        ui.set_max_width(inner);
                         #[cfg(test)]
                         {
                             let content = ui.max_rect();
@@ -902,21 +864,10 @@ where
                     })
                     .tap(|selector| {
                         let name = tr(language, "preset");
-                        match caption {
-                            Some(caption) => {
-                                super::form_controls::describe_combo(
-                                    selector.clone(),
-                                    caption.id,
-                                    &visible,
-                                );
-                            }
-                            None => {
-                                selector.ctx.accesskit_node_builder(selector.id, |node| {
-                                    node.set_label(name.as_str());
-                                    node.set_value(visible.as_str());
-                                });
-                            }
-                        }
+                        selector.ctx.accesskit_node_builder(selector.id, |node| {
+                            node.set_label(name.as_str());
+                            node.set_value(visible.as_str());
+                        });
                     });
                 (selector, popup)
             });
@@ -954,6 +905,34 @@ where
         .inner
     })
     .inner
+}
+
+/// Keep the entire menu reachable when even the commands alone exceed the screen.
+fn bounded_preset_popup(
+    ui: &egui::Ui,
+    popup: egui::Id,
+    anchor: &egui::Response,
+    width: f32,
+    contents: impl FnOnce(&mut egui::Ui),
+) {
+    egui::popup::popup_below_widget(
+        ui,
+        popup,
+        anchor,
+        egui::popup::PopupCloseBehavior::CloseOnClickOutside,
+        |ui| {
+            super::form_controls::compact_fields(ui);
+            let limit = (ui.ctx().screen_rect().height() - PRESET_MENU_SCREEN_MARGIN).max(1.);
+            // Let the popup move above its anchor before resorting to scrolling.
+            ui.set_max_height(limit);
+            ui.set_width(width);
+            egui::ScrollArea::vertical()
+                .id_salt(popup)
+                .max_height(limit)
+                .auto_shrink([false, true])
+                .show(ui, contents);
+        },
+    );
 }
 
 /// The closed control: a selector-shaped button with the value on the left
@@ -1681,7 +1660,6 @@ mod tests {
         let mut preferences = Preferences::default();
         let mut draft = Draft { value: 1. };
         let mut state = PresetControlsState::menu();
-        state.set_caption_width(Some(90.));
         state.reveal();
         let mut texts = Vec::new();
         for _ in 0..3 {
@@ -1735,7 +1713,7 @@ mod tests {
                 .unwrap_or_else(|| panic!("{text:?} is not shown in {texts:?}"))
                 .1
         };
-        // Beside a caption the free state reads Custom, not the caption again.
+        // The closed selector names itself above the list of commands.
         assert!(top(&en("preset")) <= top(&en("preset_custom")));
         assert!(top("Host entry") > top(&en("preset_delete")));
         assert!(top(&en("preset_delete")) > top(&en("preset_save_as")));

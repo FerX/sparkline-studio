@@ -182,6 +182,56 @@ pub(super) fn bounded_multiline(
 }
 
 pub(super) const FIELD_HEIGHT: f32 = 24.;
+pub(super) const ACTION_HEIGHT: f32 = 32.;
+pub(super) const WIDE_THRESHOLD: f32 = 1050.;
+const HEADER_HEIGHT: f32 = 40.;
+
+fn action_height(ui: &Ui) -> f32 {
+    (ui.text_style_height(&egui::TextStyle::Button) + 2. * ui.spacing().button_padding.y)
+        .max(ui.spacing().interact_size.y)
+        .max(ACTION_HEIGHT)
+}
+
+pub(super) fn header_height(ui: &Ui) -> f32 {
+    let natural = action_height(ui).max(ui.text_style_height(&egui::TextStyle::Heading));
+    if ui.ctx().screen_rect().width() >= WIDE_THRESHOLD {
+        natural.max(HEADER_HEIGHT)
+    } else {
+        natural
+    }
+}
+
+/// Keep the selector anchored outside the scrolling content. Only the
+/// header inherits the larger interaction height.
+pub(super) fn preset_header<R>(
+    ui: &mut Ui,
+    width: f32,
+    heading: impl FnOnce(&mut Ui),
+    preset: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    let height = header_height(ui);
+    let preset_width = super::preset_controls::PRESET_MENU_WIDTH.min(width * 0.45);
+    let heading_width = (width - preset_width - ui.spacing().item_spacing.x).max(1.);
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().interact_size.y = height;
+        ui.allocate_ui_with_layout(
+            egui::vec2(heading_width, height),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                ui.set_width(heading_width);
+                heading(ui);
+            },
+        );
+        ui.allocate_ui_with_layout(
+            egui::vec2(preset_width, height),
+            egui::Layout::top_down(egui::Align::Min),
+            preset,
+        )
+        .inner
+    })
+    .inner
+}
+
 pub(super) const LIGHT_CONTROL_BLUE: Color32 = Color32::from_rgb(0, 106, 143);
 pub(super) const LIGHT_TEXT_SELECTION_FILL: Color32 = Color32::from_rgb(160, 210, 235);
 
@@ -522,9 +572,7 @@ pub(super) fn exact_detail_body(ui: &mut Ui, id: impl std::hash::Hash, detail: &
 /// whole controls onto the next line.
 pub(super) fn toolbar_row<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     ui.scope(|ui| {
-        let row = (ui.text_style_height(&egui::TextStyle::Button)
-            + 2. * ui.spacing().button_padding.y)
-            .max(ui.spacing().interact_size.y);
+        let row = action_height(ui);
         ui.spacing_mut().interact_size.y = row;
         ui.spacing_mut().item_spacing = egui::vec2(8., 6.);
         ui.spacing_mut().slider_width = 96.;
