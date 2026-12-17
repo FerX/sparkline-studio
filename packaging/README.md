@@ -1,4 +1,4 @@
-# Packaging v0.2.0-beta.783
+# Packaging v0.2.0 Stable
 
 English · [Italiano](README.it.md)
 
@@ -10,8 +10,8 @@ network access.
 ```sh
 # macOS Apple Silicon
 python3 scripts/build-macos-app.py --target aarch64-apple-darwin --output "dist/arm/SparkLine Studio.app"
-python3 scripts/build-macos-dmg.py "dist/arm/SparkLine Studio.app" --output dist/arm/SparkLine-Studio-macOS-arm64-783.dmg
-bash packaging/portable-mac.sh "dist/arm/SparkLine Studio.app" dist/arm/SparkLine-Studio-macOS-arm64-783-Portable.zip
+python3 scripts/build-macos-dmg.py "dist/arm/SparkLine Studio.app" --output dist/arm/SparkLine-Studio-macOS-arm64-796.dmg
+bash packaging/portable-mac.sh "dist/arm/SparkLine Studio.app" dist/arm/SparkLine-Studio-macOS-arm64-796-Portable.zip
 # Windows x64, MinGW-w64 and 7-Zip
 python3 scripts/build-windows-app.py
 # Linux, native architecture

@@ -2,27 +2,27 @@
 
 [English](README.md) · Italiano
 
-**v0.2.0-beta.783** · Applicazione CAD per taglio e incisione laser su macOS, Windows e Linux.
+**v0.2.0 Stable · Build 796** · Applicazione CAD per taglio e incisione laser su macOS, Windows e Linux.
 
 Disegna o importa un progetto, genera scatole, disponi i pezzi sul foglio con il
 nesting e controlla l’anteprima. Le connessioni AI sono facoltative e il disegno
-funziona offline. La beta è in attesa di riscontri degli utenti. Conserva gli
+funziona offline. Conserva gli
 originali e verifica i livelli e le lavorazioni dopo ogni importazione.
 
 [Download](https://sparkline.studio/download/) · [Guida](https://sparkline.studio/) · [Mappa dei sorgenti](docs/README.it.md) · [Contributi](CONTRIBUTING.it.md) · [Sicurezza](SECURITY.it.md)
 
-**Prima di salvare** conserva gli originali. La beta 783 legge i progetti precedenti.
-Per tornare alla 770 usa una copia precedente al salvataggio in schema 39.
+**Prima di salvare** conserva gli originali. La build 796 salva con schema 40.
+La beta 783 non può riaprire questi file.
 
 Sotto Curve trovi **Incastri e giunzioni** e **Costruzioni CAD**. Premi **G**
 seguito da **F** per il pettine o **P** per una parallela. F3 attiva e disattiva
 gli agganci. Per le quote scegli **Misura → Oggetto**.
 
-[Verifiche della 783](docs/releases/783.it.md) · [Sorgenti della build](https://github.com/FerX/sparkline-studio/tree/v0.2.0-beta.783)
+[Note di rilascio](https://github.com/FerX/sparkline-studio/releases/tag/v0.2.0) · [Sorgenti della build](https://github.com/FerX/sparkline-studio/tree/v0.2.0)
 
 ![Disegno di una targa con orologio, testo e forme su un foglio di compensato](https://sparkline.studio/static/img/screens/it/light/main.jpg)
 
-## Prova la beta
+## Installa SparkLine Studio
 
 Scegli il DMG per macOS, Setup.exe per Windows x64 oppure DEB o AppImage per Linux.
 Per una copia portatile usa lo ZIP indicato come Portable su macOS e Windows
@@ -70,7 +70,7 @@ cargo +1.96.0-x86_64-pc-windows-gnu run --locked --target x86_64-pc-windows-gnu 
 
 La demo utilizza preferenze temporanee. Per importare PDF, usare script o
 dettatura compila il [pacchetto completo](packaging/README.it.md) con i processi
-di supporto. La versione di sviluppo 789 salva i file `.spark` nel contenitore 5
+di supporto. La build 796 salva i file `.spark` nel contenitore 5
 con schema 40. La beta 783 legge fino allo schema 39. Usa **Salva con nome**
 e conserva l’originale se vuoi riaprirlo con la beta.
 

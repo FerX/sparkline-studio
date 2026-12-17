@@ -2,27 +2,27 @@
 
 English · [Italiano](README.it.md)
 
-**v0.2.0-beta.783** · Desktop CAD for laser cutting and engraving on macOS, Windows and Linux.
+**v0.2.0 Stable · Build 796** · Desktop CAD for laser cutting and engraving on macOS, Windows and Linux.
 
 Draw or import artwork, design boxes, arrange parts with nesting and review the job
 preview. AI connections are optional. The drawing tools work offline.
-This beta needs user feedback. Keep original files and check imported layers and
+Keep original files and check imported layers and
 processing settings before use.
 
 [Downloads](https://sparkline.studio/en/download/) · [User guide](https://sparkline.studio/en/) · [Source map](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
-**Before saving**, keep your original projects. Beta 783 opens older projects.
-To return to 770, use a copy saved before upgrading to document schema 39.
+**Before saving**, keep your original projects. Build 796 writes schema 40.
+Beta 783 cannot reopen these files.
 
 Look below Curves for **Joinery** and **CAD construction**. Press **G** then
 **F** for a finger joint or **P** for a parallel line. F3 toggles snapping.
 Use **Measure → Object** for dimensions.
 
-[Beta 783 verification](docs/releases/783.md) · [Exact build source](https://github.com/FerX/sparkline-studio/tree/v0.2.0-beta.783)
+[Release notes](https://github.com/FerX/sparkline-studio/releases/tag/v0.2.0) · [Exact build source](https://github.com/FerX/sparkline-studio/tree/v0.2.0)
 
 ![Plywood layout with a clock face, lettering and vector shapes in SparkLine Studio](https://sparkline.studio/static/img/screens/en/light/main.jpg)
 
-## Try the beta
+## Install SparkLine Studio
 
 Choose the DMG for macOS, Setup.exe for Windows x64, or a DEB or AppImage for Linux.
 For a portable copy, use the ZIP marked Portable on macOS and Windows or the
@@ -70,7 +70,7 @@ cargo +1.96.0-x86_64-pc-windows-gnu run --locked --target x86_64-pc-windows-gnu 
 
 The demo uses a temporary preferences file. For PDF import, scripting or
 dictation, build a [complete package](packaging/README.md) with its workers.
-Development build 789 saves `.spark` files in container 5 with document
+Build 796 saves `.spark` files in container 5 with document
 schema 40. Beta 783 reads up to schema 39. Use **Save As** and keep the
 original if you need to reopen it in the beta.
 
