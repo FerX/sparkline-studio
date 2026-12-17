@@ -761,12 +761,14 @@ impl Studio {
         if discard {
             self.saved = self.doc.clone();
             self.unsaved_origin = false;
-            self.recovery.discard_current_after_review(recovery_integration::unix_ms_now());
+            self.recovery
+                .discard_current_after_review(recovery_integration::unix_ms_now());
         }
         if self.recovery.ready_to_close() {
             self.finish_close_request(ctx);
         } else {
-            self.recovery.request_clean_shutdown(recovery_integration::unix_ms_now());
+            self.recovery
+                .request_clean_shutdown(recovery_integration::unix_ms_now());
             ctx.request_repaint();
             self.notice = localization::text(ctx, "recovery.closing");
         }

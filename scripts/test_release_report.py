@@ -44,3 +44,14 @@ class ReleaseReportTests(unittest.TestCase):
         self.put("upload.json", {})
         with self.assertRaises(ValueError):
             summarize(self.root)
+
+    def test_stable_requires_matching_verified_version_and_publication(self):
+        evidence = json.loads((self.root / "verified.json").read_text())
+        live = json.loads((self.root / "live.json").read_text())
+        self.put("verified.json", dict(evidence, version="0.2.0", channel="stable"))
+        self.put("live.json", dict(live, tagName="v0.2.0", isPrerelease=False))
+        self.assertEqual(summarize(self.root)["tag"], "v0.2.0")
+        for tag, prerelease in [("v0.2.1", False), ("v0.2.0", True), ("v0.2.0-beta.770", True)]:
+            self.put("live.json", dict(live, tagName=tag, isPrerelease=prerelease))
+            with self.assertRaises(ValueError):
+                summarize(self.root)

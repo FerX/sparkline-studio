@@ -121,6 +121,30 @@ fn version(value: &str) -> Option<[u32; 3]> {
     parts.next().is_none().then_some(result)
 }
 
+/// Store packages must never start an externally staged build or contact the release feed.
+pub(crate) fn microsoft_store() -> bool {
+    (cfg!(target_os = "windows") || cfg!(debug_assertions))
+        && std::env::current_exe().is_ok_and(|exe| store_marker(&exe))
+}
+
+fn store_marker(exe: &std::path::Path) -> bool {
+    exe.with_file_name("microsoft-store.flag").is_file()
+}
+
+#[cfg(test)]
+#[test]
+fn store_channel_is_local_to_the_executable() {
+    let dir = tempfile::tempdir().unwrap();
+    let exe = dir.path().join("sparkline-studio.exe");
+    for name in ["managed.flag", "portable.flag"] {
+        std::fs::write(dir.path().join(name), []).unwrap();
+        assert!(!store_marker(&exe));
+    }
+    std::fs::write(dir.path().join("microsoft-store.flag"), b"1").unwrap();
+    assert!(store_marker(&exe));
+    assert!(!store_marker(&dir.path().join("other/app.exe")));
+}
+
 impl Policy {
     pub fn current() -> Result<Self> {
         #[derive(Deserialize)]

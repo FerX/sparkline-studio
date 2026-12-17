@@ -47,3 +47,22 @@ inside containers.
 Run `scripts/prepare_update.py prepare` on the extracted directory or macOS app
 bundle with its adjacent manifest. Official builds accept only updates signed by
 the project. This repository excludes private signing keys.
+
+## Microsoft Store (Windows x64)
+
+Use Python 3.11+, Pillow 9.1+ and the [Microsoft MSIX SDK](https://github.com/microsoft/msix-packaging)
+makemsix tool built with MSIX_PACK and XML validation. From the same checkout,
+run `python3 -B scripts/windows_store.py dist --preview` after building the
+normal Windows ZIP and its checksum. Supply the actual output directory in
+place of dist if necessary. Use `--sdk` to specify the path to makemsix.
+
+Never distribute the unsigned LOCAL-ONLY preview. For submission, use a
+clean checkout and replace `--preview` with `--identity /path/to/identity.json`.
+The external JSON object must contain exactly Name, Publisher, PublisherDisplayName
+from Partner Center product identity and DisplayName (reserved app name).
+Do not include credentials. The builder unpacks the unsigned MSIX and compares
+the payload with the staging directory. The Store version is 1.0.N.0, where N
+is BUILD_REVISION (1–65535). Increment N for each submission. The application
+keeps its Cargo version. The microsoft-store.flag file delegates updates to the
+Store. Test installation and upgrade on Windows and run the Windows App
+Certification Kit before submission. See the [Store readiness checklist](https://learn.microsoft.com/en-us/windows/apps/publish/store-readiness-checklist).

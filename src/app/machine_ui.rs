@@ -852,13 +852,12 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
                     match result {
                         Ok(mut snapshot) => {
                             let first_air = job.live.as_ref().map(|live| {
-                                live.plan.provenance.first().is_some_and(|span| {
-                                    span.start_motion == 0 && span.air_assist
-                                })
+                                live.plan
+                                    .provenance
+                                    .first()
+                                    .is_some_and(|span| span.start_motion == 0 && span.air_assist)
                             });
-                            if let Err(error) =
-                                self.prepare_automation(&mut snapshot, first_air)
-                            {
+                            if let Err(error) = self.prepare_automation(&mut snapshot, first_air) {
                                 self.machine_ui.status = error;
                                 return;
                             }

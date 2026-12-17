@@ -1309,6 +1309,32 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "Requires a directory of copied historical projects in SPARK_CHECK_COPIES"]
+    fn historical_copies_survive_migration_and_second_save() {
+        let cancel = AtomicBool::new(false);
+        let mut count = 0;
+        for file in fs::read_dir(std::env::var("SPARK_CHECK_COPIES").unwrap()).unwrap() {
+            let path = file.unwrap().path();
+            if !path.is_file() || path.extension().is_none_or(|ext| ext != "spark") {
+                continue;
+            }
+            let dir = tempfile::tempdir().unwrap();
+            let dst = dir.path().join("saved.spark");
+            let doc = load(&path, &cancel).unwrap().document;
+            let expected = doc.canonical_container_copy().unwrap();
+            println!("{path:?}: schema {} -> {}", doc.version, expected.version);
+            let saved = save(&doc, &dst, None, &cancel).unwrap();
+            assert_eq!(saved.document, expected);
+            let again = load(&dst, &cancel).unwrap();
+            assert_eq!(again.document, expected);
+            save(&again.document, &dst, Some(&again.source), &cancel).unwrap();
+            assert_eq!(load(&dst, &cancel).unwrap().document, expected);
+            count += 1;
+        }
+        assert!(count > 0);
+    }
+
+    #[test]
     fn audit_container_prefixes_never_load_partial_documents() {
         let file = tempfile::NamedTempFile::new().unwrap();
         let cancel = AtomicBool::new(false);

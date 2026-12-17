@@ -48,7 +48,7 @@ def validate(folder, version, revision, config):
             'Wrong license digest')
 
 
-def build(output):
+def verified_payload(output, work):
     version = tomllib.loads((ROOT / 'Cargo.toml').read_text())['package']['version']
     revision = (ROOT / 'BUILD_REVISION').read_text().strip()
     require(re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version) and re.fullmatch('[0-9]+', revision),
@@ -58,17 +58,23 @@ def build(output):
     require(archive.with_suffix('.zip.sha256').read_text().strip() == f'{digest(archive)}  {archive.name}',
             'Wrong ZIP checksum')
     config = windows_signing.configuration()
+    tree = work / name
+    with zipfile.ZipFile(archive) as source:
+        names = source.namelist()
+        require(len(set(n.casefold() for n in names)) == len(names), 'Duplicate paths')
+        for n in names:
+            require(n.startswith(name + '/') and not set(n.split('/')) & {'', '.', '..'}
+                    and not re.search(r'[\x00-\x1f"$:*?\\]', n), 'Invalid archive path')
+        source.extractall(work)
+    validate(tree, version, revision, config)
+    return tree, version, revision, config
+
+
+def build(output):
     with tempfile.TemporaryDirectory(dir=output) as temp:
         work = Path(temp)
-        tree = work / name
-        with zipfile.ZipFile(archive) as source:
-            names = source.namelist()
-            require(len(set(n.casefold() for n in names)) == len(names), 'Duplicate paths')
-            for n in names:
-                require(n.startswith(name + '/') and not set(n.split('/')) & {'', '.', '..'}
-                        and not re.search(r'[\x00-\x1f"$:*?\\]', n), 'Invalid archive path')
-            source.extractall(work)
-        validate(tree, version, revision, config)
+        tree, version, revision, config = verified_payload(output, work)
+        name = tree.name
         with (work / 'remove.nsh').open('w') as stream:
             for path in sorted(tree.rglob('*'), reverse=True):
                 item = str(path.relative_to(tree)).replace('/', chr(92))

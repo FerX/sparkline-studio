@@ -78,3 +78,31 @@ Per creare gli archivi di aggiornamento usa scripts/prepare_update.py prepare
 sulla cartella estratta o sul bundle macOS con il manifesto accanto.
 Le chiavi private di rilascio sono escluse. Le copie locali non possono
 produrre aggiornamenti accettati dalla distribuzione ufficiale.
+
+## Microsoft Store (Windows x64)
+
+Servono Python 3.11+, Pillow 9.1+ e `makemsix` del
+[Microsoft MSIX SDK](https://github.com/microsoft/msix-packaging)
+compilato con MSIX_PACK e il parser di validazione. Non serve NSIS per MSIX.
+Eseguire dalla radice con gli stessi sorgenti usati per il pacchetto base.
+Usare la directory che contiene lo ZIP Windows normale e il suo .sha256.
+
+```sh
+python3 -B scripts/build-windows-app.py
+python3 -B scripts/windows_store.py dist --preview
+```
+
+La prova genera un MSIX non firmato con nome LOCAL-ONLY e identità fittizia.
+Non distribuirlo. Per generare il pacchetto destinato allo Store, usare una
+copia Git pulita e sostituire `--preview` con `--identity /percorso/identita.json`.
+Il JSON esterno deve contenere solo Name, Publisher, PublisherDisplayName
+(copiati esattamente da Identità prodotto in Partner Center) e DisplayName
+(nome riservato). Non includere credenziali. Il parametro `--sdk` consente di
+specificare il percorso di makemsix. Il controllo riapre il pacchetto
+ancora privo di firma e confronta tutti i file con la cartella preparata.
+
+La versione dello Store è 1.0.N.0, con N uguale a BUILD_REVISION (1–65535).
+Incrementarla a ogni invio. La versione dell'app resta quella di Cargo.
+Il marcatore microsoft-store.flag delega gli aggiornamenti allo Store.
+Prima dell'invio verificare installazione e aggiornamento su Windows, eseguire
+Windows App Certification Kit e seguire la [lista Microsoft](https://learn.microsoft.com/en-us/windows/apps/publish/store-readiness-checklist).

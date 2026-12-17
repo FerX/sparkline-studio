@@ -2474,6 +2474,7 @@
   "updates.finish": "Salva il progetto e termina le attività in corso prima di riavviare.",
   "updates.restart": "Riavvia e aggiorna",
   "updates.download": "Scarica aggiornamento",
+  "updates.microsoft_store": "Microsoft Store gestisce gli aggiornamenti di questa copia.",
   "updates.manual": "Per questa versione è necessario il download manuale.",
   "updates.release": "Apri la versione ufficiale su GitHub",
   "updates.rollback": "Usa la versione di partenza al prossimo avvio",

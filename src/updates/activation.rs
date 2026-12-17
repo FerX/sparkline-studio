@@ -152,6 +152,7 @@ fn relaunch(exe: PathBuf) -> Command {
 pub(crate) fn redirect(args: &[String]) -> bool {
     // CLI diagnostics and isolated development copies always address the requested executable.
     if cfg!(debug_assertions)
+        || super::microsoft_store()
         || std::env::var_os(ACTIVATE).is_some()
         || args
             .iter()

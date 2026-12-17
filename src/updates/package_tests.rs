@@ -454,3 +454,40 @@ fn retries_leave_missing_active_copy_and_occupied_slots_untouched() {
     }
     assert_eq!(archive_digest(&format!("{}é", "a".repeat(63))), None);
 }
+
+#[test]
+fn signed_same_version_stable_is_confirmed_only_by_the_stable_child() {
+    let mut sample = Sample::new();
+    sample.store.policy.version = [0, 2, 0];
+    sample.store.policy.revision = 793;
+    sample.json["tag"] = json!("v0.2.0");
+    sample.json["revision"] = json!(796);
+    let envelope = sample.envelope(&sample.json);
+    let offer = Offer {
+        tag: "v0.2.0".into(),
+        revision: 796,
+        automatic: true,
+        stem: String::new(),
+    };
+    let progress = Progress::default();
+    let store = &sample.store;
+    let manifest = validate(&envelope, &store.policy, Phase::Download(&offer)).unwrap();
+    let mut file = tempfile::tempfile_in(&store.root).unwrap();
+    file.write_all(&sample.zip).unwrap();
+    let ready = store.unpack(file, manifest, &envelope, &progress).unwrap();
+    store
+        .verified(&ready.id, Phase::Restart, &progress)
+        .unwrap();
+    let mut child = store.clone();
+    child.policy.revision = ready.revision;
+    assert_eq!(
+        child.confirm(&ready.id, &ready.exe),
+        Err(Error::Incompatible)
+    );
+    assert!(!store.root.join("active").exists());
+    child.policy.beta = false;
+    child.confirm(&ready.id, &ready.exe).unwrap();
+    store.verified(&ready.id, Phase::Active, &progress).unwrap();
+    child.rollback(&ready.id).unwrap();
+    assert!(!store.root.join("active").exists());
+}

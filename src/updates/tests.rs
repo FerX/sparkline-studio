@@ -215,3 +215,28 @@ fn launch_errors_cross_restart_without_paths_or_vendor_guesses() {
     assert_eq!(Error::from_failure_flag("--update-failed=unknown"), None);
     assert_eq!(Error::Storage.failure_flag(), "--update-failed");
 }
+
+#[test]
+fn same_version_stable_requires_newer_build_and_stops_beta_offers() {
+    let mut p = policy("Windows-x64");
+    p.version = [0, 2, 0];
+    p.revision = 795;
+    let stable = |rev| {
+        let mut item = release(p.target, rev);
+        item["tag_name"] = json!("v0.2.0");
+        item["prerelease"] = json!(false);
+        item
+    };
+    assert!(choose(&p, json!([stable(793), stable(795)]))
+        .unwrap()
+        .is_none());
+    let offer = choose(&p, json!([stable(796)])).unwrap().unwrap();
+    assert_eq!(offer.revision, 796);
+    assert!(!p.identifies_current_build(&offer.tag, offer.revision));
+    p.revision = offer.revision;
+    p.beta = false;
+    assert!(p.identifies_current_build(&offer.tag, offer.revision));
+    let mut beta = release(p.target, 797);
+    beta["tag_name"] = json!("v0.2.0-beta.797");
+    assert!(choose(&p, json!([beta])).unwrap().is_none());
+}

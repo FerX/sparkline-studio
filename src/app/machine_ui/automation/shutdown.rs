@@ -122,11 +122,11 @@ impl Studio {
         if self.air_exit_pending()
             || !self.owns_air_output()
             || !self.manual_air_ready()
-            || !self
+            || self
                 .machine_ui
                 .runtime
                 .as_ref()
-                .is_some_and(|r| r.profile().serial_port == "virtual://grbl")
+                .is_none_or(|r| r.profile().serial_port != "virtual://grbl")
             || !self
                 .machine_ui
                 .automation

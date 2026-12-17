@@ -44,6 +44,7 @@ pub(super) struct Updates {
     job: Option<Job>,
     auto: bool,
     scheduled: bool,
+    microsoft_store: bool,
     due: Option<Instant>,
     initialized: bool,
     in_cache: bool,
@@ -224,6 +225,10 @@ impl Updates {
 
 impl Studio {
     pub(crate) fn initialize_updates(&mut self, after: AfterClose) {
+        if crate::updates::microsoft_store() {
+            self.updates.microsoft_store = true;
+            return;
+        }
         self.updates.after = after;
         let failed = std::env::args().find_map(|arg| Error::from_failure_flag(&arg));
         self.updates.scheduled = failed.is_none()
@@ -343,6 +348,10 @@ impl Studio {
         state.notice = false;
         ui.separator();
         ui.strong(text(&ctx, "updates.title"));
+        if state.microsoft_store {
+            ui.label(text(&ctx, "updates.microsoft_store"));
+            return;
+        }
         let mut automatic = state.auto;
         let idle = state.job.is_none() && state.initialized;
         if ui

@@ -2474,6 +2474,7 @@
   "updates.finish": "Save your project and finish active work before restarting.",
   "updates.restart": "Restart and update",
   "updates.download": "Download update",
+  "updates.microsoft_store": "Microsoft Store manages updates for this copy.",
   "updates.manual": "This release requires a manual download.",
   "updates.release": "View the official release on GitHub",
   "updates.rollback": "Use the original version on next launch",

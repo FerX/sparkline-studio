@@ -1,5 +1,14 @@
 Unicode True
-Name "SparkLine Studio ${VERSION} beta ${REVISION}"
+!searchparse /file "${__FILEDIR__}/../assets/update-trust.json" '"channel": "' CHANNEL '"'
+!if "${CHANNEL}" == "beta"
+  Name "SparkLine Studio ${VERSION} beta ${REVISION}"
+  !define DISPLAY_VERSION "${VERSION}-beta.${REVISION}"
+!else if "${CHANNEL}" == "stable"
+  Name "SparkLine Studio ${VERSION}"
+  !define DISPLAY_VERSION "${VERSION}"
+!else
+  !error "Unsupported update channel"
+!endif
 OutFile "SparkLine-Studio-Windows-x64-${REVISION}-Setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\SparkLine Studio"
 RequestExecutionLevel user
@@ -24,7 +33,7 @@ Section
  WriteUninstaller "$INSTDIR\Uninstall.exe"
  CreateShortcut "$SMPROGRAMS\SparkLine Studio.lnk" "$INSTDIR\sparkline-studio.exe"
  WriteRegStr HKCU "${KEY}" "DisplayName" "SparkLine Studio"
- WriteRegStr HKCU "${KEY}" "DisplayVersion" "${VERSION}-beta.${REVISION}"
+ WriteRegStr HKCU "${KEY}" "DisplayVersion" "${DISPLAY_VERSION}"
  WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
 SectionEnd
 Section "Uninstall"

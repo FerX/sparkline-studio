@@ -364,7 +364,9 @@ impl Preferences {
             || !DisplayPreferences::GRID_INTERVALS.contains(&self.display.grid_major_every)
             || self.display.grid_contrast > 100
         {
-            return Err(PreferenceError::Invalid("Invalid interface zoom or grid contrast".into()));
+            return Err(PreferenceError::Invalid(
+                "Invalid interface zoom or grid contrast".into(),
+            ));
         }
         if self.display.decimal_places > 6 {
             return Err(PreferenceError::Invalid(

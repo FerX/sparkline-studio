@@ -271,8 +271,17 @@ mod tests {
         let disk: crate::preferences::Preferences =
             serde_json::from_slice(&std::fs::read(&f.app.preferences_path).unwrap()).unwrap();
         assert_eq!(disk.panels.preparation_height, Some(saved));
+        let splitter = egui::Id::new("preparation-splitter-test");
+        f.ctx
+            .data_mut(|d| d.remove::<(Rect, f32, f32, f32)>(splitter));
         for _ in 0..3 {
             f.frame(vec![], 700., true);
+        }
+        assert!(f
+            .ctx
+            .data(|d| d.get_temp::<(Rect, f32, f32, f32)>(splitter).is_none()));
+        for _ in 0..3 {
+            f.frame(vec![], 768., true);
         }
         assert!(f.geometry().1 < saved);
         assert_eq!(f.app.preferences.panels.preparation_height, Some(saved));

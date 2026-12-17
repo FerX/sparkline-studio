@@ -1,4 +1,4 @@
-"""Recheck published beta images and archives on macOS, without rebuilding or installing."""
+"""Recheck published images and archives on macOS, without rebuilding or installing."""
 import argparse
 import hashlib
 import json
@@ -11,6 +11,7 @@ import zipfile
 
 import package_licenses
 import package_source
+from prepare_update import read_trust
 import registry_evidence
 from package_payload import (
     TARGETS, WORKER_IDENTITIES, check_graphics, check_layout, check_worker, executable_paths,
@@ -217,7 +218,8 @@ def verify(directory, source, assets):
     inputs = before["inputs"]
     revision = int((source / "BUILD_REVISION").read_text())
     version = tomllib.loads((source / "Cargo.toml").read_text())["package"]["version"]
-    result = {"revision": revision, "input_count": len(inputs), "packages": []}
+    result = {"revision": revision, "version": version,
+              "input_count": len(inputs), "packages": []}
 
     def record(path, target, evidence):
         commit, payloads = evidence
@@ -235,6 +237,9 @@ def verify(directory, source, assets):
         verify_asset(archive, assets)
         record(archive, target, macos(archive, folder, target, inputs, revision, version))
     require(package_source.snapshot(source) == before, "Source changed during verification")
+    _, channel, digest = read_trust(source / "assets/update-trust.json")
+    require(inputs.get("assets/update-trust.json") == digest, "Update settings differ from build inputs")
+    result["channel"] = channel
     return result
 
 

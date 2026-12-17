@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 import re
 
+from prepare_update import release_tag
+
 
 def rust_results(path):
     text = path.read_text()
@@ -31,8 +33,18 @@ def summarize(directory):
     live = read("live.json")
     assets = {a["name"]: a["digest"] for a in live["assets"]}
     tag = live["tagName"]
-    if (live["isDraft"] or not live["isPrerelease"]
-            or not re.fullmatch(r"v\d+\.\d+\.\d+-beta\." + str(int(evidence["revision"])), tag)
+    revision = int(evidence["revision"])
+    if "channel" in evidence or "version" in evidence:
+        channel = evidence.get("channel")
+        version = evidence.get("version", "")
+        valid_tag = (channel in ("beta", "stable")
+                     and re.fullmatch(r"\d+\.\d+\.\d+", version)
+                     and tag == release_tag(version, revision, channel))
+    else:
+        # Archived reports predate channel metadata and were beta-only.
+        channel = "beta"
+        valid_tag = re.fullmatch(r"v\d+\.\d+\.\d+-beta\." + str(revision), tag)
+    if (live["isDraft"] or live["isPrerelease"] is not (channel == "beta") or not valid_tag
             or len(assets) != len(live["assets"]) or assets != read("upload.json")
             or any(assets.get(p["name"]) != "sha256:" + p["sha256"] for p in packages)):
         raise ValueError("Published assets differ from verified builds")

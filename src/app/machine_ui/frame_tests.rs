@@ -2755,13 +2755,23 @@ fn processing_all_options_and_actions_fit_without_mutation_469() {
                             body.expand(0.5).contains_rect(origin),
                             "{locale:?} {size:?} origin {origin:?} outside {body:?}"
                         );
-                        let (recipe, clip) = data
-                            .get_temp::<(Rect, Rect)>(egui::Id::new("layer-recipe-test-rect"))
-                            .unwrap();
-                        assert!(
-                            clip.expand(0.5).contains_rect(recipe),
-                            "{locale:?} {size:?} recipe {recipe:?} outside {clip:?}"
-                        );
+                        let recipe =
+                            data.get_temp::<(Rect, Rect)>(egui::Id::new("layer-recipe-test-rect"));
+                        assert_eq!(recipe.is_some(), size.y > 700.);
+                        if let Some((recipe, clip)) = recipe {
+                            assert!(
+                                clip.expand(0.5).contains_rect(recipe),
+                                "{locale:?} {size:?} recipe {recipe:?} outside {clip:?}"
+                            );
+                        } else {
+                            let tabs = data
+                                .get_temp::<Vec<(egui::Id, Rect)>>(egui::Id::new((
+                                    "tab-strip-test",
+                                    "compact-inspector",
+                                )))
+                                .unwrap();
+                            assert_eq!(tabs.len(), 2);
+                        }
                         assert!(placement.right() < origin.left());
                         assert!(controls.bottom() <= tabs[0].1.top());
                         let compact = data
