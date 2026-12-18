@@ -25,6 +25,7 @@ struct FinalStatusFixture {
 pub(super) struct VirtualController {
     pub(super) reads: VecDeque<Vec<u8>>,
     line: Vec<u8>,
+    parameters: super::parameters::Values,
     pub(super) work_position: [f64; 2],
     pub(super) work_offset: [f64; 2],
     dynamic_laser: bool,
@@ -57,6 +58,45 @@ impl VirtualController {
     pub(super) fn for_connection(s_max: u32) -> Self {
         let mut controller = Self::new();
         controller.s_max = s_max;
+        controller.parameters = [
+            (0, "10"),
+            (1, "25"),
+            (2, "0"),
+            (3, "0"),
+            (4, "0"),
+            (5, "0"),
+            (6, "0"),
+            (10, "1"),
+            (11, "0.010"),
+            (12, "0.002"),
+            (13, "0"),
+            (20, "0"),
+            (21, "0"),
+            (22, "1"),
+            (23, "3"),
+            (24, "25"),
+            (25, "500"),
+            (26, "250"),
+            (27, "1"),
+            (30, "1000"),
+            (31, "0"),
+            (32, "1"),
+            (100, "80"),
+            (101, "80"),
+            (102, "250"),
+            (110, "6000"),
+            (111, "6000"),
+            (112, "500"),
+            (120, "500"),
+            (121, "500"),
+            (122, "10"),
+            (130, "400"),
+            (131, "400"),
+            (132, "50"),
+        ]
+        .into_iter()
+        .map(|(id, v)| (id, v.into()))
+        .collect();
         controller.xy_steps_per_mm = Some([80.; 2]);
         #[cfg(debug_assertions)]
         {
@@ -119,6 +159,7 @@ impl VirtualController {
         Self {
             reads: VecDeque::from([b"Grbl 1.1h ['$' for help]\r\n".to_vec()]),
             line: vec![],
+            parameters: Default::default(),
             work_position: [0.0, 0.0],
             work_offset: [0.0, 0.0],
             dynamic_laser: false,
@@ -437,7 +478,26 @@ impl MachineTransport for VirtualController {
                                     .push_back(b"[G92:0.000,0.000,0.000]\r\n".to_vec());
                                 self.reads.push_back(b"[TLO:0.000]\r\n".to_vec());
                             }
+                            if line == "$$" && !self.parameters.is_empty() {
+                                self.parameters.insert(30, self.s_max.to_string());
+                                for (key, value) in &self.parameters {
+                                    self.reads
+                                        .push_back(format!("${key}={value}\r\n").into_bytes());
+                                }
+                            } else if let Some((id, v)) =
+                                line.strip_prefix('$').and_then(|s| s.split_once('='))
+                            {
+                                if let Ok(key) = id.parse::<u32>() {
+                                    if let Some(value) = self.parameters.get_mut(&key) {
+                                        *value = v.into();
+                                        if key == 30 {
+                                            self.s_max = v.parse().unwrap_or(self.s_max)
+                                        }
+                                    }
+                                }
+                            }
                             let records: &[&str] = match line {
+                                "$$" if !self.parameters.is_empty() => &[],
                                 "$$" => &[
                                     "$0=10", "$13=0", "$22=1", "$30=1000", "$31=0", "$32=1",
                                     "$100=80", "$101=80",

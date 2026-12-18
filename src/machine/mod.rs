@@ -42,6 +42,7 @@ pub use frame::{
     FrameProposal, FrameShape,
 };
 mod interruption;
+pub(crate) mod parameters;
 mod port_error;
 mod positioning;
 mod preferences;

@@ -166,6 +166,7 @@ fn machine_tool_dialog_groups_its_controls_and_closes_through_accesskit() {
                                 .any(|id| nodes[id].value() == Some(&text(label)))));
                     }
                 }
+                MachineToolsTab::Parameters => unreachable!(),
                 MachineToolsTab::Diagnostics => assert!(controls().any(|(_, node)| {
                     node.role() == Role::CheckBox
                         && node.label() == Some(&text("connection.capture_next"))
@@ -2033,7 +2034,8 @@ fn on_demand_tools_keep_buttons_quiet_and_modals_bounded_with_retained_drafts() 
                     ))
                 })
                 .unwrap();
-            assert_eq!(buttons.len(), 3);
+            assert_eq!(buttons.len(), 4);
+            assert_eq!(buttons[2].0, MachineToolsTab::Parameters);
             assert!(buttons.iter().all(|(_, rect)| rect.height() == 32.));
             let target = ctx
                 .data_mut(|data| {
@@ -4056,4 +4058,77 @@ fn compact_inspector_keeps_actions_and_manual_air_reachable() {
         }
         assert_eq!(app.doc, before);
     }
+}
+
+#[test]
+fn grbl800_search_and_footer_stay_visible_and_clear_restores_the_list() {
+    let (mut app, ctx) = fixture();
+    super::super::typography::configure(&ctx);
+    localization::set_locale(&ctx, localization::UiLocale::English);
+    ctx.enable_accesskit();
+    app.machine_ui.tools_open = true;
+    app.machine_ui.tools_tab = MachineToolsTab::Parameters;
+    let before = app.doc.clone();
+    // Keep input/layout independent of the worker's periodic status query.
+    let snapshot = crate::machine::parameters::Snapshot {
+        profile: app.machine_ui.active().unwrap().clone(),
+        epoch: app.machine_action_epoch().unwrap(),
+        build: "1.1h".into(),
+        writable: true,
+        values: (0..=6)
+            .chain(10..=13)
+            .chain(20..=27)
+            .map(|id| (id, "0".into()))
+            .collect(),
+    };
+    app.machine_ui.parameters = Some(parameters::Editor::with_snapshot(snapshot));
+    let render =
+        |app: &mut Studio, events| manager_frame(&ctx, events, |ctx| app.machine_tools_modal(ctx));
+    for _ in 0..4 {
+        render(&mut app, vec![]);
+    }
+    let text = |key| localization::text(&ctx, key);
+    let out = render(&mut app, vec![]);
+    let search = painted_text(&out, &text("grbl.search")).unwrap().0;
+    pointer_click(&ctx, search.center(), |ctx| app.machine_tools_modal(ctx));
+    render(&mut app, vec![egui::Event::Text("$23".into())]);
+    let filtered = render(&mut app, vec![]);
+    assert!(painted_text(&filtered, &text("grbl.p23")).is_some());
+    assert!(painted_text(&filtered, &text("grbl.p0")).is_none());
+    let clear = named_buttons(&filtered, &text("grbl.clear"))[0].0;
+    pointer_click(&ctx, clear.center(), |ctx| app.machine_tools_modal(ctx));
+    for size in [Vec2::new(1366., 768.), Vec2::new(1024., 600.)] {
+        let screen = Rect::from_min_size(Pos2::ZERO, size);
+        let frame = |app: &mut Studio| {
+            ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    ..Default::default()
+                },
+                |ctx| app.machine_tools_modal(ctx),
+            )
+        };
+        for _ in 0..3 {
+            frame(&mut app);
+        }
+        let out = frame(&mut app);
+        for key in ["grbl.title", "grbl.p0", "grbl.help6", "grbl.draft"] {
+            let (rect, clip, elided, _) = painted_text(&out, &text(key)).unwrap();
+            assert!(
+                !elided && screen.contains_rect(rect) && clip.contains_rect(rect),
+                "{key} at {size:?}: {rect:?} in {clip:?}"
+            );
+        }
+        let review = named_buttons(&out, &text("grbl.review"))[0].0;
+        assert!(screen.contains_rect(review));
+        assert!(review.contains(egui::pos2(
+            review.center().x,
+            painted_text(&out, &text("grbl.draft"))
+                .unwrap()
+                .0
+                .center()
+                .y
+        )));
+    }
+    assert_eq!(before, app.doc);
 }

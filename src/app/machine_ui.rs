@@ -1,6 +1,7 @@
 //! Local device manager and compact machine runtime controls.
 
 mod automation;
+mod parameters;
 #[cfg(test)]
 #[path = "windows472_tests.rs"]
 mod windows472_tests;
@@ -282,6 +283,7 @@ enum MachineToolsTab {
     #[default]
     Console,
     Macros,
+    Parameters,
     Diagnostics,
 }
 
@@ -337,6 +339,7 @@ pub(super) struct MachineUi {
     position_draft: Option<PositionDraft>,
     position_draft_error: Option<String>,
     simulator_catalog: Option<ProfileCatalog>,
+    parameters: Option<parameters::Editor>,
     tools_tab: MachineToolsTab,
     tools_open: bool,
     target_xy_mm: [f64; 2],
@@ -602,6 +605,7 @@ impl MachineUi {
             position_draft: None,
             position_draft_error: None,
             simulator_catalog: None,
+            parameters: None,
             tools_tab: MachineToolsTab::Console,
             tools_open: false,
             target_xy_mm: [0.; 2],

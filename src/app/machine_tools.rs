@@ -8,43 +8,51 @@ const MACRO_LIST_MIN_HEIGHT: f32 = 120.;
 
 impl Studio {
     pub(in crate::app) fn machine_tools_buttons(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        let width = ((ui.available_width() - ui.spacing().item_spacing.x * 2.) / 3.).max(1.);
+        let width = ((ui.available_width() - ui.spacing().item_spacing.x) / 2.).max(1.);
         #[cfg(test)]
         let mut buttons = Vec::new();
-        ui.horizontal(|ui| {
-            for (tab, key, icon) in [
-                (MachineToolsTab::Console, "connection.console", "console"),
-                (MachineToolsTab::Macros, "machine.macros", "macros"),
-                (
-                    MachineToolsTab::Diagnostics,
-                    "connection.diagnostics",
-                    "diagnostics",
-                ),
-            ] {
-                let label = localization::text(ctx, key);
-                let response = icons::sized_labeled_action(
-                    ui,
-                    icon,
-                    &label,
-                    !self.machine_busy(),
-                    BLUE,
-                    Vec2::new(width, 32.),
-                    false,
-                )
-                .on_hover_text(label);
-                #[cfg(test)]
-                buttons.push((tab, response.rect));
-                if response.clicked() {
-                    self.open_machine_tool(tab);
+        for row in [
+            (MachineToolsTab::Console, "connection.console", "console"),
+            (MachineToolsTab::Macros, "machine.macros", "macros"),
+            (MachineToolsTab::Parameters, "grbl.title", "settings"),
+            (
+                MachineToolsTab::Diagnostics,
+                "connection.diagnostics",
+                "diagnostics",
+            ),
+        ]
+        .chunks_exact(2)
+        {
+            ui.horizontal(|ui| {
+                for &(tab, key, icon) in row {
+                    let label = localization::text(ctx, key);
+                    let response = icons::sized_labeled_action(
+                        ui,
+                        icon,
+                        &label,
+                        !self.machine_busy(),
+                        BLUE,
+                        Vec2::new(width, 32.),
+                        false,
+                    )
+                    .on_hover_text(label);
+                    #[cfg(test)]
+                    buttons.push((tab, response.rect));
+                    if response.clicked() {
+                        self.open_machine_tool(tab);
+                    }
                 }
-            }
-        });
+            });
+        }
         #[cfg(test)]
         ctx.data_mut(|data| data.insert_temp(egui::Id::new("machine-tools-buttons-462"), buttons));
     }
 
     fn open_machine_tool(&mut self, tab: MachineToolsTab) {
         self.machine_ui.macro_remove_pending = None;
+        if tab == MachineToolsTab::Parameters {
+            self.machine_ui.parameters = Some(super::parameters::Editor::open(self));
+        }
         self.machine_ui.tools_tab = tab;
         self.machine_ui.tools_open = true;
     }
@@ -134,9 +142,14 @@ impl Studio {
         if !self.machine_ui.tools_open {
             return;
         }
+        if self.machine_ui.tools_tab == MachineToolsTab::Parameters {
+            self.parameter_dialog(ctx);
+            return;
+        }
         let title = localization::text(
             ctx,
             match self.machine_ui.tools_tab {
+                MachineToolsTab::Parameters => "grbl.title",
                 MachineToolsTab::Console => "connection.console",
                 MachineToolsTab::Macros => "machine.macros",
                 MachineToolsTab::Diagnostics => "connection.diagnostics",

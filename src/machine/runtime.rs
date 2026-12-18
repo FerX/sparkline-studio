@@ -45,6 +45,8 @@ mod home_worker;
 mod jog_worker;
 #[path = "runtime_not_ready.rs"]
 mod not_ready_worker;
+#[path = "runtime_parameters.rs"]
+mod parameter_worker;
 #[path = "runtime_events.rs"]
 mod status_events;
 #[path = "runtime_stop.rs"]
@@ -250,6 +252,7 @@ impl RuntimeStatus {
 }
 
 enum Command {
+    Parameters(Box<parameter_worker::Request>),
     Start {
         snapshot: ExecutionSnapshot,
         admission: Option<CapturedStartAdmission>,
@@ -1498,6 +1501,7 @@ fn drive_observation<T: MachineTransport>(
 
 #[derive(Clone, Copy)]
 enum ObservationPurpose<'a> {
+    Parameters(&'a std::cell::RefCell<super::parameters::Values>),
     Initial(&'a dyn Fn(ObservationKind)),
     Recheck,
     StopRecovery,
@@ -1644,6 +1648,9 @@ fn drive_observation_for<T: MachineTransport>(
             return Err(ObservationFailure::Blocker(failure.clone()));
         }
         if observation.is_complete() {
+            if let ObservationPurpose::Parameters(values) = purpose {
+                values.replace(observation.parameter_values().clone());
+            }
             return observation
                 .finish(connection_epoch, clock.elapsed().as_millis() as u64)
                 .map_err(ObservationFailure::Blocker);
@@ -2001,6 +2008,26 @@ fn run<T: MachineTransport>(
             }
             // A refusal keeps its cause, text and code together, until it is published.
             let result: Result<(), Cause> = match command {
+                Command::Parameters(request) => {
+                    if !matches!(
+                        session.state(),
+                        SessionState::Ready | SessionState::Complete
+                    ) || !session.status_exchange_drained()
+                    {
+                        request.refuse();
+                    } else if request.execute(
+                        &mut transport,
+                        &commands,
+                        &events,
+                        &clock,
+                        &controls,
+                        &profile,
+                        &observation,
+                    ) {
+                        return;
+                    }
+                    Ok(())
+                }
                 Command::Jog(admission, request) => {
                     if !matches!(
                         session.state(),

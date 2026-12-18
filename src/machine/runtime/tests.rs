@@ -2839,3 +2839,142 @@ fn low_power_runtime_stop_after_m4_resets_once_and_never_replays() {
     }
     panic!("powered Stop did not end Uncertain");
 }
+
+#[test]
+fn grbl799_verified_backup_and_long_writes_close_the_old_session() {
+    let mut runtime = RuntimeHandle::connect_virtual(profile()).unwrap();
+    wait_coordinates(&mut runtime);
+    let read = runtime.parameters(None).unwrap();
+    let snapshot = read
+        .rx
+        .recv_timeout(Duration::from_secs(5))
+        .unwrap()
+        .unwrap();
+    assert!(snapshot.writable);
+    assert_eq!(snapshot.values.len(), 34);
+    let mut draft = snapshot.values.clone();
+    draft.insert(3, "2".into());
+    draft.insert(110, "1250.125".into());
+    let dir =
+        std::env::temp_dir().join(format!("grbl799-{}-{}", std::process::id(), snapshot.epoch));
+    let change = snapshot.clone().backup(draft.clone(), &dir).unwrap();
+    let restore = crate::machine::parameters::read(&change.path).unwrap();
+    assert_eq!(restore, snapshot.values);
+    // A backup cannot be created inside a file. The reviewed data must
+    // also survive a rejected attempt to overwrite its recovery copy.
+    assert!(snapshot
+        .clone()
+        .backup(draft.clone(), &change.path)
+        .is_err());
+    assert!(crate::machine::parameters::save(&draft, &change.path).is_err());
+    assert_eq!(
+        crate::machine::parameters::read(&change.path).unwrap(),
+        restore
+    );
+    let request = runtime.parameters(Some(change)).unwrap();
+    let verified = request
+        .rx
+        .recv_timeout(Duration::from_secs(5))
+        .unwrap()
+        .unwrap();
+    assert_eq!(verified.values, draft);
+    assert_eq!(request.acknowledged(), 2);
+    assert_eq!(verified.changes(&restore).unwrap(), vec![3, 110]);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while runtime.connection_alive() {
+        runtime.poll();
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert!(runtime.parameters(None).is_err());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn grbl799_other_connection_rejects_review_and_untrusted_files() {
+    let mut first = RuntimeHandle::connect_virtual(profile()).unwrap();
+    wait_coordinates(&mut first);
+    let read = first.parameters(None).unwrap();
+    let snapshot = read
+        .rx
+        .recv_timeout(Duration::from_secs(5))
+        .unwrap()
+        .unwrap();
+    let dir = std::env::temp_dir().join(format!(
+        "grbl799-other-{}-{}",
+        std::process::id(),
+        snapshot.epoch
+    ));
+    let mut draft = snapshot.values.clone();
+    for invalid in ["NaN", "-1", "1.5", "8", "3\n$H", "1e2", "0;G0"] {
+        draft.insert(3, invalid.into());
+        assert!(snapshot.changes(&draft).is_err());
+    }
+    draft.insert(3, "3".into());
+    let mut other = RuntimeHandle::connect_virtual(profile()).unwrap();
+    wait_coordinates(&mut other);
+    let change = snapshot.clone().backup(draft, &dir).unwrap();
+    let apply = other.parameters(Some(change)).unwrap();
+    assert_eq!(
+        apply
+            .rx
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap_err(),
+        "grbl.stale"
+    );
+    assert_eq!(apply.acknowledged(), 0);
+    let file = dir.join("unsafe.grbl");
+    for input in [
+        "$3=1\n$3=0",
+        "$3=2\nG0 X100",
+        "$3=NaN",
+        "$N0=G1",
+        "$3=+3",
+        "$3=1\n$H",
+    ] {
+        std::fs::write(&file, input).unwrap();
+        assert!(crate::machine::parameters::read(&file).is_err());
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn grbl799_masks_dependencies_and_controller_identity_gate() {
+    use crate::machine::parameters::Snapshot;
+    let mut runtime = RuntimeHandle::connect_virtual(profile()).unwrap();
+    wait_coordinates(&mut runtime);
+    let read = runtime.parameters(None).unwrap();
+    let snap = read
+        .rx
+        .recv_timeout(Duration::from_secs(5))
+        .unwrap()
+        .unwrap();
+    let mut original = snap.clone();
+    original.values.insert(22, "0".into());
+    let mut draft = original.values.clone();
+    draft.insert(20, "1".into());
+    assert_eq!(original.changes(&draft).unwrap_err(), "grbl.limits");
+    draft.insert(22, "1".into());
+    assert_eq!(original.changes(&draft).unwrap(), [22, 20]);
+    draft.insert(31, "1001".into());
+    assert_eq!(original.changes(&draft).unwrap_err(), "grbl.range");
+    draft.insert(31, "0".into());
+    draft.insert(23, "7".into());
+    assert_eq!(original.changes(&draft).unwrap(), [22, 20, 23]);
+    draft.insert(23, "9".into());
+    assert!(original.changes(&draft).is_err());
+    let mut obs = runtime.status().observation.clone().unwrap();
+    obs.build.grblhal_xyz = true;
+    assert!(!Snapshot::from_read(&profile(), &obs, snap.values.clone()).writable);
+    obs.build.grblhal_xyz = false;
+    obs.parser.modes.retain(|m| m != "M5");
+    assert!(!Snapshot::from_read(&profile(), &obs, snap.values.clone()).writable);
+    let mut unknown = snap;
+    unknown.values.insert(999, "1".into());
+    let mut values = unknown.values.clone();
+    values.insert(999, "2".into());
+    assert!(unknown.changes(&values).is_err());
+    values.remove(&999);
+    assert_eq!(unknown.changes(&values).unwrap_err(), "grbl.keys");
+}

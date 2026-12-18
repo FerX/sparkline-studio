@@ -96,8 +96,9 @@ impl Studio {
                     });
                     match self.machine_ui.sidebar_tab {
                         MachineTab::Connection => {
+                            ui.spacing_mut().item_spacing.y = 6.;
                             self.machine_connection_controls(ui, ctx);
-                            ui.add_space(6.);
+                            ui.add_space(2.);
                             self.machine_tools_buttons(ui, ctx);
                         }
                         MachineTab::Position => self.machine_position_controls(ui),

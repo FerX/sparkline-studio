@@ -1,5 +1,5 @@
 //! Connected but not ready: the port stays open while readiness blockers hold.
-//! The only writes are those of the shared read-only observation.
+//! Configuration has a separate, reviewed admission. Motion remains blocked.
 
 use super::*;
 
@@ -89,6 +89,24 @@ pub(super) fn run_not_ready<T: MachineTransport>(
                 status.message = "Disconnected".into();
                 let _ = events.send(status);
                 return;
+            }
+            Ok(Command::Parameters(request)) => {
+                if let Some(obs) = &observation {
+                    if request.execute(
+                        &mut transport,
+                        &commands,
+                        &events,
+                        &clock,
+                        &controls,
+                        &profile,
+                        obs,
+                    ) {
+                        return;
+                    }
+                } else {
+                    request.refuse();
+                }
+                continue;
             }
             Ok(Command::RefreshStatus) => recheck = true,
             Err(mpsc::RecvTimeoutError::Disconnected) => return,

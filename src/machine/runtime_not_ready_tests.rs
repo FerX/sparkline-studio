@@ -168,3 +168,48 @@ fn a_controller_that_is_only_busy_becomes_ready_without_the_operator() {
     wait(&mut bench.runtime, RuntimeState::Ready, 8);
     bench.runtime.disconnect().unwrap();
 }
+
+#[test]
+fn grbl799_profile_mismatch_is_readable_but_changed_values_and_false_ok_never_succeed() {
+    for stale in [true, false] {
+        let mut bench = connect(255, false);
+        wait(&mut bench.runtime, RuntimeState::NotReady, 5);
+        let read = bench.runtime.parameters(None).unwrap();
+        let snapshot = read
+            .rx
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap();
+        assert_eq!(snapshot.values[&30], "255");
+        assert!(snapshot.writable);
+        let mut draft = snapshot.values.clone();
+        draft.insert(30, "1000".into());
+        let dir = std::env::temp_dir().join(format!(
+            "grbl799-not-ready-{}-{}",
+            std::process::id(),
+            snapshot.epoch
+        ));
+        let change = snapshot.backup(draft, &dir).unwrap();
+        if stale {
+            bench.s_max.store(500, Ordering::Release);
+        }
+        let apply = bench.runtime.parameters(Some(change)).unwrap();
+        let error = apply
+            .rx
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(
+            error,
+            if stale {
+                "grbl.stale"
+            } else {
+                "grbl.unverified"
+            }
+        );
+        let wire = String::from_utf8(bench.written.lock().unwrap().clone()).unwrap();
+        assert_eq!(wire.matches("$30=1000\n").count(), usize::from(!stale));
+        assert_eq!(apply.acknowledged(), usize::from(!stale));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

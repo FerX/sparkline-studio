@@ -778,6 +778,10 @@ impl ObservationSession {
         }
     }
 
+    pub(super) fn parameter_values(&self) -> &BTreeMap<u32, String> {
+        &self.settings
+    }
+
     pub(crate) fn for_profile(profile: &MachineProfile) -> Self {
         let mut session = Self::initial();
         let automatic = profile.version_prefix == MachineProfile::AUTOMATIC_FIRMWARE;
