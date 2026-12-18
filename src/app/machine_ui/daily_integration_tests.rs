@@ -310,13 +310,17 @@ fn current_and_finish_require_live_capture_and_never_mutate_artwork() {
 }
 #[test]
 fn selected_preview_export_and_virtual_start_share_exact_bound_bytes() {
-    check_reviewed_virtual_start(Default::default());
+    check_reviewed_virtual_start(Default::default(), false);
 }
 #[test]
 fn air792_virtual_start_uses_reviewed_output_without_external_actions() {
-    check_reviewed_virtual_start(crate::machine::automation::Air::M7);
+    check_reviewed_virtual_start(crate::machine::automation::Air::M7, false);
 }
-fn check_reviewed_virtual_start(air: crate::machine::automation::Air) {
+#[test]
+fn air798_whole_job_virtual_start_uses_reviewed_output_without_layer_flags() {
+    check_reviewed_virtual_start(crate::machine::automation::Air::M7, true);
+}
+fn check_reviewed_virtual_start(air: crate::machine::automation::Air, whole_job: bool) {
     use crate::machine::automation::{Event, Hook, Mode, Settings};
     let (mut app, ctx, first, _) = fixture();
     app.connect_simulator(&ctx).unwrap();
@@ -330,11 +334,12 @@ fn check_reviewed_virtual_start(air: crate::machine::automation::Air) {
             id,
             Settings {
                 air,
+                whole_job,
                 hooks: vec![hook],
             },
         );
         for layer in &mut app.doc.layers {
-            layer.air_assist = true;
+            layer.air_assist = !whole_job;
         }
     }
     app.daily.options.selected_only = true;
@@ -346,7 +351,9 @@ fn check_reviewed_virtual_start(air: crate::machine::automation::Air) {
     let bound = app.retained_daily_program().unwrap();
     let plan = app.preview.as_ref().unwrap().plan.clone();
     if air.is_native() {
-        assert!(plan.needs_air());
+        assert_eq!(plan.needs_air(), !whole_job);
+        let legend = &app.preview.as_ref().unwrap().legend;
+        assert!(!legend.is_empty() && legend.iter().all(|entry| entry.air_assist));
         assert!(std::str::from_utf8(&bound.bytes).unwrap().contains("M7\n"));
     }
     let profile = app.machine_ui.active().unwrap().clone();
@@ -354,7 +361,7 @@ fn check_reviewed_virtual_start(air: crate::machine::automation::Air) {
         profile.id,
         profile.name,
         crate::processing::MachineExportProfile {
-            air,
+            air: app.air_plan(),
             origin: profile.origin,
             policy: match &profile.coordinate_mode {
                 crate::machine::CoordinateMode::DeclaredBounds => {
@@ -427,7 +434,17 @@ fn check_reviewed_virtual_start(air: crate::machine::automation::Air) {
         bound.program_sha256
     );
     if air.is_native() {
-        app.machine_ui.preferences.automations.clear();
+        if whole_job {
+            let id = app.machine_ui.active().unwrap().id.clone();
+            app.machine_ui
+                .preferences
+                .automations
+                .get_mut(&id)
+                .unwrap()
+                .whole_job = false;
+        } else {
+            app.machine_ui.preferences.automations.clear();
+        }
         assert!(!app.daily_preview_current());
         assert!(app.retained_daily_program().is_err());
     }

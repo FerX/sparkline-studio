@@ -86,7 +86,9 @@ pub struct ExportReviewToken {
 impl ExportReviewToken {
     pub fn new(revision: u64, plan: &Plan, profile: ExportProfileReview) -> Result<Self, String> {
         profile.validate()?;
-        if plan.needs_air() && profile.profile.air == crate::machine::automation::Air::External {
+        if (plan.needs_air() || profile.profile.air.whole_job)
+            && profile.profile.air.output == crate::machine::automation::Air::External
+        {
             return Err(
                 "External Air Assist needs local actions and cannot be exported to G-code".into(),
             );

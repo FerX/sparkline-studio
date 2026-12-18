@@ -2768,7 +2768,7 @@ fn air792_layers_follow_final_runs_and_survive_document_roundtrip() {
         .iter()
         .all(|s| s.air_assist == (s.layer_id == layer)));
     let mut profile = MachineExportProfile {
-        air: Air::Disabled,
+        air: Default::default(),
         origin: crate::machine::OriginCorner::LowerLeft,
         workspace_mm: [1000., 1000.],
         s_max: 1000,
@@ -2777,7 +2777,7 @@ fn air792_layers_follow_final_runs_and_survive_document_roundtrip() {
     assert!(plan.export(&cancel).is_err());
     assert!(plan.export_for_machine(&profile, &cancel).is_err());
     for air in [Air::M7, Air::M8, Air::External] {
-        profile.air = air;
+        profile.air.output = air;
         let bound = plan.export_for_machine(&profile, &cancel).unwrap();
         let text = std::str::from_utf8(&bound.bytes).unwrap();
         let on = std::str::from_utf8(air.command(true)).unwrap();
@@ -2801,12 +2801,23 @@ fn air792_layers_follow_final_runs_and_survive_document_roundtrip() {
             air.is_native()
         );
     }
+    // The device override covers both layers, without persisting it in either.
+    profile.air.output = Air::M8;
+    profile.air.whole_job = true;
+    let bound = plan.export_for_machine(&profile, &cancel).unwrap();
+    let code = std::str::from_utf8(&bound.bytes).unwrap();
+    assert_eq!(code.matches("M8\n").count(), 1);
+    assert_eq!(code.matches("M9\n").count(), 2);
+    assert!(code.find("M8\n").unwrap() < code.find("G1 X").unwrap());
+    assert!(code.rfind("M9\n").unwrap() > code.rfind("G1 X").unwrap());
+    assert_eq!(serde_json::to_string(&loaded).unwrap(), saved);
+    profile.air.whole_job = false;
     for layer in &mut doc.layers {
         layer.air_assist = true;
     }
     let both = prepare(&doc, &cancel, |_, _| {}).unwrap();
     assert!((both.powered_length_mm - 70.).abs() < 1e-8);
-    profile.air = Air::M8;
+    profile.air.output = Air::M8;
     let program = both.export_for_machine(&profile, &cancel).unwrap();
     assert_eq!(
         std::str::from_utf8(&program.bytes)

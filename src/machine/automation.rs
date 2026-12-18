@@ -121,9 +121,24 @@ impl Hook {
 #[serde(deny_unknown_fields)]
 pub struct Settings {
     pub air: Air,
+    #[serde(default)]
+    pub whole_job: bool,
     pub hooks: Vec<Hook>,
 }
+/// Only the output policy belongs in the plan. Hooks never leave local settings.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct AirPlan {
+    pub output: Air,
+    pub whole_job: bool,
+}
 impl Settings {
+    pub fn air_plan(&self) -> AirPlan {
+        AirPlan {
+            output: self.air,
+            whole_job: self.whole_job && self.air != Air::Disabled,
+        }
+    }
+
     pub fn hook(&self, event: Event) -> Option<&Hook> {
         self.hooks.iter().find(|h| h.event == event)
     }
@@ -151,6 +166,7 @@ pub struct Status {
     pub failed: Option<Event>,
     pub warning: Option<Event>,
     pub unknown_air: bool,
+    pub interrupted_off_confirmed: bool,
     pub done: bool,
 }
 
@@ -161,17 +177,20 @@ struct Control {
     cancel: AtomicBool,
     finished: Mutex<Option<Event>>,
     queued: AtomicUsize,
+    admitted: AtomicBool,
 }
 impl Control {
     fn update(&self, f: impl FnOnce(&mut Status)) {
         f(&mut self.status.lock().unwrap());
     }
-    fn perform(&self, hook: &Hook, terminal: bool) {
+    fn perform(&self, hook: &Hook, terminal: bool) -> bool {
         let required = hook.mode == Mode::Required && !terminal;
         let uncancelled = AtomicBool::new(false);
         let cancel = if terminal { &uncancelled } else { &self.cancel };
+        let mut confirmed = false;
         while !cancel.load(Ordering::Acquire) {
             if hook.execute(cancel).is_ok() {
+                confirmed = true;
                 break;
             }
             if !required {
@@ -187,18 +206,48 @@ impl Control {
         if hook.mode != Mode::Async {
             self.update(|s| s.waiting = None);
         }
+        confirmed
     }
 
-    fn worker(&self, settings: Settings, rx: mpsc::Receiver<Event>) {
+    fn worker(&self, settings: Settings, rx: mpsc::Receiver<Event>, prior_air: bool) {
+        let mut may_be_on = false;
+        let external = settings.air == Air::External;
+        let mut confirmed_off = false;
         while let Ok(event) = rx.recv() {
             self.queued.fetch_sub(1, Ordering::AcqRel);
             if !self.cancel.load(Ordering::Acquire) {
                 if let Some(hook) = settings.hook(event) {
-                    self.perform(hook, false);
+                    // Even a timeout can follow a successful relay switch.
+                    if external && event == Event::AirOn {
+                        may_be_on = true;
+                        confirmed_off = false;
+                    }
+                    if self.perform(hook, false) && external && event == Event::AirOff {
+                        may_be_on = false;
+                        confirmed_off = true;
+                    }
                 }
             }
         }
         let terminal = *self.finished.lock().unwrap();
+        // This worker owns the immutable actions for the interrupted session.
+        // Drain any in-flight On first. Never block the serial actor or retry
+        // automatically. A dropped connection can close the queue without a
+        // terminal event, even after the relay already switched.
+        if external && terminal != Some(Event::Completed) {
+            // Building a snapshot is not admission. Leave manual air alone
+            // if the runtime refused the job before sending Start.
+            may_be_on |= prior_air && !confirmed_off && self.admitted.load(Ordering::Acquire);
+            if may_be_on {
+                confirmed_off = settings
+                    .hook(Event::AirOff)
+                    .is_some_and(|off| self.perform(off, true));
+            }
+            self.update(|status| {
+                status.interrupted_off_confirmed = confirmed_off;
+                status.unknown_air = may_be_on && !confirmed_off;
+            });
+        }
         if let Some(hook) = terminal.and_then(|event| settings.hook(event)) {
             self.perform(hook, true);
         }
@@ -255,6 +304,10 @@ pub struct Run {
 }
 impl Run {
     pub fn new(settings: Settings) -> Result<Self, String> {
+        Self::with_prior_air(settings, false)
+    }
+
+    pub(crate) fn with_prior_air(settings: Settings, prior_air: bool) -> Result<Self, String> {
         settings.validate()?;
         let (sender, rx) = mpsc::sync_channel(32);
         let control = Arc::new(Control::default());
@@ -263,7 +316,7 @@ impl Run {
         let air = settings.air;
         std::thread::Builder::new()
             .name("machine-actions".into())
-            .spawn(move || worker.worker(settings, rx))
+            .spawn(move || worker.worker(settings, rx, prior_air))
             .map_err(|_| "Cannot start machine actions")?;
         Ok(Self {
             queue: Arc::new(Queue {
@@ -286,6 +339,9 @@ impl Run {
         self.rules.iter().any(|(e, _)| *e == event)
     }
     pub fn send(&self, event: Event) {
+        if event == Event::Start {
+            self.control.admitted.store(true, Ordering::Release);
+        }
         let Some((_, mode)) = self.rules.iter().find(|(e, _)| *e == event) else {
             return;
         };
@@ -322,7 +378,7 @@ impl Run {
         if event != Event::Completed {
             self.control.cancel.store(true, Ordering::Release);
             self.control.update(|s| {
-                s.unknown_air = self.air != Air::Disabled;
+                s.unknown_air = self.air.is_native();
                 s.failed = None;
                 s.waiting = None;
             });
@@ -338,6 +394,7 @@ impl Run {
         let run = Self::new(Settings {
             hooks: vec![hook],
             air: Air::Disabled,
+            whole_job: false,
         })?;
         if event != Event::Completed {
             run.send(event);

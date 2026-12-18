@@ -76,8 +76,8 @@ impl Studio {
         let monitor = snapshot.automation.as_ref().map(Run::monitor);
         let plan = snapshot.plan_id.clone();
         self.machine_ui.runtime.as_mut().unwrap().start(snapshot)?;
-        self.track_air(None);
         self.machine_ui.automation.run = monitor;
+        self.track_air(None);
         self.machine_ui.automation.manual = Some(Request {
             profile,
             epoch,
@@ -273,6 +273,7 @@ mod tests {
             id,
             Settings {
                 air: Air::M7,
+                whole_job: false,
                 hooks: vec![],
             },
         );
@@ -345,10 +346,14 @@ mod tests {
             (Air::M8, true),
             (Air::M8, false),
         ] {
-            app.machine_ui
-                .preferences
-                .automations
-                .insert(id.clone(), Settings { air, hooks: vec![] });
+            app.machine_ui.preferences.automations.insert(
+                id.clone(),
+                Settings {
+                    air,
+                    whole_job: false,
+                    hooks: vec![],
+                },
+            );
             app.request_air(&ctx, on).unwrap();
             assert!(app.request_air(&ctx, !on).is_err());
             let deadline = Instant::now() + std::time::Duration::from_secs(5);
@@ -381,6 +386,7 @@ mod tests {
     fn manual_air_filters_job_events_and_blocks_external_simulation() {
         let mut settings = Settings {
             air: Air::External,
+            whole_job: false,
             hooks: vec![],
         };
         assert!(manual_snapshot(settings.clone(), true, false).is_err());
@@ -423,6 +429,7 @@ mod tests {
         });
         let config = Settings {
             air: Air::External,
+            whole_job: false,
             hooks: hooks.to_vec(),
         };
         for on in [true, false] {

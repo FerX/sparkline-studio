@@ -169,3 +169,110 @@ fn air792_python_runs_directly_and_stops_on_timeout() {
     assert_eq!(monitor.status().warning, Some(Event::Paused));
     assert!(begin.elapsed() < Duration::from_secs(4));
 }
+
+fn external_relay(url: &str, events: &[Event]) -> Settings {
+    Settings {
+        air: Air::External,
+        whole_job: true,
+        hooks: [Event::AirOn, Event::AirOff]
+            .iter()
+            .chain(events)
+            .map(|&event| {
+                let mut hook = Hook::new(event);
+                hook.target = url.to_owned();
+                hook.action = Action::Post;
+                if event.air() {
+                    hook.mode = Mode::Required;
+                }
+                hook
+            })
+            .collect(),
+    }
+}
+
+#[test]
+fn air798_interruption_turns_external_air_off_once_before_notification() {
+    for event in [Event::Stopped, Event::Error, Event::Disconnected] {
+        let (url, worker) = server(vec![("200 OK", "{}"); 3]);
+        let run = Run::new(external_relay(&url, &[event])).unwrap();
+        run.send(Event::AirOn);
+        until(|| run.status().waiting.is_none());
+        run.finish(event);
+        until(|| run.status().done);
+        assert!(run.status().interrupted_off_confirmed);
+        assert!(!run.status().unknown_air);
+        assert_eq!(run.status().warning, None);
+        for (request, expected) in
+            worker
+                .join()
+                .unwrap()
+                .iter()
+                .zip([Event::AirOn, Event::AirOff, event])
+        {
+            assert!(request.contains(&format!("\"{expected:?}\"")));
+        }
+    }
+}
+
+#[test]
+fn air798_failed_on_may_have_switched_relay_and_failed_off_stays_visible() {
+    let (url, worker) = server(vec![("500 Error", ""); 2]);
+    let run = Run::new(external_relay(&url, &[])).unwrap();
+    run.send(Event::AirOn);
+    until(|| run.status().failed == Some(Event::AirOn));
+    run.finish(Event::Stopped);
+    until(|| run.status().done);
+    assert!(run.status().unknown_air);
+    assert_eq!(run.status().warning, Some(Event::AirOff));
+    assert!(!run.status().interrupted_off_confirmed);
+    assert!(worker.join().unwrap()[1].contains("\"AirOff\""));
+}
+
+#[test]
+fn air798_abandoned_snapshot_preserves_manual_air_but_admitted_drop_cleans_up() {
+    let (url, worker) = server(vec![("200 OK", "{}")]);
+    let run = Run::with_prior_air(external_relay(&url, &[]), true).unwrap();
+    let monitor = run.monitor();
+    drop(run);
+    until(|| monitor.status().done);
+    assert!(!monitor.status().interrupted_off_confirmed);
+    let admitted = Run::with_prior_air(external_relay(&url, &[]), true).unwrap();
+    let monitor = admitted.monitor();
+    admitted.send(Event::Start);
+    drop(admitted);
+    until(|| monitor.status().done);
+    assert!(monitor.status().interrupted_off_confirmed);
+    assert!(worker.join().unwrap()[0].contains("\"AirOff\""));
+}
+
+#[test]
+fn air798_already_off_is_not_repeated_and_successful_manual_on_is_preserved() {
+    for off in [false, true] {
+        let (url, worker) = server(vec![("200 OK", "{}"); 1 + usize::from(off)]);
+        let run = Run::new(external_relay(&url, &[])).unwrap();
+        run.send(Event::AirOn);
+        until(|| run.status().waiting.is_none());
+        if off {
+            run.send(Event::AirOff);
+            until(|| run.status().waiting.is_none());
+            run.finish(Event::Error);
+        } else {
+            run.finish(Event::Completed);
+        }
+        until(|| run.status().done);
+        assert_eq!(run.status().interrupted_off_confirmed, off);
+        assert!(!run.status().unknown_air);
+        assert_eq!(run.status().warning, None);
+        worker.join().unwrap();
+    }
+}
+
+#[test]
+fn air798_old_settings_keep_layer_policy_and_disabled_masks_override() {
+    let mut settings: Settings = serde_json::from_str(r#"{"air":"M7","hooks":[]}"#).unwrap();
+    assert!(!settings.air_plan().whole_job);
+    settings.whole_job = true;
+    assert!(settings.air_plan().whole_job);
+    settings.air = Air::Disabled;
+    assert_eq!(settings.air_plan(), AirPlan::default());
+}

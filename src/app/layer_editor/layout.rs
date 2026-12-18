@@ -359,6 +359,7 @@ impl LayerEditor {
                     reveal,
                     axis,
                     self.air_available,
+                    self.whole_job_air,
                 );
             });
         });
@@ -669,6 +670,7 @@ fn layer_metadata(
     reveal: Option<&FocusRequest>,
     axis: FieldAxis,
     air_available: bool,
+    whole_job_air: bool,
 ) {
     let available = ui.available_width();
     let spacing = ui.spacing();
@@ -712,7 +714,14 @@ fn layer_metadata(
     );
     ui.spacing_mut().item_spacing.x = OPTION_GAP;
     let _output = ui.checkbox(&mut draft.layer.enabled, output_text);
-    if show_air {
+    if show_air && whole_job_air {
+        let mut enabled = true;
+        ui.add_enabled(
+            false,
+            egui::Checkbox::new(&mut enabled, tr(ui.ctx(), "auto.short")),
+        )
+        .on_disabled_hover_text(tr(ui.ctx(), "auto.whole_hint"));
+    } else if show_air {
         ui.checkbox(&mut draft.layer.air_assist, tr(ui.ctx(), "auto.short"))
             .on_hover_text(tr(
                 ui.ctx(),

@@ -456,24 +456,44 @@ impl Studio {
                 .min_scrolled_height(list_height)
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
-                    for (index, entry) in entries.into_iter().enumerate() {
-                        if index > 0 {
-                            ui.separator();
+                    ui.spacing_mut().item_spacing.y = 5.;
+                    for entry in entries {
+                        let id = ui.make_persistent_id(("macro-details", &entry.id));
+                        let mut details =
+                            egui::collapsing_header::CollapsingState::load_with_default_open(
+                                ui.ctx(),
+                                id,
+                                false,
+                            );
+                        let confirming =
+                            self.machine_ui.macro_remove_pending.as_deref() == Some(&entry.id);
+                        let stacked = ui.available_width() < 400.;
+                        if stacked {
+                            ui.add(egui::Label::new(&entry.name).truncate())
+                                .on_hover_text(&entry.name);
                         }
-                        ui.add(egui::Label::new(&entry.name).truncate())
-                            .on_hover_text(&entry.name);
                         let row = Vec2::new(ui.available_width(), 32.);
                         let centred = egui::Layout::left_to_right(egui::Align::Center);
                         ui.allocate_ui_with_layout(row, centred, |ui| {
                             // Removal is immediate and permanent, so the bin
                             // asks first, in the same row.
-                            if self.machine_ui.macro_remove_pending.as_deref()
-                                == Some(entry.id.as_str())
-                            {
-                                ui.colored_label(
-                                    ui.visuals().warn_fg_color,
-                                    localization::text(ctx, "machine.confirm_remove_macro"),
-                                );
+                            if confirming {
+                                let warning =
+                                    localization::text(ctx, "machine.confirm_remove_macro");
+                                let room = (ui.available_width() - 172.).max(40.);
+                                ui.allocate_ui_with_layout(Vec2::new(room, 32.), centred, |ui| {
+                                    ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(&warning)
+                                                .color(ui.visuals().warn_fg_color),
+                                        )
+                                        .wrap(),
+                                    );
+                                    if !stacked {
+                                        ui.add(egui::Label::new(&entry.name).truncate())
+                                            .on_hover_text(&entry.name);
+                                    }
+                                });
                                 let trailing = egui::Layout::right_to_left(egui::Align::Center);
                                 ui.with_layout(trailing, |ui| {
                                     // Cancel sits where the bin was: a second
@@ -496,6 +516,36 @@ impl Studio {
                                     }
                                 });
                                 return;
+                            }
+                            let hint = localization::text(ctx, "machine.macro_details");
+                            let toggle = details.show_toggle_button(
+                                ui,
+                                egui::collapsing_header::paint_default_icon,
+                            );
+                            if !details.is_open() {
+                                toggle.clone().on_hover_text(&hint);
+                            }
+                            toggle.ctx.accesskit_node_builder(toggle.id, |node| {
+                                node.set_role(egui::accesskit::Role::Button);
+                                node.set_label(format!("{hint} · {}", entry.name));
+                                node.set_expanded(details.is_open());
+                            });
+                            if !stacked {
+                                let width = (ui.available_width() - 286.).max(60.);
+                                ui.allocate_ui_with_layout(Vec2::new(width, 32.), centred, |ui| {
+                                    ui.set_min_width(width);
+                                    if ui
+                                        .add(
+                                            egui::Label::new(&entry.name)
+                                                .truncate()
+                                                .sense(egui::Sense::click()),
+                                        )
+                                        .on_hover_text(&entry.name)
+                                        .clicked()
+                                    {
+                                        details.toggle(ui);
+                                    }
+                                });
                             }
                             if ui
                                 .button(localization::text(ctx, "machine.load_macro"))
@@ -543,19 +593,21 @@ impl Studio {
                                 }
                             });
                         });
-                        egui::ScrollArea::vertical()
-                            .id_salt(("saved-macro-source", &entry.id))
-                            .max_height(100.)
-                            .auto_shrink([false, true])
-                            .show(ui, |ui| {
-                                ui.add(
-                                    egui::Label::new(
-                                        egui::RichText::new(&entry.source).monospace(),
-                                    )
-                                    .selectable(true)
-                                    .wrap(),
-                                );
-                            });
+                        details.show_body_unindented(ui, |ui| {
+                            egui::ScrollArea::vertical()
+                                .id_salt(("saved-macro-source", &entry.id))
+                                .max_height(100.)
+                                .auto_shrink([false, true])
+                                .show(ui, |ui| {
+                                    ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(&entry.source).monospace(),
+                                        )
+                                        .selectable(true)
+                                        .wrap(),
+                                    );
+                                });
+                        });
                     }
                 });
             if let Some(id) = remove {

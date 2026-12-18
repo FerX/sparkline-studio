@@ -777,7 +777,7 @@ impl Studio {
                 profile.id,
                 profile.name,
                 crate::processing::MachineExportProfile {
-                    air: self.air_mode(),
+                    air: self.air_plan(),
                     origin: profile.origin,
 policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::DeclaredBounds => crate::processing::coordinate_policy::CoordinatePolicy::DeclaredBounds, crate::machine::CoordinateMode::ManualPositioning => crate::processing::coordinate_policy::CoordinatePolicy::ManualPositioning },
                     s_max: profile.s_max,

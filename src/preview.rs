@@ -229,6 +229,7 @@ fn calculate_requested(
     if let Some(error) = progress_error {
         return Err(error);
     }
+    let whole_job_air = profile.as_ref().is_some_and(|p| p.air.whole_job);
     let bound = if bind {
         let profile = profile.unwrap_or(processing::MachineExportProfile {
             air: Default::default(),
@@ -259,7 +260,7 @@ fn calculate_requested(
                 .iter()
                 .filter(|stage| used_stages.contains(&(layer.id, stage.id)))
                 .map(|stage| LegendEntry {
-                    air_assist: layer.air_assist,
+                    air_assist: whole_job_air || layer.air_assist,
                     layer: layer.id,
                     layer_name: layer.name.clone(),
                     name: if layer.program.stages().len() == 1 {

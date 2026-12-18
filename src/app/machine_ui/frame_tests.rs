@@ -1029,6 +1029,38 @@ fn macro_refusal_state_changes_only_the_draft_and_the_status() {
 }
 
 #[test]
+fn macro_798_expansion_only_reveals_source_and_preserves_draft() {
+    let (mut app, ctx) = fixture();
+    ctx.style_mut(|style| style.animation_time = 0.);
+    app.machine_ui.preferences.macros = vec![CommandMacro {
+        id: "macro-798".into(),
+        name: "Details 798".into(),
+        source: "?".into(),
+    }];
+    app.machine_ui.macro_name = "Draft".into();
+    app.machine_ui.macro_source = "M5".into();
+    let before = app.machine_ui.preferences.clone();
+    assert!(app.open_macro_manager());
+    let frame = |app: &mut Studio| manager_frame(&ctx, vec![], |ctx| app.machine_tools_modal(ctx));
+    for _ in 0..3 {
+        frame(&mut app);
+    }
+    let output = frame(&mut app);
+    assert!(painted_text(&output, "?").is_none());
+    let target = painted_text(&output, "Details 798").unwrap().0.center();
+    for open in [true, false] {
+        pointer_click(&ctx, target, |ctx| app.machine_tools_modal(ctx));
+        frame(&mut app);
+        let output = frame(&mut app);
+        assert_eq!(painted_text(&output, "?").is_some(), open);
+        assert_eq!(app.machine_ui.preferences, before);
+        assert_eq!(app.machine_ui.macro_name, "Draft");
+        assert_eq!(app.machine_ui.macro_source, "M5");
+        assert!(app.machine_ui.operation_review.is_none());
+    }
+}
+
+#[test]
 fn macro_bin_click_removes_only_that_macro_and_runs_nothing() {
     for locale in [
         localization::UiLocale::English,
@@ -1075,6 +1107,9 @@ fn macro_bin_click_removes_only_that_macro_and_runs_nothing() {
         assert_eq!(loads.len(), 3);
         let runs = named_buttons(&output, &localization::text(&ctx, "machine.run_macro"));
         assert_eq!(runs.len(), 3);
+        assert!(loads
+            .iter()
+            .all(|(rect, _)| (rect.left() - loads[0].0.left()).abs() < 0.5));
         for (((bin, disabled), (load, _)), (run, _)) in bins.iter().zip(&loads).zip(&runs) {
             assert!(!disabled);
             assert_eq!(bin.size(), Vec2::splat(32.));
@@ -3917,6 +3952,7 @@ fn compact_inspector_keeps_actions_and_manual_air_reachable() {
         id,
         Settings {
             air: Air::M7,
+            whole_job: false,
             hooks: vec![],
         },
     );

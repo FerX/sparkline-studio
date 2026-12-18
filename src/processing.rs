@@ -132,7 +132,7 @@ impl Motion {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct MachineExportProfile {
-    pub air: crate::machine::automation::Air,
+    pub air: crate::machine::automation::AirPlan,
     pub origin: crate::machine::OriginCorner,
     pub s_max: u32,
     pub workspace_mm: [f64; 2],
@@ -155,7 +155,10 @@ impl MachineExportProfile {
         }
         hash.update(self.s_max.to_le_bytes());
         if self.air != Default::default() {
-            hash.update([self.air as u8]);
+            hash.update([self.air.output as u8]);
+            if self.air.whole_job {
+                hash.update(b"whole-job-air-v1");
+            }
         }
         for value in self.workspace_mm {
             hash.update(value.to_bits().to_le_bytes());
@@ -171,7 +174,7 @@ impl MachineExportProfile {
         declared_bounds: bool,
     ) -> crate::gcode_import::ImportProfile {
         crate::gcode_import::ImportProfile {
-            air: self.air,
+            air: self.air.output,
             workspace_mm: self.workspace_mm,
             s_max: self.s_max,
             declared_bounds,
@@ -330,7 +333,8 @@ impl Plan {
             resources::serialized_scratch(self.count, self.boundaries.len())?,
         ])?;
         if self.needs_air()
-            || profile.air.is_native()
+            || profile.air.whole_job
+            || profile.air.output.is_native()
             || self.placement_identity.is_some()
             || profile.origin != crate::machine::OriginCorner::LowerLeft
         {

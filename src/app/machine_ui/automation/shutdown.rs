@@ -9,6 +9,7 @@ pub(super) struct Guard {
     profile: String,
     epoch: u64,
     job: Option<String>,
+    relay: Option<super::Monitor>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -33,6 +34,11 @@ impl Studio {
             self.machine_ui.automation.guard = Some(Guard {
                 profile: profile.id.clone(),
                 epoch,
+                relay: if self.air_mode() == Air::External {
+                    self.machine_ui.automation.run.clone()
+                } else {
+                    None
+                },
                 job,
             });
         }
@@ -40,7 +46,9 @@ impl Studio {
 
     pub(in crate::app::machine_ui) fn track_job_air(&mut self, plan: &crate::processing::Plan) {
         self.machine_ui.automation.manual = None;
-        if self.air_mode() != Air::Disabled && (self.owns_air_output() || plan.needs_air()) {
+        if self.air_mode() != Air::Disabled
+            && (self.owns_air_output() || self.air_plan().whole_job || plan.needs_air())
+        {
             self.track_air(Some(plan.id.clone()));
         }
     }
@@ -160,8 +168,27 @@ impl Studio {
     }
 
     pub(in crate::app::machine_ui) fn poll_air_guard(&mut self, ctx: &egui::Context) {
+        // A later action or another profile must not settle this guard.
+        let relay = self
+            .machine_ui
+            .automation
+            .guard
+            .as_ref()
+            .and_then(|guard| guard.relay.as_ref())
+            .map(super::Monitor::status);
+        if relay.is_some_and(|status| status.interrupted_off_confirmed) {
+            self.machine_ui.automation.guard = None;
+        }
         if let Some(guard) = &self.machine_ui.automation.guard {
             if !self.machine_ui.connected() {
+                // The serial connection is already gone. Let the independent
+                // relay report its bounded result before showing the alert.
+                if relay.is_some_and(|s| !s.done && !s.unknown_air)
+                    && self.machine_ui.automation.shutdown.is_none()
+                {
+                    ctx.request_repaint_after(Duration::from_millis(100));
+                    return;
+                }
                 self.machine_ui.automation.guard = None;
                 if let Some(pending) = &mut self.machine_ui.automation.shutdown {
                     pending.failed = true;
@@ -348,10 +375,14 @@ mod tests {
         app.connect_simulator(&ctx).unwrap();
         wait_idle(&mut app, &ctx);
         let id = app.machine_ui.active().unwrap().id.clone();
-        app.machine_ui
-            .preferences
-            .automations
-            .insert(id, Settings { air, hooks: vec![] });
+        app.machine_ui.preferences.automations.insert(
+            id,
+            Settings {
+                air,
+                whole_job: false,
+                hooks: vec![],
+            },
+        );
         (app, ctx)
     }
 

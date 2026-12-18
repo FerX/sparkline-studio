@@ -825,7 +825,7 @@ impl Studio {
                 let profile_matches = self.machine_ui.active().is_some_and(|profile| {
                     profile.id == job.profile_id
                         && crate::processing::MachineExportProfile {
-                            air: self.air_mode(),
+                            air: self.air_plan(),
                             origin: profile.origin,
 policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::DeclaredBounds => crate::processing::coordinate_policy::CoordinatePolicy::DeclaredBounds, crate::machine::CoordinateMode::ManualPositioning => crate::processing::coordinate_policy::CoordinatePolicy::ManualPositioning },
                             s_max: profile.s_max,
@@ -852,10 +852,10 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
                     match result {
                         Ok(mut snapshot) => {
                             let first_air = job.live.as_ref().map(|live| {
-                                live.plan
-                                    .provenance
-                                    .first()
-                                    .is_some_and(|span| span.start_motion == 0 && span.air_assist)
+                                self.air_plan().whole_job
+                                    || live.plan.provenance.first().is_some_and(|span| {
+                                        span.start_motion == 0 && span.air_assist
+                                    })
                             });
                             if let Err(error) = self.prepare_automation(&mut snapshot, first_air) {
                                 self.machine_ui.status = error;
@@ -3239,7 +3239,7 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
             let home_current = self.machine_ui.runtime.as_ref().is_some_and(|runtime| {
                 matches!(
                     runtime.status().state,
-                    RuntimeState::NeedsHome | RuntimeState::Ready
+                    RuntimeState::NeedsHome | RuntimeState::Ready | RuntimeState::Complete
                 ) && runtime.status().home_admission.as_ref() == Some(admission)
             });
             if !home_current {
@@ -4002,7 +4002,7 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
         let revision = self.revision;
         let profile_id = profile.id.clone();
         let export_profile = crate::processing::MachineExportProfile {
-            air: self.air_mode(),
+            air: self.air_plan(),
             origin: profile.origin,
             policy: match &profile.coordinate_mode {
                 crate::machine::CoordinateMode::DeclaredBounds => {
@@ -4164,7 +4164,7 @@ impl Studio {
             .active_machine_profile()
             .ok_or("Choose a device before running the program")?;
         let expected = crate::processing::MachineExportProfile {
-            air: self.air_mode(),
+            air: self.air_plan(),
             origin: profile.origin,
             policy: match &profile.coordinate_mode {
                 crate::machine::CoordinateMode::DeclaredBounds => {

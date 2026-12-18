@@ -325,6 +325,7 @@ impl Studio {
             return;
         }
         editor.air_available = self.air_mode() != Default::default();
+        editor.whole_job_air = self.air_plan().whole_job;
         match editor.show(ctx) {
             LayerEditorAction::None => self.layer_editor = Some(editor),
             LayerEditorAction::Cancel => self.notice = self.notice_text("layer.notice.cancelled"),

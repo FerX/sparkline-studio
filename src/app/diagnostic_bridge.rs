@@ -358,6 +358,14 @@ impl Studio {
                     .then_some(())
                     .ok_or("No active device owns saved positions");
             }
+            #[cfg(debug_assertions)]
+            Some("device_automation") => {
+                if !self.can_edit_actions() {
+                    return Err("No idle device available for automation settings");
+                }
+                self.edit_actions();
+                return Ok(());
+            }
             Some("saved_macros") => {
                 if !self.open_macro_manager() {
                     return Err("The machine is busy; macros are unavailable");

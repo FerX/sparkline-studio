@@ -1277,6 +1277,58 @@ fn wait_ready_home(runtime: &mut RuntimeHandle) -> HomeAdmission {
 }
 
 #[test]
+fn home_after_manual_jog_needs_fresh_idle_and_explicit_review() {
+    for absolute in [false, true] {
+        let profile = homing_profile();
+        let written = Arc::new(Mutex::new(Vec::new()));
+        let mut runtime = RuntimeHandle::connect(
+            profile.clone(),
+            OriginProbe {
+                inner: VirtualController::new(),
+                written: written.clone(),
+                corrupt_after_origin: false,
+                pending: vec![],
+            },
+        )
+        .unwrap();
+        let previous = wait_ready_home(&mut runtime);
+        let jog = if absolute {
+            super::super::build_absolute_jog(&profile, [0., 0.], [5., 0.], 1000.)
+        } else {
+            super::super::build_incremental_jog(&profile, [0., 0.], [5., 0.], 1000.)
+        }
+        .unwrap();
+        runtime.start_jog(&profile, jog).unwrap();
+        assert!(runtime.home(previous).is_err());
+        let status = wait_origin_terminal(&mut runtime);
+        assert_eq!(status.state, RuntimeState::Complete);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let admission = loop {
+            let status = runtime.poll();
+            if let Some(admission) = status.home_admission.clone() {
+                assert!(status.coordinates.unwrap().idle);
+                assert_eq!(status.work_position_mm, Some([5., 0.]));
+                break admission;
+            }
+            assert!(Instant::now() < deadline, "{}", status.message);
+            thread::sleep(Duration::from_millis(5));
+        };
+        assert!(!written.lock().unwrap().windows(3).any(|w| w == b"$H\n"));
+        runtime.home(admission).unwrap();
+        wait_ready_home(&mut runtime);
+        assert_eq!(
+            written
+                .lock()
+                .unwrap()
+                .windows(3)
+                .filter(|w| *w == b"$H\n")
+                .count(),
+            1
+        );
+    }
+}
+
+#[test]
 fn reviewed_ready_home_is_explicit_async_and_reobserves_coordinates() {
     let written = Arc::new(Mutex::new(vec![]));
     let mut controller = VirtualController::new();

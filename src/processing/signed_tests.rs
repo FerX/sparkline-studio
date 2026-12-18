@@ -390,3 +390,39 @@ fn oriented_manual_export_retains_signed_policy_beyond_declared_extent_336() {
     export.policy = CoordinatePolicy::DeclaredBounds;
     assert!(plan.export_for_machine(&export, &cancel).is_err());
 }
+
+#[test]
+fn air798_whole_job_stops_before_parking_and_external_requires_direct_send() {
+    use crate::machine::automation::{Air, AirPlan};
+    let cancel = AtomicBool::new(false);
+    let mut placement = manual_placement([0, 0], [0, 0]);
+    placement.finish_um = Some([5000, 6000]);
+    let plan = fixture().finalize(&placement, &cancel).unwrap();
+    assert!(!plan.needs_air());
+    for air in [Air::M7, Air::M8, Air::External] {
+        let mut machine = profile(CoordinatePolicy::ManualPositioning);
+        machine.air = AirPlan {
+            output: air,
+            whole_job: true,
+        };
+        let bound = plan.export_for_machine(&machine, &cancel).unwrap();
+        let code = std::str::from_utf8(&bound.bytes).unwrap();
+        let on = std::str::from_utf8(air.command(true)).unwrap();
+        let off = std::str::from_utf8(air.command(false)).unwrap();
+        assert_eq!(code.matches(on).count(), 1);
+        assert_eq!(code.matches(off).count(), 1 + usize::from(air.is_native()));
+        assert!(code.find(on).unwrap() < code.find("G1 X").unwrap());
+        assert!(code.rfind("G1 X").unwrap() < code.rfind(off).unwrap());
+        assert!(code.rfind(off).unwrap() < code.find("G0 X5.000 Y6.000 S0").unwrap());
+        let review = crate::plan_export::ExportProfileReview::selected(
+            "id".into(),
+            "Device".into(),
+            machine.clone(),
+        )
+        .unwrap();
+        assert_eq!(
+            crate::plan_export::ExportReviewToken::new(1, &plan, review).is_ok(),
+            air.is_native()
+        );
+    }
+}

@@ -593,6 +593,7 @@ impl RuntimeHandle {
         self.pending_jog = Some(request);
         self.status.jog_request = Some(request);
         self.status.state = RuntimeState::JogStarting;
+        self.status.home_admission = None;
         self.status
             .note("Rechecking controller before manual movement…");
         Ok(())
@@ -911,7 +912,7 @@ impl RuntimeHandle {
         self.controls.require_admission()?;
         if !matches!(
             self.status.state,
-            RuntimeState::NeedsHome | RuntimeState::Ready
+            RuntimeState::NeedsHome | RuntimeState::Ready | RuntimeState::Complete
         ) || self.status.home_admission.as_ref() != Some(&admission)
         {
             return Err("Controller is not ready for the reviewed Home operation".into());
@@ -2052,6 +2053,8 @@ fn run<T: MachineTransport>(
                         ) {
                             Ok(result) => {
                                 session = result.session;
+                                session.completed_jog =
+                                    !result.cancelled && session.state() == SessionState::Complete;
                                 last = None;
                                 plan_id = None;
                                 next_idle_status_ms = clock.elapsed().as_millis() as u64 + 500;
@@ -3236,7 +3239,12 @@ fn ready_home_admission(
     now: u64,
     no_program: bool,
 ) -> Option<HomeAdmission> {
-    if session.state() != SessionState::Ready || !no_program {
+    // A manual jog reports Complete, just like a job. Only the typed jog
+    // worker can attest to the former. Never erase a previous job on this connection.
+    if !no_program
+        || !(session.state() == SessionState::Ready
+            || (session.state() == SessionState::Complete && session.completed_jog))
+    {
         return None;
     }
     let coordinates = session.latest_coordinates()?;

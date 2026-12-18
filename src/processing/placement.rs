@@ -299,7 +299,7 @@ impl Plan {
         origin: crate::machine::OriginCorner,
         workspace: [f64; 2],
         policy: CoordinatePolicy,
-        air: crate::machine::automation::Air,
+        air_plan: crate::machine::automation::AirPlan,
         cancel: &AtomicBool,
     ) -> Result<Vec<u8>, String> {
         self.validate_with_cancel(cancel)?;
@@ -316,7 +316,8 @@ impl Plan {
             super::serialization::motion_line(&mut output, initial, 0, 0, 0);
         }
         let mut boundary = 0;
-        if self.needs_air() && air == Default::default() {
+        let air = air_plan.output;
+        if (air_plan.whole_job || self.needs_air()) && air == Default::default() {
             return Err("Air Assist is required by a layer but unavailable on this device".into());
         }
         let mut spans = self.provenance.iter().peekable();
@@ -333,9 +334,10 @@ impl Plan {
                 spans.next();
             }
             let requested = !(self.terminal_return && index + 1 == self.count)
-                && spans
-                    .peek()
-                    .is_some_and(|span| span.start_motion <= index && span.air_assist);
+                && (air_plan.whole_job
+                    || spans
+                        .peek()
+                        .is_some_and(|span| span.start_motion <= index && span.air_assist));
             if requested != air_on {
                 resources::reserve(&mut output, 32)?;
                 output.extend_from_slice(b"S0\n");

@@ -181,7 +181,7 @@ impl Studio {
         self.active_machine_profile()
             .map(|profile| {
                 profile.validate()?;
-                let bytes = serde_json::to_vec(&(&profile, self.air_mode()))
+                let bytes = serde_json::to_vec(&(&profile, self.air_plan()))
                     .map_err(|error| error.to_string())?;
                 Ok((profile.id.clone(), format!("{:x}", Sha256::digest(bytes))))
             })
@@ -230,7 +230,7 @@ impl Studio {
             self.active_machine_profile()
                 .map(|profile| {
                     crate::processing::MachineExportProfile {
-                        air: self.air_mode(),
+                        air: self.air_plan(),
                         origin: profile.origin,
                 policy: match &profile.coordinate_mode {
                     crate::machine::CoordinateMode::DeclaredBounds => {

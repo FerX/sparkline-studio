@@ -275,6 +275,7 @@ pub struct GrblSession {
     work_offset_barrier: Option<WorkOffsetBarrier>,
     diagnostic_mode: bool,
     query_completed: bool,
+    pub(super) completed_jog: bool,
     idle_messages: VecDeque<String>,
     idle_message_bytes: usize,
     idle_messages_dropped: u64,
@@ -345,6 +346,7 @@ impl GrblSession {
             work_offset_barrier: None,
             diagnostic_mode: false,
             query_completed: false,
+            completed_jog: false,
             idle_messages: VecDeque::new(),
             idle_message_bytes: 0,
             idle_messages_dropped: 0,
@@ -722,6 +724,7 @@ impl GrblSession {
             return Err("Direct Frame requires the typed Frame entry point".into());
         }
         if self.state == SessionState::Complete {
+            self.completed_jog = false;
             self.snapshot = None;
             self.program_cursor = None;
             self.direct_frame = None;
@@ -797,6 +800,7 @@ impl GrblSession {
     ) -> Result<(), String> {
         self.require_controller_identity()?;
         if self.state == SessionState::Complete {
+            self.completed_jog = false;
             self.snapshot = None;
             self.program_cursor = None;
             self.direct_frame = None;
@@ -852,6 +856,7 @@ impl GrblSession {
     ) -> Result<(), String> {
         self.require_controller_identity()?;
         if self.state == SessionState::Complete {
+            self.completed_jog = false;
             self.snapshot = None;
             self.program_cursor = None;
             self.direct_frame = None;
@@ -2929,6 +2934,7 @@ mod tests {
         });
         let mut run = Run::new(Settings {
             air: Air::External,
+            whole_job: false,
             hooks: hooks.to_vec(),
         })
         .unwrap();
@@ -2955,6 +2961,101 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn air798_interrupted_session_keeps_realtime_stop_and_releases_external_relay() {
+        use crate::machine::automation::{Action, Air, Hook, Mode, Settings};
+        for event in [Event::Stopped, Event::Error, Event::Disconnected] {
+            let hooks = [Event::AirOn, Event::AirOff].map(|event| {
+                let mut hook = Hook::new(event);
+                hook.mode = Mode::Required;
+                hook.action = Action::Script;
+                hook.target = "/usr/bin/true".into();
+                hook
+            });
+            let run = Run::new(Settings {
+                air: Air::External,
+                whole_job: true,
+                hooks: hooks.to_vec(),
+            })
+            .unwrap();
+            let mut job = snapshot(
+                b"G21
+(SL air on)
+G1 X2
+(SL air off)
+M5
+",
+            );
+            job.automation = Some(run.clone());
+            let mut session = GrblSession::new(profile(), 1000).unwrap();
+            session.start(job, 0).unwrap();
+            assert_eq!(
+                write_pending(&mut session, 1).bytes,
+                b"G21
+"
+            );
+            session
+                .receive(
+                    b"ok
+", 2,
+                )
+                .unwrap();
+            assert!(session.next_write().unwrap().is_none());
+            assert_eq!(write_pending(&mut session, 3).kind, WriteKind::Status);
+            session
+                .receive(
+                    b"<Idle|MPos:0,0,0>
+",
+                    4,
+                )
+                .unwrap();
+            assert!(session.next_write().unwrap().is_none());
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while run.status().waiting.is_some() {
+                assert!(std::time::Instant::now() < deadline);
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            assert_eq!(
+                write_pending(&mut session, 5).bytes,
+                b"(SL air on)
+"
+            );
+            session
+                .receive(
+                    b"ok
+", 6,
+                )
+                .unwrap();
+            assert_eq!(
+                write_pending(&mut session, 7).bytes,
+                b"G1 X2
+"
+            );
+            match event {
+                Event::Stopped => {
+                    session.stop().unwrap();
+                    assert_eq!(write_pending(&mut session, 8).bytes, b"!");
+                }
+                Event::Error => {
+                    let _ = session.receive(
+                        b"error:20
+",
+                        8,
+                    );
+                }
+                Event::Disconnected => session.disconnect(),
+                _ => unreachable!(),
+            }
+            while !run.status().done {
+                assert!(std::time::Instant::now() < deadline, "{event:?}");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            assert!(run.status().interrupted_off_confirmed, "{event:?}");
+            assert!(!run.status().unknown_air);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn air792_external_change_waits_for_ack_then_fresh_idle_and_confirmation() {
         use crate::machine::automation::{Action, Air, Hook, Mode, Settings};
         let hooks = [Event::AirOn, Event::AirOff].map(|event| {
@@ -2967,6 +3068,7 @@ mod tests {
         });
         let run = Run::new(Settings {
             air: Air::External,
+            whole_job: false,
             hooks: hooks.to_vec(),
         })
         .unwrap();

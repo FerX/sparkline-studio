@@ -205,6 +205,7 @@ impl Studio {
         let mut change_output = None;
         let mut change_air = None;
         let available = self.air_mode() != Default::default();
+        let whole_job_air = self.air_plan().whole_job;
         let air = available || self.doc.layers.iter().any(|l| l.air_assist);
         let mut change_visibility = None;
         ui.horizontal_top(|ui| {
@@ -312,7 +313,9 @@ impl Studio {
                                 "air-assist",
                                 &text(
                                     ctx,
-                                    if available {
+                                    if whole_job_air {
+                                        "auto.whole_hint"
+                                    } else if available {
                                         "daily.air_assist"
                                     } else {
                                         "daily.air_unavailable"
@@ -352,6 +355,7 @@ impl Studio {
                                 checkbox: output_width,
                                 air,
                                 available,
+                                whole_job_air,
                             };
                             for layer in layers {
                                 let id = layer.id;

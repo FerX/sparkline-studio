@@ -48,6 +48,12 @@ impl Studio {
     pub(in crate::app) fn air_mode(&self) -> Air {
         self.device_actions().map(|s| s.air).unwrap_or_default()
     }
+    pub(in crate::app) fn air_plan(&self) -> crate::machine::automation::AirPlan {
+        self.device_actions()
+            .map(Settings::air_plan)
+            .unwrap_or_default()
+    }
+
     pub(super) fn prepare_automation(
         &mut self,
         snapshot: &mut ExecutionSnapshot,
@@ -83,21 +89,21 @@ impl Studio {
         {
             return Err("The previous device actions are still running".into());
         }
-        let mut run = Run::new(settings)?;
-        run.initial_air_off =
-            run.air == Air::External && first_air == Some(false) && self.owns_air_output();
+        let prior_air = settings.air == Air::External && self.owns_air_output();
+        let mut run = Run::with_prior_air(settings, prior_air)?;
+        run.initial_air_off = prior_air && first_air == Some(false);
         self.machine_ui.automation.run = Some(run.monitor());
         snapshot.automation = Some(run);
         Ok(())
     }
 
-    pub(super) fn can_edit_actions(&self) -> bool {
+    pub(in crate::app) fn can_edit_actions(&self) -> bool {
         self.machine_ui.active().is_some()
             && !self.machine_ui.busy()
             && self.machine_ui.start_job.is_none()
             && self.machine_ui.preferences_error.is_none()
     }
-    pub(super) fn edit_actions(&mut self) {
+    pub(in crate::app) fn edit_actions(&mut self) {
         let Some(profile) = self.machine_ui.active() else {
             return;
         };
@@ -254,6 +260,29 @@ impl Studio {
                             }
                         }
                     });
+                    if draft.config.air != Air::Disabled {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(tr(ctx, "auto.duration"));
+                            ui.selectable_value(
+                                &mut draft.config.whole_job,
+                                false,
+                                tr(ctx, "auto.per_layer"),
+                            );
+                            ui.selectable_value(
+                                &mut draft.config.whole_job,
+                                true,
+                                tr(ctx, "auto.whole_job"),
+                            );
+                        });
+                        ui.label(tr(
+                            ctx,
+                            if draft.config.whole_job {
+                                "auto.whole_hint"
+                            } else {
+                                "auto.layer_hint"
+                            },
+                        ));
+                    }
                     ui.small(tr(
                         ctx,
                         match draft.config.air {
@@ -309,7 +338,13 @@ impl Studio {
                     });
                 });
             ui.separator();
-            if let Some(error) = &draft.error {
+            let missing_pair = draft.config.air == Air::External
+                && [Event::AirOn, Event::AirOff]
+                    .iter()
+                    .any(|&event| draft.config.hook(event).is_none());
+            if missing_pair {
+                ui.colored_label(ui.visuals().warn_fg_color, tr(ctx, "auto.missing_pair"));
+            } else if let Some(error) = &draft.error {
                 ui.colored_label(ui.visuals().error_fg_color, tr(ctx, "auto.invalid"));
                 ui.collapsing(tr(ctx, "modifier.details"), |ui| {
                     ui.label(error);
@@ -321,7 +356,7 @@ impl Studio {
             EditorFooter::below(ui, |footer, ui| {
                 footer.actions_with_text(
                     ui,
-                    !busy && same_profile && draft.test.is_none(),
+                    !busy && same_profile && draft.test.is_none() && !missing_pair,
                     &tr(ctx, "cancel"),
                     &tr(ctx, "save"),
                 )
@@ -403,6 +438,9 @@ impl Draft {
         let event = self.selected;
         let external = self.config.air == Air::External && event.air();
         ui.strong(tr(&ctx, event.key()));
+        if event.air() && self.config.air == Air::Disabled {
+            ui.label(tr(&ctx, "auto.inactive_air"));
+        }
         let mut enabled = self.config.hook(event).is_some();
         if ui
             .checkbox(&mut enabled, tr(&ctx, "auto.enabled"))

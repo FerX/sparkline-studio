@@ -32,6 +32,7 @@ pub(super) struct Columns {
     pub checkbox: f32,
     pub air: bool,
     pub available: bool,
+    pub whole_job_air: bool,
 }
 
 pub(super) struct RowControls {
@@ -141,14 +142,18 @@ impl Row {
             self.processing_layer,
             "layer_output",
         );
-        let mut air = self.air;
+        let mut air = self.air || (columns.whole_job_air && self.processing_layer);
         let change_air = if columns.air {
             self.checkbox(
                 ui,
                 columns.checkbox,
                 &mut air,
-                self.processing_layer && (columns.available || self.air),
-                "daily.air_assist",
+                self.processing_layer && !columns.whole_job_air && (columns.available || self.air),
+                if columns.whole_job_air {
+                    "auto.whole_hint"
+                } else {
+                    "daily.air_assist"
+                },
             )
             .changed()
             .then_some(air)
@@ -264,7 +269,8 @@ impl Row {
                 |ui| ui.add_enabled(available, egui::Checkbox::without_text(checked)),
             )
             .inner
-            .on_hover_text(&label);
+            .on_hover_text(&label)
+            .on_disabled_hover_text(&label);
         response.ctx.accesskit_node_builder(response.id, |node| {
             node.set_label(format!("{label} · {}", self.identity));
         });
