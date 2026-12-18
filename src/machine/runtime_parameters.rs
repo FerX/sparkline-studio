@@ -44,6 +44,9 @@ impl RuntimeHandle {
     }
 }
 impl Request {
+    pub(super) fn can_wait(&self) -> bool {
+        self.change.is_none() && !self.transfer.cancelled()
+    }
     pub(super) fn refuse(&self) {
         let _ = self.reply.send(Err("grbl.busy".into()));
     }

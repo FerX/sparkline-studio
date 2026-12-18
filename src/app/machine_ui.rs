@@ -1,6 +1,7 @@
 //! Local device manager and compact machine runtime controls.
 
 mod automation;
+pub(super) mod compatibility;
 mod parameters;
 #[cfg(test)]
 #[path = "windows472_tests.rs"]
@@ -309,6 +310,8 @@ pub(super) struct MachineUi {
     pub(super) wire_journal: crate::machine::WireJournal,
     /// A guided connection test is waiting for the connection to settle.
     connection_test: bool,
+    pub(super) last_check: Option<compatibility::Report>,
+    pasted_settings: String,
     start_job: Option<StartJob>,
     pub(super) live_job: Option<super::live_job::LiveJob>,
     pub(super) live_open: bool,
@@ -578,6 +581,8 @@ impl MachineUi {
             capture_next_connection: false,
             connection_capture: None,
             connection_test: false,
+            last_check: None,
+            pasted_settings: String::new(),
             wire_journal: Default::default(),
             start_job: None,
             live_job: None,
@@ -658,7 +663,16 @@ impl MachineUi {
             || self.positions_open
             || self.parking_draft.is_some()
     }
-    fn connected(&self) -> bool {
+    pub(super) fn backup_devices(&self) -> Option<&[MachineProfile]> {
+        self.load_error.is_none().then(|| {
+            self.simulator_catalog
+                .as_ref()
+                .unwrap_or(&self.catalog)
+                .profiles
+                .as_slice()
+        })
+    }
+    pub(super) fn connected(&self) -> bool {
         self.runtime
             .as_ref()
             .is_some_and(RuntimeHandle::connection_alive)
@@ -804,6 +818,7 @@ impl Studio {
             ),
         };
         self.machine_ui.connection_test = false;
+        self.machine_ui.last_check = Some(self.machine_ui.compatibility_report(ctx, outcome.0));
         self.open_connection_test_report(format!(
             "{}\n{}\n{}",
             localization::text(ctx, "machine.connection_test_report"),
@@ -1123,6 +1138,23 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
                                 Err(error) => {
                                     self.machine_ui.status = error.clone();
                                     self.machine_ui.device_error = Some(error);
+                                }
+                            }
+                        }
+                        if !self.preferences.device_templates.is_empty() {
+                            let mut chosen = None;
+                            ui.menu_button(localization::text(ctx,"backup.associate"),|ui|{
+                                for template in &self.preferences.device_templates {
+                                    if ui.button(template.label()).clicked(){
+                                        chosen=Some(template.clone());
+                                        ui.close_menu();
+                                    }
+                                }
+                            });
+                            if let Some(template)=chosen {
+                                self.begin_device_draft(ctx);
+                                if let Some(draft)=&mut self.machine_ui.draft {
+                                    *draft=template.draft(draft.id.clone());
                                 }
                             }
                         }

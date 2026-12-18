@@ -1963,6 +1963,7 @@ fn run<T: MachineTransport>(
     let mut command_refusal: Option<(SessionState, Cause)> = None;
     let mut next_idle_status_ms = 500_u64;
     let mut pending_status_baseline_ms: Option<Option<u64>> = None;
+    let mut waiting_read: Option<(Box<parameter_worker::Request>, Instant)> = None;
     loop {
         if controls.owner_closed.load(Ordering::Acquire) {
             session.disconnect();
@@ -1981,9 +1982,30 @@ fn run<T: MachineTransport>(
             } else {
                 match controls.communication.try_command(&commands) {
                     Ok(command) => command,
-                    Err(_) => break,
+                    Err(_) => {
+                        let Some((request, since)) = &waiting_read else {
+                            break;
+                        };
+                        if !request.can_wait() || since.elapsed() >= Duration::from_secs(3) {
+                            request.refuse();
+                            waiting_read = None;
+                            break;
+                        }
+                        if !session.status_exchange_drained() {
+                            break;
+                        }
+                        Command::Parameters(waiting_read.take().unwrap().0)
+                    }
                 }
             };
+            if waiting_read.is_some() && matches!(command, Command::RefreshStatus) {
+                continue;
+            }
+            if !matches!(command, Command::ClearConsole) {
+                if let Some((stale, _)) = waiting_read.take() {
+                    stale.refuse();
+                }
+            }
             if controls.owner_closed.load(Ordering::Acquire) {
                 session.disconnect();
                 reset_fault_with_monitor(
@@ -2009,6 +2031,19 @@ fn run<T: MachineTransport>(
             // A refusal keeps its cause, text and code together, until it is published.
             let result: Result<(), Cause> = match command {
                 Command::Parameters(request) => {
+                    // Let the regular poll finish a fragmented idle report. Never
+                    // queue writes or block command admission while waiting.
+                    if request.can_wait()
+                        && pending_status_baseline_ms.is_some()
+                        && !session.status_exchange_drained()
+                        && matches!(
+                            session.state(),
+                            SessionState::Ready | SessionState::Complete
+                        )
+                    {
+                        waiting_read = Some((request, Instant::now()));
+                        continue;
+                    }
                     if !matches!(
                         session.state(),
                         SessionState::Ready | SessionState::Complete
@@ -2972,6 +3007,7 @@ fn run<T: MachineTransport>(
         }
         let now = clock.elapsed().as_millis() as u64;
         if now >= next_idle_status_ms
+            && waiting_read.is_none()
             && pending_status_baseline_ms.is_none()
             && matches!(
                 session.state(),

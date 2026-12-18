@@ -72,7 +72,7 @@ enum VerticalPresetAlign {
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-struct TextLayoutPreset {
+pub(super) struct TextLayoutPreset {
     version: u32,
     kind: TextPresetKind,
     height_mm: f64,
@@ -146,7 +146,7 @@ fn finite_range(value: f64, min: f64, max: f64) -> bool {
     value.is_finite() && (min..=max).contains(&value)
 }
 
-fn load_text_preset(
+pub(super) fn load_text_preset(
     preferences: &crate::preferences::Preferences,
     namespace: &str,
     name: &str,

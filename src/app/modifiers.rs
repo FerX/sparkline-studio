@@ -108,7 +108,7 @@ impl From<String> for ModifierFailure {
 /// Portable offset settings; never source paths, object IDs or worker state.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
-struct OffsetPreset {
+pub(super) struct OffsetPreset {
     version: u32,
     distance: f64,
     count: usize,
@@ -136,7 +136,7 @@ impl OffsetPreset {
         }
         Ok(())
     }
-    fn load(
+    pub(super) fn load(
         preferences: &Preferences,
         namespace: &str,
         name: &str,

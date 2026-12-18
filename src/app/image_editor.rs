@@ -39,7 +39,7 @@ fn image_error(
     image_text(language, key).replace("{error}", &format!("{error:?}"))
 }
 
-fn load_image_preset(
+pub(super) fn load_image_preset(
     preferences: &crate::preferences::Preferences,
     namespace: &str,
     name: &str,
@@ -53,7 +53,7 @@ fn load_image_preset(
 /// editor/runtime state intentionally remain outside this DTO.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-struct ImageProcessingPreset {
+pub(super) struct ImageProcessingPreset {
     version: u32,
     flip_horizontal: bool,
     flip_vertical: bool,

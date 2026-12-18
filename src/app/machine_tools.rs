@@ -633,6 +633,7 @@ impl Studio {
             }
         }
         if self.machine_ui.tools_tab == MachineToolsTab::Diagnostics {
+            self.machine_ui.compatibility_tools(ui, ctx);
             self.machine_ui.incident_ui(ui, ctx);
             ui.checkbox(
                 &mut self.machine_ui.capture_next_connection,

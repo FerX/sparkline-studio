@@ -92,7 +92,7 @@ struct StageTemplate {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
-struct ProgramPreset {
+pub(super) struct ProgramPreset {
     version: u32,
     global_passes: u32,
     stages: Vec<StageTemplate>,
@@ -1050,7 +1050,7 @@ fn unique_stage_name(stages: &[ProcessingStage], base: &str) -> String {
         .expect("finite stage count always permits a unique name")
 }
 
-fn load_program_preset(
+pub(super) fn load_program_preset(
     preferences: &Preferences,
     namespace: &str,
     name: &str,

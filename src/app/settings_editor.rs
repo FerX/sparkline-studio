@@ -1,6 +1,7 @@
 //! Application-local Settings modal. The modal edits a draft and never touches a document.
 
 mod ai;
+mod backup;
 mod display;
 
 use super::preset_controls::tr;
@@ -24,6 +25,7 @@ enum SettingsTab {
     Display,
     Snap,
     LayerDefaults,
+    Backup,
     Ai,
 }
 
@@ -33,6 +35,7 @@ pub(super) struct SettingsEditor {
     error: Option<String>,
     error_key: &'static str,
     damaged_file_warning: Option<String>,
+    backup: backup::Panel,
     ai: ai::AiDraft,
     save: Option<ai::SettingsSave>,
 }
@@ -45,6 +48,7 @@ impl SettingsEditor {
             error: None,
             error_key: "settings.notice.save_failed",
             damaged_file_warning: warning,
+            backup: backup::Panel::default(),
             ai: ai::AiDraft::default(),
             save: None,
         }
@@ -56,7 +60,7 @@ impl Studio {
         if self
             .settings_editor
             .as_ref()
-            .is_some_and(|e| e.save.is_some())
+            .is_some_and(|e| e.save.is_some() || e.backup.busy())
         {
             return;
         }
@@ -79,6 +83,7 @@ impl Studio {
     /// Show a named section of the open Settings dialog; the draft is untouched.
     pub(super) fn select_settings_section(&mut self, name: &str) -> bool {
         let tab = match name {
+            "backup" => SettingsTab::Backup,
             "general" => SettingsTab::General,
             "display" => SettingsTab::Display,
             "snap" => SettingsTab::Snap,
@@ -98,7 +103,8 @@ impl Studio {
             .settings_editor
             .as_ref()
             .and_then(|e| e.save.as_ref())
-            .and_then(|job| job.poll());
+            .and_then(|job| job.poll())
+            .or_else(|| self.settings_editor.as_mut()?.backup.poll().map(Ok));
         if let Some(result) = saved {
             match result {
                 Ok(draft) => {
@@ -125,7 +131,7 @@ impl Studio {
         let Some(editor) = &mut self.settings_editor else {
             return;
         };
-        let saving = editor.save.is_some();
+        let saving = editor.save.is_some() || editor.backup.busy();
         if saving {
             ctx.request_repaint_after(std::time::Duration::from_millis(30));
         }
@@ -140,6 +146,7 @@ impl Studio {
             &title,
             |ui| {
                 if saving {
+                    editor.backup.cancel_button(ui, language);
                     ui.disable();
                 }
                 // One size for every section: the title, tabs and actions stay
@@ -177,6 +184,7 @@ impl Studio {
                                 SettingsTab::LayerDefaults,
                                 tr(language, "settings_layer_defaults"),
                             ),
+                            (SettingsTab::Backup, tr(language, "backup.tab")),
                         ],
                         super::panel_tabs::Placement::Top,
                         ui.visuals().window_fill(),
@@ -193,6 +201,25 @@ impl Studio {
                                 .min_scrolled_height(content_height)
                                 .auto_shrink([false, false])
                                 .show(ui, |ui| match editor.tab {
+                                    SettingsTab::Backup => {
+                                        let blocked = if self.machine_ui.connected() {
+                                            Some("backup.disconnect")
+                                        } else if editor.draft != self.preferences
+                                            || editor.damaged_file_warning.is_some()
+                                            || editor.ai.has_pending_changes()
+                                        {
+                                            Some("backup.unsaved")
+                                        } else {
+                                            None
+                                        };
+                                        editor.backup.show(
+                                            ui,
+                                            &self.preferences,
+                                            &self.preferences_path,
+                                            self.machine_ui.backup_devices(),
+                                            blocked,
+                                        )
+                                    }
                                     SettingsTab::Ai => ai::contents(ui, editor),
                                     SettingsTab::General => general_settings(ui, &mut editor.draft),
                                     SettingsTab::Display => display_settings(ui, &mut editor.draft),
@@ -204,6 +231,12 @@ impl Studio {
                         },
                     );
                 });
+                if editor.tab == SettingsTab::Backup {
+                    cancel = super::editor_footer::EditorFooter::below(ui, |footer, ui| {
+                        footer.dismiss(ui, &tr(language, "close"))
+                    });
+                    return;
+                }
                 let actions = super::editor_footer::EditorFooter::below(ui, |footer, ui| {
                     footer.actions_with_text(
                         ui,
@@ -224,7 +257,7 @@ impl Studio {
             )
         });
         cancel |= response.should_close();
-        if saving {
+        if saving || editor.backup.busy() {
             return;
         }
 

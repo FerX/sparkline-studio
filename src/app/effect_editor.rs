@@ -195,7 +195,7 @@ pub(super) struct EffectEditor {
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-struct EffectPresetDraft {
+pub(super) struct EffectPresetDraft {
     #[serde(default = "effect_preset_version")]
     version: u32,
     enabled: bool,
@@ -207,7 +207,7 @@ fn effect_preset_version() -> u32 {
     1
 }
 
-fn load_effect_preset(
+pub(super) fn load_effect_preset(
     preferences: &Preferences,
     namespace: &str,
     name: &str,

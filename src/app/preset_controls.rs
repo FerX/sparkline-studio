@@ -10,7 +10,7 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 use std::path::Path;
 
-mod file_exchange;
+pub(super) mod file_exchange;
 
 #[cfg(test)]
 pub(super) use file_exchange::assert_file_round_trip;

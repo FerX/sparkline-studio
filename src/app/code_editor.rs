@@ -26,7 +26,7 @@ struct CaptionPreset {
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-struct CodePreset {
+pub(super) struct CodePreset {
     version: u32,
     kind: CodeKind,
     sizing: CodeSizing,
@@ -103,7 +103,7 @@ impl CodePreset {
     }
 }
 
-fn load_code_preset(
+pub(super) fn load_code_preset(
     preferences: &crate::preferences::Preferences,
     namespace: &str,
     name: &str,

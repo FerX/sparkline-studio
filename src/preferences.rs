@@ -283,6 +283,10 @@ pub struct Preferences {
     pub motion: MotionPreferences,
     pub assistant: AssistantPreferences,
     pub layer_defaults: crate::layer_defaults::LayerProgramDefaults,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) device_templates: Vec<transfer::Template>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) profile_undo: Option<String>,
     presets: BTreeMap<String, Vec<NamedPreset>>,
 }
 
@@ -300,6 +304,8 @@ impl Default for Preferences {
             motion: MotionPreferences::default(),
             assistant: AssistantPreferences::default(),
             layer_defaults: crate::layer_defaults::LayerProgramDefaults::default(),
+            device_templates: Vec::new(),
+            profile_undo: None,
             presets: BTreeMap::new(),
         }
     }
@@ -351,6 +357,7 @@ impl From<serde_json::Error> for PreferenceError {
 
 impl Preferences {
     pub fn validate(&self) -> Result<(), PreferenceError> {
+        transfer::validate_local(self)?;
         if self.schema_version != PREFERENCES_SCHEMA_VERSION {
             return Err(PreferenceError::Invalid(format!(
                 "unsupported preferences schema {} (expected {})",
@@ -667,6 +674,7 @@ pub fn load_preferences(path: &Path) -> LoadOutcome {
 
 pub mod exchange;
 pub mod staged;
+pub(crate) mod transfer;
 
 pub fn save_preferences_atomic(
     path: &Path,

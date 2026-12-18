@@ -20,6 +20,13 @@ pub(super) struct AiDraft {
     models: Vec<String>,
     generation: u64,
 }
+impl AiDraft {
+    pub(super) fn has_pending_changes(&self) -> bool {
+        self.credentials.values().any(|v| !v.is_empty())
+            || !self.delete_credentials.is_empty()
+            || self.probe.is_some()
+    }
+}
 struct Probe {
     connection: ChatConnection,
     generation: u64,

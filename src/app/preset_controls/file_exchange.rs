@@ -52,7 +52,7 @@ pub(super) fn take_review(ctx: &egui::Context) -> Option<FileOutcome> {
 }
 
 /// The editor's own reader, run on an isolated store holding only the value.
-fn admitting<'a, T, F>(
+pub(in crate::app) fn admitting<'a, T, F>(
     namespace: &'a str,
     load: &'a F,
 ) -> impl Fn(&Value) -> Result<Value, String> + 'a

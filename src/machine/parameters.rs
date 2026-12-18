@@ -172,7 +172,7 @@ fn decimal(s: &str) -> bool {
         && s.bytes().all(|b| b.is_ascii_digit() || b == b'.')
         && s.parse::<f64>().is_ok_and(f64::is_finite)
 }
-fn valid(id: u32, s: &str) -> bool {
+pub(crate) fn valid(id: u32, s: &str) -> bool {
     if !decimal(s) {
         return false;
     }
@@ -202,6 +202,9 @@ pub fn read(path: &Path) -> Result<Values, String> {
     f.take(65537)
         .read_to_string(&mut text)
         .map_err(|_| "grbl.invalid_file")?;
+    parse_values(&text)
+}
+pub(crate) fn parse_values(text: &str) -> Result<Values, String> {
     if text.len() > 65536 {
         return Err("grbl.invalid_file".into());
     }

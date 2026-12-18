@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 #[derive(Default)]
 pub(super) struct FeedbackState {
     pub open: bool,
+    show_check: bool,
     description: String,
     project: bool,
     conversation: bool,
@@ -36,6 +37,7 @@ impl Studio {
     /// description, machine log and connection capture, nothing else.
     pub(super) fn open_connection_test_report(&mut self, description: String) {
         self.open_feedback();
+        self.feedback.show_check = true;
         self.feedback.description = description;
         self.feedback.project = false;
         self.feedback.conversation = false;
@@ -196,6 +198,16 @@ impl Studio {
             }
             ctx.request_repaint_after(Duration::from_millis(30));
             return;
+        }
+        if self.feedback.show_check {
+            if let Some(report) = &self.machine_ui.last_check {
+                let (close, feedback) = report.modal(ctx);
+                if close || feedback {
+                    self.feedback.show_check = false;
+                    self.feedback.open = feedback;
+                }
+                return;
+            }
         }
         let busy = self.feedback.job.is_some();
         if busy {

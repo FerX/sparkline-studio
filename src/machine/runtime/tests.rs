@@ -2978,3 +2978,53 @@ fn grbl799_masks_dependencies_and_controller_identity_gate() {
     values.remove(&999);
     assert_eq!(unknown.changes(&values).unwrap_err(), "grbl.keys");
 }
+
+#[test]
+fn parameters801_waits_for_fragmented_status_and_cancel_never_starts_an_observation() {
+    struct Delayed(ScenarioVirtual, Arc<AtomicBool>);
+    impl MachineTransport for Delayed {
+        fn write(&mut self, data: &[u8]) -> Result<usize, String> {
+            self.0.write(data)
+        }
+        fn read(&mut self, bytes: &mut [u8]) -> Result<TransportPoll, String> {
+            if self.0.status_queries == 2 && self.1.load(Ordering::Acquire) {
+                Ok(TransportPoll::NoData)
+            } else {
+                self.0.read(bytes)
+            }
+        }
+    }
+    for cancel in [false, true] {
+        let wire = Arc::new(Mutex::new(Vec::new()));
+        let held = Arc::new(AtomicBool::new(true));
+        let port = Delayed(
+            ScenarioVirtual::new(vec![1000, 1000], wire.clone()),
+            held.clone(),
+        );
+        let mut runtime = RuntimeHandle::connect(profile(), port).unwrap();
+        assert_eq!(wait_terminal(&mut runtime).state, RuntimeState::Ready);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while wire.lock().unwrap().iter().filter(|b| **b == b'?').count() < 2 {
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(2));
+        }
+        let read = runtime.parameters(None).unwrap();
+        assert!(matches!(
+            read.rx.recv_timeout(Duration::from_millis(65)),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        ));
+        if cancel {
+            read.cancel();
+        }
+        held.store(false, Ordering::Release);
+        let result = read.rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        if cancel {
+            assert!(result.is_err())
+        } else {
+            assert_eq!(result.unwrap().values[&30], "1000");
+        }
+        let trace = String::from_utf8(wire.lock().unwrap().clone()).unwrap();
+        assert_eq!(trace.matches("$$").count(), if cancel { 1 } else { 2 });
+        assert!(!trace.contains('='));
+    }
+}

@@ -1132,7 +1132,7 @@ impl Studio {
     }
 }
 
-fn load_calibration_preset(
+pub(super) fn load_calibration_preset(
     preferences: &Preferences,
     namespace: &str,
     name: &str,
