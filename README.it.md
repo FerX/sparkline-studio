@@ -1,5 +1,7 @@
 # SparkLine Studio
 
+[![Lascia una stella su GitHub](https://img.shields.io/github/stars/FerX/sparkline-studio?style=social)](https://github.com/FerX/sparkline-studio)
+
 [English](README.md) · Italiano
 
 **v0.2.0 Stable · Build 796** · Applicazione CAD per taglio e incisione laser su macOS, Windows e Linux.
@@ -10,6 +12,8 @@ funziona offline. Conserva gli
 originali e verifica i livelli e le lavorazioni dopo ogni importazione.
 
 [Download](https://sparkline.studio/download/) · [Guida](https://sparkline.studio/) · [Mappa dei sorgenti](docs/README.it.md) · [Contributi](CONTRIBUTING.it.md) · [Sicurezza](SECURITY.it.md)
+
+Prova il [nesting di 30 pezzi](https://sparkline.studio/progetti/#series) e controlla l’anteprima con il simulatore GRBL integrato, anche senza laser. Se SparkLine ti è utile, seleziona **Star** su GitHub.
 
 **Prima di salvare** conserva gli originali. La build 796 salva con schema 40.
 La beta 783 non può riaprire questi file.

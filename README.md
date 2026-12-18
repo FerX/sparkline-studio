@@ -1,5 +1,7 @@
 # SparkLine Studio
 
+[![Star SparkLine Studio on GitHub](https://img.shields.io/github/stars/FerX/sparkline-studio?style=social)](https://github.com/FerX/sparkline-studio)
+
 English · [Italiano](README.it.md)
 
 **v0.2.0 Stable · Build 796** · Desktop CAD for laser cutting and engraving on macOS, Windows and Linux.
@@ -10,6 +12,8 @@ Keep original files and check imported layers and
 processing settings before use.
 
 [Downloads](https://sparkline.studio/en/download/) · [User guide](https://sparkline.studio/en/) · [Source map](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+
+Try the [30-part nesting example](https://sparkline.studio/en/projects/#series) and preview the job with the built-in GRBL simulator, even without a laser. If SparkLine helps you, select **Star** on GitHub.
 
 **Before saving**, keep your original projects. Build 796 writes schema 40.
 Beta 783 cannot reopen these files.
