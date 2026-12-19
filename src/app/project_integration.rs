@@ -79,7 +79,7 @@ impl Studio {
             self.notice = self.notice_text("project.notice.operation_busy");
             return false;
         }
-        if self.machine_busy() {
+        if self.machine_busy() && (!self.running_design_job() || continuation.is_some()) {
             self.notice = self.notice_text("project.notice.stop_machine_before_save");
             return false;
         }

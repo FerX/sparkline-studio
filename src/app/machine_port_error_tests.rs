@@ -101,3 +101,31 @@ fn ports556_connection_and_diagnostics_render_failure_and_reject_stale_profile()
     assert_eq!(app.doc, doc);
     assert!(app.history.undo.is_empty() && app.history.redo.is_empty());
 }
+
+#[test]
+fn ambiguous_open_shows_recovery_after_worker_release() {
+    use crate::machine::{CommunicationIssue, PortError};
+    let ctx = egui::Context::default();
+    let mut app = Studio::initialize(&ctx, false, None);
+    app.machine_ui.set_status_with_issue(
+        "Driver unavailable".into(),
+        Some(CommunicationIssue::Port(PortError::Open)),
+    );
+    assert_eq!(app.machine_ui.opening_issue(), Some(PortError::Open));
+    for locale in [
+        localization::UiLocale::Italian,
+        localization::UiLocale::English,
+    ] {
+        localization::set_locale(&ctx, locale);
+        let output = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| app.machine_connection_controls(ui, ctx));
+        });
+        let help = localization::text(&ctx, "machine.port_open_help");
+        assert!(output
+            .shapes
+            .iter()
+            .any(|s| matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()==help)));
+    }
+    app.machine_ui.status = "A later notice".into();
+    assert_eq!(app.machine_ui.opening_issue(), None);
+}

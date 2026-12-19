@@ -139,6 +139,7 @@ impl JobStatus {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RuntimeActivity {
     Connection(ConnectionPhase),
+    FrameCheck,
     Job {
         status: JobStatus,
         show_progress: bool,
@@ -812,7 +813,7 @@ impl RuntimeHandle {
             home_admission: None,
             interruption: None,
             fault_recovery: None,
-            activity: None,
+            activity: Some(RuntimeActivity::FrameCheck),
             controller_code: None,
             communication_issue: None,
         };
@@ -848,7 +849,7 @@ impl RuntimeHandle {
             home_admission: None,
             interruption: None,
             fault_recovery: None,
-            activity: None,
+            activity: Some(RuntimeActivity::FrameCheck),
             controller_code: None,
             communication_issue: None,
         };
@@ -1522,6 +1523,7 @@ fn drive_observation_for<T: MachineTransport>(
     }
     let started = Instant::now();
     let mut read_queue_empty = true;
+    let mut last_status_write = None;
     let mut reported_kind = None;
     let mut home_extension = Duration::ZERO;
     let mut work_offset_wait = WorkOffsetWait::default();
@@ -1590,12 +1592,17 @@ fn drive_observation_for<T: MachineTransport>(
         {
             match transport.write_with_cause(bytes) {
                 Ok(0) => {}
-                Ok(count) => observation.written(count).map_err(|detail| {
-                    ObservationFailure::Blocker(ReadinessBlocker::MalformedResponse {
-                        query: observation.current_kind(),
-                        detail,
-                    })
-                })?,
+                Ok(count) => {
+                    if bytes == b"?" {
+                        last_status_write = Some(started.elapsed().as_millis() as u64);
+                    }
+                    observation.written(count).map_err(|detail| {
+                        ObservationFailure::Blocker(ReadinessBlocker::MalformedResponse {
+                            query: observation.current_kind(),
+                            detail,
+                        })
+                    })?;
+                }
                 Err(cause) => {
                     return Err(ObservationFailure::Blocker(
                         ReadinessBlocker::from_poll_error(observation.current_kind(), cause),
@@ -1637,6 +1644,11 @@ fn drive_observation_for<T: MachineTransport>(
             }
         }
         if read_queue_empty && observation.failure().is_none() {
+            // Start the minimum interval at the completed write. Only a
+            // complete reply and a drained queue may advance the session.
+            if let Some(sent) = last_status_write {
+                observation.work_offset_tick(sent);
+            }
             observation.work_offset_tick(started.elapsed().as_millis() as u64);
         }
         if initial && read_queue_empty && observation.failure().is_none() {
@@ -1670,6 +1682,7 @@ fn drive_powered_observation<T: MachineTransport>(
 ) -> Result<PoweredControllerProof, ObservationFailure> {
     let started = Instant::now();
     let mut read_queue_empty = true;
+    let mut last_status_write = None;
     let mut work_offset_wait = WorkOffsetWait::default();
     loop {
         if controls.owner_closed.load(Ordering::Acquire) {
@@ -1720,12 +1733,17 @@ fn drive_powered_observation<T: MachineTransport>(
         {
             match transport.write_with_cause(bytes) {
                 Ok(0) => {}
-                Ok(count) => observation.written(count).map_err(|detail| {
-                    ObservationFailure::Blocker(ReadinessBlocker::MalformedResponse {
-                        query: observation.current_kind(),
-                        detail,
-                    })
-                })?,
+                Ok(count) => {
+                    if bytes == b"?" {
+                        last_status_write = Some(started.elapsed().as_millis() as u64);
+                    }
+                    observation.written(count).map_err(|detail| {
+                        ObservationFailure::Blocker(ReadinessBlocker::MalformedResponse {
+                            query: observation.current_kind(),
+                            detail,
+                        })
+                    })?;
+                }
                 Err(cause) => {
                     return Err(ObservationFailure::Blocker(
                         ReadinessBlocker::from_poll_error(observation.current_kind(), cause),
@@ -1768,6 +1786,11 @@ fn drive_powered_observation<T: MachineTransport>(
             }
         }
         if read_queue_empty {
+            // Start the minimum interval at the completed write. Only a
+            // complete reply and a drained queue may advance the session.
+            if let Some(sent) = last_status_write {
+                observation.work_offset_tick(sent);
+            }
             observation.work_offset_tick(started.elapsed().as_millis() as u64);
         }
         if let Some(failure) = observation.failure() {
@@ -2511,7 +2534,7 @@ fn run<T: MachineTransport>(
                             home_admission: None,
                             interruption: None,
                             fault_recovery: None,
-                            activity: None,
+                            activity: Some(RuntimeActivity::FrameCheck),
                             controller_code: None,
                             communication_issue: None,
                         });
@@ -2676,7 +2699,7 @@ fn run<T: MachineTransport>(
                             home_admission: None,
                             interruption: None,
                             fault_recovery: None,
-                            activity: None,
+                            activity: Some(RuntimeActivity::FrameCheck),
                             controller_code: None,
                             communication_issue: None,
                         });
@@ -2766,7 +2789,7 @@ fn run<T: MachineTransport>(
                             home_admission: None,
                             interruption: None,
                             fault_recovery: None,
-                            activity: None,
+                            activity: Some(RuntimeActivity::FrameCheck),
                             controller_code: None,
                             communication_issue: None,
                         });

@@ -251,7 +251,7 @@ mod tests {
         app.settings_editor = None;
         settle(&mut app);
         assert_eq!(ctx.zoom_factor(), 0.95);
-        assert_eq!(app.display_preview().grid_contrast, 50);
+        assert_eq!(app.display_preview().grid_contrast, 30);
         frame(&mut app, Some(egui::Key::Num0));
         settle(&mut app);
         assert_eq!(ctx.zoom_factor(), 1.);

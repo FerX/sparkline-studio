@@ -272,7 +272,9 @@ impl Studio {
     }
 
     pub(super) fn document_operations_idle(&self) -> bool {
-        !self.machine_busy() && !self.project_io.is_busy() && self.import_job.is_none()
+        (!self.machine_busy() || self.running_design_job())
+            && !self.project_io.is_busy()
+            && self.import_job.is_none()
     }
 
     pub(super) fn selection_controls_idle(&self) -> bool {

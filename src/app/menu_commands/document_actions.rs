@@ -235,6 +235,7 @@ pub(in crate::app) fn definition(action: Action) -> Option<&'static Definition> 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::app) struct DocumentActions {
     pub document: bool,
+    running: bool,
     pub editor_input: EditorInput,
     pub selection: bool,
     pub artwork: bool,
@@ -253,6 +254,12 @@ impl DocumentActions {
     }
 
     pub fn admission(&self, action: &Definition) -> Admission {
+        if self.running
+            && FILE.iter().any(|entry| entry.action == action.action)
+            && !matches!(action.action, Action::Save | Action::SaveAs)
+        {
+            return Admission::Blocked(Refusal::OperationInProgress);
+        }
         use Requirement::*;
         let requirement = action.requirement;
         if self.text && matches!(requirement, Undo | Redo | Cut | Copy | Paste | Artwork) {
@@ -372,6 +379,7 @@ impl Studio {
                 group.source.is_some() && group.member_ids.iter().any(|id| self.is_selected(*id))
             });
         DocumentActions {
+            running: self.machine_busy(),
             document,
             editor_input: self.editor_input_for(ctx, document),
             selection,

@@ -137,7 +137,14 @@ impl Studio {
             ui.add(egui::Label::new(identity).wrap())
                 .on_hover_text(localization::text(ctx, "controller.identity_help"));
         }
-        if let Some(reason) = controller.reasons.first() {
+        if let Some(error) = self.machine_ui.opening_issue() {
+            let (summary, help) = super::super::machine_status::port_error_keys(error);
+            ui.colored_label(
+                ui.visuals().error_fg_color,
+                localization::text(ctx, summary),
+            );
+            ui.add(egui::Label::new(localization::text(ctx, help)).wrap());
+        } else if let Some(reason) = controller.reasons.first() {
             ui.add(egui::Label::new(reason).wrap());
         } else if let Some(evidence) = self
             .machine_ui
@@ -227,6 +234,8 @@ impl Studio {
             ctx,
             if connected {
                 "machine.disconnect"
+            } else if self.machine_ui.opening_issue().is_some() {
+                "machine.retry_port"
             } else if self.machine_ui.runtime.is_some() {
                 "machine.reconnect"
             } else {

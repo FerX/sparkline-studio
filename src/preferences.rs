@@ -96,7 +96,7 @@ impl Default for DisplayPreferences {
             rulers_visible: true,
             grid_visible: true,
             interface_zoom_percent: 100,
-            grid_contrast: 50,
+            grid_contrast: 30,
             grid_major_every: 5,
             white_page: true,
             image_colors: true,

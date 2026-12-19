@@ -523,7 +523,9 @@ impl Studio {
                 data.get_temp::<bool>(egui::Id::new(super::machine_ui::MACHINE_SURFACE_ID))
             })
             .unwrap_or(false);
-        if self.machine_busy() && !machine_surface {
+        if self.running_design_job() {
+            egui::TopBottomPanel::bottom("live-job-controls").show(ctx, |ui| self.job_bar(ui));
+        } else if self.machine_busy() && !machine_surface {
             egui::TopBottomPanel::bottom("machine-running-strip")
                 .show(ctx, |ui| self.running_machine_strip(ui));
         }

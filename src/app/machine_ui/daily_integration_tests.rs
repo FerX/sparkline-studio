@@ -904,3 +904,78 @@ fn audit_connection_replacement_discards_pending_start_preparation() {
         .plan_id
         .is_none());
 }
+
+#[test]
+fn live_design_keeps_the_placed_program_while_changing_jobs_and_saving() {
+    let (mut app, ctx, _, _) = fixture();
+    for x in 0..50 {
+        app.doc.add(
+            "Line work",
+            Geometry::Rectangle,
+            [10. + x as f64, 50.],
+            [0.5, 5.],
+        );
+    }
+    app.connect_simulator(&ctx).unwrap();
+    wait_idle(&mut app, &ctx);
+    let setup = app.job_setup_context().unwrap();
+    app.apply_job_setup(&setup).unwrap();
+    adopt(&mut app, &ctx);
+    let bound = app.retained_daily_program().unwrap();
+    assert!(app.preview.as_ref().unwrap().plan.is_placed());
+    app.start_machine_snapshot(&ctx);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+    while !app.running_design_job() {
+        app.poll_machine(&ctx);
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{}",
+            app.machine_ui.status
+        );
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    let _ = ctx.run(
+        egui::RawInput {
+            focused: true,
+            ..Default::default()
+        },
+        |_| {},
+    );
+    assert!(app.machine_ui.live_open);
+    assert!(!app.tool_switch_available(&ctx));
+    app.machine_ui.live_open = false;
+    assert!(app.tool_switch_available(&ctx));
+    assert!(app.document_operations_idle());
+    assert!(!app.frame_available());
+    assert!(!app.machine_execution_ready());
+    let first = app.doc.active_job;
+    app.create_job_from_defaults();
+    assert_ne!(app.doc.active_job, first);
+    app.undo_action();
+    assert_eq!(app.doc.active_job, first);
+    app.redo_action();
+    assert_ne!(app.doc.active_job, first);
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("next.spark");
+    app.path = Some(file.clone());
+    app.save(false);
+    assert!(app.project_io.is_busy());
+    while app.project_io.is_busy() || app.machine_busy() {
+        app.poll_machine(&ctx);
+        app.poll_project_io(&ctx);
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{}",
+            app.machine_ui.status
+        );
+        std::thread::sleep(std::time::Duration::from_millis(3));
+    }
+    assert!(file.is_file());
+    let job = app.machine_ui.live_job.as_ref().unwrap();
+    assert_eq!(job.plan_id(), bound.source_plan_id);
+    assert_eq!(
+        job.result.bound.as_ref().unwrap().as_ref().unwrap().bytes,
+        bound.bytes
+    );
+    assert_eq!(job.phase, crate::app::live_job::Phase::Finished);
+}

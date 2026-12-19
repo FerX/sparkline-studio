@@ -421,6 +421,11 @@ impl MachineUi {
                     .is_none_or(|notice| notice.rendered != self.status)
         }) {
             let status = runtime.status();
+            if status.activity == Some(RuntimeActivity::FrameCheck)
+                && runtime.communication_notice().is_none()
+            {
+                view.summary = localization::text(ctx, "frame.checking_position");
+            }
             if let Some(RuntimeActivity::Job {
                 status: job,
                 show_progress: true,
@@ -634,6 +639,32 @@ impl MachineUi {
             .collect()
     }
 
+    fn opening_issue(&self) -> Option<crate::machine::PortError> {
+        use crate::machine::{CommunicationIssue, PortError};
+        let issue = if let Some(runtime) = &self.runtime {
+            let status = runtime.status();
+            if self.active() != Some(runtime.profile())
+                || self.status != status.message
+                || runtime.communication_stalled()
+                || status.interruption.is_some()
+            {
+                return None;
+            }
+            status.communication_issue
+        } else {
+            self.status_semantic
+                .as_ref()
+                .filter(|s| s.rendered == self.status)?
+                .communication_issue
+        };
+        match issue {
+            Some(CommunicationIssue::Port(
+                error @ (PortError::Open | PortError::Denied | PortError::Missing),
+            )) => Some(error),
+            _ => None,
+        }
+    }
+
     pub(super) fn busy(&self) -> bool {
         self.runtime.as_ref().is_some_and(|r| {
             // Disconnect has revoked machine admissions; document use and Quit
@@ -654,7 +685,8 @@ impl MachineUi {
         })
     }
     pub(super) fn modal_open(&self) -> bool {
-        self.devices_open
+        self.live_open
+            || self.devices_open
             || self.automation.open()
             || self.connection_picker.is_some()
             || self.operation_review.is_some()
@@ -782,6 +814,20 @@ impl Studio {
         true
     }
 
+    pub(super) fn running_design_job(&self) -> bool {
+        let Some(runtime) = &self.machine_ui.runtime else {
+            return false;
+        };
+        let status = runtime.status();
+        matches!(status.state, RuntimeState::Running | RuntimeState::Holding)
+            && self.machine_ui.active() == Some(runtime.profile())
+            && !runtime.disconnect_requested()
+            && !runtime.communication_stalled()
+            && self.machine_ui.live_job.as_ref().is_some_and(|job| {
+                !job.frozen && job.is_active() && status.plan_id.as_deref() == Some(job.plan_id())
+            })
+    }
+
     pub(super) fn machine_busy(&self) -> bool {
         self.machine_ui.busy()
     }
@@ -897,6 +943,12 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
                                         Ok(()) => {
                                             if let Some(live) = &job.live {
                                                 self.track_job_air(&live.plan);
+                                            }
+                                            self.machine_ui.live_view = Default::default();
+                                            self.machine_ui.live_open = job.live.is_some();
+                                            if self.machine_ui.live_open {
+                                                self.preview_open = false;
+                                                ctx.request_repaint();
                                             }
                                             let table = job.line_map.try_recv().ok().flatten();
                                             self.machine_ui.live_job = job.live.map(|result| {
@@ -2920,7 +2972,14 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
                 }
             }
         }
-        ctx.request_repaint_after(std::time::Duration::from_millis(50));
+        let delay = if self.machine_ui.frame_job.is_some()
+            || self.machine_ui.low_power_frame_job.is_some()
+        {
+            8
+        } else {
+            50
+        };
+        ctx.request_repaint_after(std::time::Duration::from_millis(delay));
     }
 
     pub(super) fn open_set_origin_review(&mut self, ctx: &egui::Context) {

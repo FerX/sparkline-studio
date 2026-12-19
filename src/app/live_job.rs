@@ -13,6 +13,7 @@ const PACE_RANGE: (f64, f64) = (0.5, 4.);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Phase {
+    Checking,
     Running,
     Paused,
     Finished,
@@ -83,11 +84,11 @@ impl LiveJob {
     }
 
     pub fn is_active(&self) -> bool {
-        matches!(self.phase, Phase::Running | Phase::Paused)
+        matches!(self.phase, Phase::Checking | Phase::Running | Phase::Paused)
     }
 
     /// Follow the runtime. A status for another plan, or any state that is not
-    /// this job running or held, ends the record; an ended record never resumes.
+    /// this job checking, running or held, ends the record; an ended record never resumes.
     pub fn observe(
         &mut self,
         now: Instant,
@@ -111,13 +112,14 @@ impl LiveJob {
             }
         }
         let next = match state {
-            RuntimeState::Running | RuntimeState::Starting if ours => Phase::Running,
+            RuntimeState::Starting | RuntimeState::Observing if ours => Phase::Checking,
+            RuntimeState::Running if ours => Phase::Running,
             RuntimeState::Holding if ours => Phase::Paused,
             RuntimeState::Complete if ours => Phase::Finished,
             _ => Phase::Interrupted,
         };
         match (self.phase, next) {
-            (Phase::Running, Phase::Paused) => self.paused_since = Some(now),
+            (Phase::Running | Phase::Checking, Phase::Paused) => self.paused_since = Some(now),
             (Phase::Paused, Phase::Running) => self.close_pause(now),
             _ => {}
         }
@@ -199,7 +201,7 @@ impl LiveJob {
         Some(if self.phase == Phase::Finished {
             1.
         } else if total > 0. {
-            (self.nominal_done() / total).clamp(0., 1.)
+            (self.nominal_done() / total).clamp(0., 0.999_999)
         } else {
             0.
         })
@@ -320,6 +322,13 @@ mod tests {
             &progress(1, total),
         );
         assert_eq!(job.fraction().unwrap(), half);
+        job.observe(
+            at(79),
+            RuntimeState::Running,
+            Some(&id),
+            &progress(total, total),
+        );
+        assert!(job.fraction().unwrap() < 1.);
         job.observe(
             at(80),
             RuntimeState::Complete,

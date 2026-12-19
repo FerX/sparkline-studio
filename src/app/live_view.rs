@@ -55,7 +55,7 @@ struct Outcome {
 struct Input {
     now: Instant,
     state: Option<RuntimeState>,
-    /// Head in plan millimetres, only when the plan uses Page coordinates.
+    /// Head in plan millimetres, after applying the controller origin once.
     head_plan: Option<[f64; 2]>,
     /// Work position as the controller reports it.
     head_work: Option<[f64; 2]>,
@@ -88,8 +88,12 @@ pub(super) fn status_suffix(ctx: &egui::Context, live: &LiveJob, now: Instant) -
     })
 }
 
-fn phase_key(phase: Phase) -> &'static str {
-    match phase {
+fn phase_key(live: &LiveJob) -> &'static str {
+    match live.phase {
+        Phase::Checking => "machine.lifecycle.observing",
+        Phase::Running if live.lines[1] > 0 && live.lines[0] == live.lines[1] => {
+            "machine.job_waiting_final"
+        }
         Phase::Running => "machine.lifecycle.running",
         Phase::Paused => "live.phase.paused",
         Phase::Finished => "machine.job_completed",
@@ -98,6 +102,48 @@ fn phase_key(phase: Phase) -> &'static str {
 }
 
 impl Studio {
+    pub(super) fn job_bar(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        let Some(live) = self.machine_ui.live_job.as_ref() else {
+            return;
+        };
+        let paused = live.phase == Phase::Paused;
+        let progress = status_suffix(&ctx, live, Instant::now()).unwrap_or_default();
+        let title = localization::text(&ctx, phase_key(live));
+        ui.horizontal_wrapped(|ui| {
+            if ui.button(localization::text(&ctx, "live.button")).clicked() {
+                self.open_live();
+            }
+            let key = if paused {
+                "machine.resume"
+            } else {
+                "machine.hold"
+            };
+            if ui.button(localization::text(&ctx, key)).clicked() {
+                self.live_runtime_command(key);
+            }
+            if ui
+                .add(
+                    egui::Button::new(
+                        egui::RichText::new(localization::text(&ctx, "machine.stop"))
+                            .color(Color32::WHITE),
+                    )
+                    .fill(Color32::from_rgb(175, 50, 40)),
+                )
+                .clicked()
+            {
+                self.live_runtime_command("machine.stop");
+            }
+            ui.strong(title);
+            if !progress.is_empty() {
+                ui.label(progress);
+            }
+            if ui.available_width() > 270. {
+                ui.small(localization::text(&ctx, "live.edit_hint"));
+            }
+        });
+    }
+
     pub(super) fn live_button_shown(&self) -> bool {
         self.machine_ui.live_open
             || self
@@ -182,11 +228,12 @@ impl Studio {
             self.close_live();
             return;
         }
-        let (state, head_work) = self.live_runtime_view();
+        let (state, reported) = self.live_runtime_view();
+        let head_work = reported.filter(|_| self.running_design_job());
         let input = Input {
             now: Instant::now(),
             state,
-            head_plan: self.daily_observed_position(),
+            head_plan: head_work.and_then(|_| self.daily_observed_position()),
             head_work,
             scroll: self.preferences.display.scroll_navigation,
             decimals: super::ui::decimal_places(ctx),
@@ -242,7 +289,7 @@ fn contents(
     ui.horizontal(|ui| {
         ui.heading(title);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let mut text = localization::text(&ctx, phase_key(live.phase));
+            let mut text = localization::text(&ctx, phase_key(live));
             if let Some(fraction) = live.fraction() {
                 text.push_str(&format!(" · {}%", (fraction * 100.).floor() as u32));
             }
@@ -308,7 +355,7 @@ fn contents(
     under.label(egui::RichText::new(head).small());
     under.with_layout(Layout::right_to_left(Align::Center), |ui| {
         ui.add_enabled(
-            input.head_plan.is_some() && !live.result.plan.is_placed(),
+            input.head_plan.is_some(),
             egui::Checkbox::new(&mut view.follow, localization::text(&ctx, "live.follow")),
         );
     });
@@ -355,7 +402,12 @@ fn contents(
         live.is_active()
             && matches!(
                 input.state,
-                Some(RuntimeState::Starting | RuntimeState::Running | RuntimeState::Holding)
+                Some(
+                    RuntimeState::Starting
+                        | RuntimeState::Observing
+                        | RuntimeState::Running
+                        | RuntimeState::Holding
+                )
             ),
         egui::Button::new(
             egui::RichText::new(localization::text(&ctx, "machine.stop")).color(Color32::WHITE),
@@ -368,7 +420,15 @@ fn contents(
         outcome.close = ui
             .add(
                 egui::Button::new(
-                    egui::RichText::new(localization::text(&ctx, "close")).color(Color32::WHITE),
+                    egui::RichText::new(localization::text(
+                        &ctx,
+                        if live.is_active() {
+                            "live.back"
+                        } else {
+                            "close"
+                        },
+                    ))
+                    .color(Color32::WHITE),
                 )
                 .fill(BLUE)
                 .min_size(Vec2::new(100., 32.)),
@@ -467,14 +527,13 @@ fn draw(ui: &mut egui::Ui, viewport: Rect, live: &LiveJob, view: &mut LiveView, 
     }
     let center_mm = [(framed[0] + framed[2]) / 2., (framed[1] + framed[3]) / 2.];
     let scale = f64::from(base_scale * camera.0).max(1e-6);
-    let head = input.head_plan.filter(|_| !plan.is_placed());
+    let head = input.head_plan;
     if let (true, Some(head)) = (view.follow, head) {
         camera.1 = Vec2::new(
             -((head[0] - center_mm[0]) * scale) as f32,
             ((head[1] - center_mm[1]) * scale) as f32,
         );
-    }
-    if camera.0 <= 1. {
+    } else if camera.0 <= 1. {
         camera.1 = Vec2::ZERO;
     }
     view.camera = Some(camera);
@@ -492,8 +551,16 @@ fn draw(ui: &mut egui::Ui, viewport: Rect, live: &LiveJob, view: &mut LiveView, 
     );
     let layers = preview_canvas::layers(&ctx, &live.result.legend);
     let pixel_size = viewport.size() * ctx.pixels_per_point();
-    let corner = map.millimetres(viewport.left_top());
-    let opposite = map.millimetres(viewport.right_bottom());
+    // At fit scale the whole plan already fits the texture. Translate both
+    // display layers together instead of restarting workers on every report.
+    let mut raster_map = map;
+    let mut raster_rect = viewport;
+    if camera.0 <= 1. {
+        raster_map.origin = viewport.center();
+        raster_rect = viewport.translate(camera.1);
+    }
+    let corner = raster_map.millimetres(viewport.left_top());
+    let opposite = raster_map.millimetres(viewport.right_bottom());
     let known = live.map.is_some();
     // What is still to do is dimmed only when real progress is known.
     let tint = if known && live.phase != Phase::Finished {
@@ -538,14 +605,14 @@ fn draw(ui: &mut egui::Ui, viewport: Rect, live: &LiveJob, view: &mut LiveView, 
         }
         match view.refined.as_ref().filter(|(held, _)| *held == key) {
             Some((_, texture)) => {
-                painter.image(texture.id(), viewport, uv, tint);
+                painter.image(texture.id(), raster_rect, uv, tint);
                 if known && live.done > 0 && live.phase != Phase::Finished {
                     let progress = preview_workers::ProgressKey {
                         plan: plan.id.clone(),
                         view: detail,
                     };
                     if let Some(done) = view.progress.update(&plan, progress, live.done, &ctx) {
-                        painter.image(done.id(), viewport, uv, Color32::WHITE);
+                        painter.image(done.id(), raster_rect, uv, Color32::WHITE);
                     }
                 }
             }
@@ -833,6 +900,39 @@ mod tests {
             },
             |ctx| app.live_window(ctx),
         );
+    }
+
+    #[test]
+    fn follow_centers_reported_head_even_at_fit_scale() {
+        let ctx = egui::Context::default();
+        let app = running(&ctx);
+        let mut view = LiveView {
+            follow: true,
+            ..Default::default()
+        };
+        let live = app.machine_ui.live_job.as_ref().unwrap();
+        let input = Input {
+            now: Instant::now(),
+            state: Some(RuntimeState::Running),
+            head_work: Some([10., 10.]),
+            head_plan: Some([10., 10.]),
+            scroll: app.preferences.display.scroll_navigation,
+            decimals: 2,
+        };
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                draw(
+                    ui,
+                    Rect::from_min_size(Pos2::ZERO, Vec2::new(700., 500.)),
+                    live,
+                    &mut view,
+                    &input,
+                );
+            });
+        });
+        let (zoom, translation) = view.camera.unwrap();
+        assert_eq!(zoom, 1.);
+        assert_ne!(translation, Vec2::ZERO);
     }
 
     #[test]
