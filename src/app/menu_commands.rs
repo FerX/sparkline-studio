@@ -57,6 +57,7 @@ impl Studio {
             || self.chat.media.modal()
             || self.feedback.open
             || self.about_open
+            || self.updates.open
             || self.help_open
             || self.smooth_curve_review.is_some()
             || self.pending.is_some()
@@ -288,6 +289,7 @@ impl Studio {
                             (state.view || self.chat_owns_project_input())
                                 && !self.feedback.open
                                 && !self.about_open
+                                && !self.updates.open
                                 && self.settings_editor.is_none()
                                 && self.advanced_duplicate.is_none(),
                             "",
@@ -295,12 +297,20 @@ impl Studio {
                             false,
                         ),
                         entry(
+                            Action::SoftwareUpdates,
+                            "updates.title",
+                            state.view && state.editing.document,
+                            "",
+                            false,
+                            true,
+                        ),
+                        entry(
                             Action::About,
                             "menu.about",
                             state.view && state.editing.document,
                             "",
                             false,
-                            true,
+                            false,
                         ),
                     ],
                 },
@@ -631,6 +641,7 @@ impl Studio {
             }
             Action::Settings => self.open_settings_editor(),
             Action::Help => self.open_help_panel(),
+            Action::SoftwareUpdates => self.open_updates(),
             Action::About => self.about_open = true,
             _ => {
                 return self.dispatch_workspace_menu(action, intent.target)
@@ -771,7 +782,7 @@ impl Studio {
         let mut close = false;
         let id = egui::Id::new("sparkline-about");
         let modal = super::form_controls::named_dialog(ctx, id, "SparkLine Studio", |ui| {
-            ui.set_width(420.);
+            ui.set_width(super::support::ABOUT_WIDTH);
             ui.heading("SparkLine Studio");
             ui.label(format!(
                 "{} {} · {} {}",
@@ -782,7 +793,16 @@ impl Studio {
             ));
             ui.label(localization::text(ctx, "menu.about_description"));
             ui.label(env!("CARGO_PKG_LICENSE"));
-            self.update_controls(ui);
+            if ui
+                .button(localization::text(ctx, "updates.title"))
+                .clicked()
+            {
+                self.open_updates();
+            }
+            if self.updates.microsoft_store {
+                ui.label(localization::text(ctx, "updates.microsoft_store"));
+            }
+            self.support_controls(ui);
             ui.collapsing(localization::text(ctx, "menu.font_credits"), |ui| {
                 ui.label("Noto Sans CJK SC Regular");
                 ui.label(super::typography::UI_FALLBACK_COPYRIGHT);
@@ -1270,6 +1290,39 @@ mod tests {
         assert!(app.help_open);
         assert!(!app.machine_busy());
         assert_eq!(app.doc, before);
+        assert!(app.history.undo.is_empty());
+    }
+
+    #[test]
+    fn updates_own_their_dialog_in_help_and_escape_leaves_artwork_unchanged() {
+        let (ctx, mut app) = fixture();
+        let before = app.doc.clone();
+        let snapshot = app.menu_snapshot(&ctx);
+        let help = snapshot.sections.iter().find(|s| s.key == "help").unwrap();
+        assert!(help
+            .items
+            .iter()
+            .any(|i| i.action == Some(Action::SoftwareUpdates) && i.enabled));
+        assert!(app.dispatch_menu(&ctx, Action::SoftwareUpdates));
+        assert!(app.updates.open && app.menu_modal_open() && !app.about_open);
+        assert!(!app.dispatch_menu(&ctx, Action::About));
+        assert!(!app.dispatch_menu(&ctx, Action::New));
+        let _ = ctx.run(Default::default(), |ctx| app.updates_modal(ctx));
+        let _ = ctx.run(
+            egui::RawInput {
+                events: vec![egui::Event::Key {
+                    key: Key::Escape,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+                ..Default::default()
+            },
+            |ctx| app.updates_modal(ctx),
+        );
+        assert!(!app.updates.open);
+        assert_eq!(before, app.doc);
         assert!(app.history.undo.is_empty());
     }
 

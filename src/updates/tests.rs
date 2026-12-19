@@ -31,7 +31,9 @@ fn release(target: &str, rev: u64) -> Value {
 }
 
 fn choose(policy: &Policy, input: Value) -> Result<Option<Offer>> {
-    policy.select(&serde_json::to_vec(&input).unwrap())
+    policy
+        .select(&serde_json::to_vec(&input).unwrap())
+        .map(|result| result.offer)
 }
 
 #[test]
@@ -239,4 +241,51 @@ fn same_version_stable_requires_newer_build_and_stops_beta_offers() {
     let mut beta = release(p.target, 797);
     beta["tag_name"] = json!("v0.2.0-beta.797");
     assert!(choose(&p, json!([beta])).unwrap().is_none());
+}
+
+#[test]
+fn notes_follow_the_selected_build_and_keep_upcoming_separate() {
+    let target = "macOS-arm64";
+    let p = policy(target);
+    let mut latest = release(target, 770);
+    latest["body"]=json!("# Release\r\n\r\n- Grid\r\n### Coming soon\n- Boxes\n## Italiano\n- Griglia\n### In arrivo\n- Scatole\n### Crediti\n- Autore");
+    let mut draft = release(target, 771);
+    draft["draft"] = json!(true);
+    draft["body"] = json!("- Never show this");
+    let mut older = release(target, 765);
+    older["body"] = json!("- Older");
+    let mut other = release("Windows-x64", 790);
+    other["body"] = json!("- Wrong platform");
+    let result = p
+        .select(&serde_json::to_vec(&json!([older, latest, other, draft])).unwrap())
+        .unwrap();
+    let notes = result.notes.unwrap();
+    assert_eq!(notes.revision, result.offer.unwrap().revision);
+    assert_eq!(notes.page(), format!("{RELEASES}/tag/v0.1.0-beta.770"));
+    assert_eq!(notes.summary(false).released, ["Grid"]);
+    assert_eq!(notes.summary(false).upcoming, ["Boxes"]);
+    assert_eq!(notes.summary(true).released, ["Griglia"]);
+    assert_eq!(notes.summary(true).upcoming, ["Scatole"]);
+}
+
+#[test]
+fn notes_of_current_stable_do_not_offer_an_update_or_invent_news() {
+    let target = "Linux-x86_64";
+    let mut p = policy(target);
+    p.beta = false;
+    let mut installed = release(target, 764);
+    installed["prerelease"] = json!(false);
+    installed["tag_name"] = json!("v0.1.0");
+    installed["body"] = json!(format!(
+        "- {}\n- A\n- B\n- C\n- D\n- E\n- F",
+        "è".repeat(900)
+    ));
+    let result = p
+        .select(&serde_json::to_vec(&json!([installed, release(target, 799)])).unwrap())
+        .unwrap();
+    assert!(result.offer.is_none());
+    let notes = result.notes.unwrap();
+    assert!(notes.summary(true).upcoming.is_empty());
+    assert_eq!(notes.summary(true).released.len(), 6);
+    assert_eq!(notes.summary(false).released[0].chars().count(), 241);
 }

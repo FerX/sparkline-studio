@@ -126,6 +126,7 @@ mod settings_editor;
 mod snap_controls;
 mod snap_modifier;
 mod source_export;
+mod support;
 mod symbol_browser;
 mod system_paste;
 mod text_editor;
@@ -412,6 +413,7 @@ pub(crate) struct Studio {
     native_menu_error: Option<String>,
     last_menu_key: Option<menu_commands::NativeMenuKey>,
     about_open: bool,
+    support: support::Reminder,
     updates: updates::Updates,
     effect_job: Option<effect_editor::EffectJob>,
     effect_observation: Option<Arc<preview_observation::Observation>>,
@@ -429,6 +431,7 @@ impl Studio {
         // Reading every installed font takes seconds: do it once, now, aside.
         crate::font_catalog::FontCatalog::prepare_installed();
         let mut studio = Self::initialize(&cc.egui_ctx, demo, automation);
+        studio.initialize_support(&cc.egui_ctx, demo);
         if cc.gl.is_some() {
             studio.assembly_renderer = Some(box_surface_gpu::install(&cc.egui_ctx));
         }
@@ -634,6 +637,7 @@ impl Studio {
             native_menu_error: None,
             last_menu_key: None,
             about_open: false,
+            support: Default::default(),
             updates: updates::Updates::default(),
             gcode_editor: None,
             help_open: false,
@@ -704,6 +708,7 @@ impl Studio {
 
         // Close review owns modal input, including Quit requested from About.
         self.about_open = false;
+        self.updates.open = false;
         if self.air_exit_pending() || self.live_shape_blocks_output() {
             if origin == crate::native_quit::QuitOrigin::Viewport {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -1755,7 +1760,7 @@ impl Studio {
         {
             return;
         }
-        if self.about_open {
+        if self.about_open || self.updates.open {
             return;
         }
         if self.recovery_close_error.is_some() {
@@ -2010,6 +2015,7 @@ impl eframe::App for Studio {
         } else if viewport_close {
             self.handle_close_request(ctx, crate::native_quit::QuitOrigin::Viewport);
         }
+        let dirty = self.dirty();
         let title = format!(
             "SparkLine Studio — {}{}",
             self.path
@@ -2017,7 +2023,7 @@ impl eframe::App for Studio {
                 .and_then(|path| path.file_name())
                 .and_then(|name| name.to_str())
                 .unwrap_or(&self.doc.name),
-            if self.dirty() { " *" } else { "" }
+            if dirty { " *" } else { "" }
         );
         if self.last_window_title != title {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
@@ -2059,7 +2065,9 @@ impl eframe::App for Studio {
         self.nesting_window(ctx);
         self.variable_text_editor_modal(ctx);
         self.update_notification(ctx);
+        self.support_notification(ctx, dirty);
         self.about_modal(ctx);
+        self.updates_modal(ctx);
         self.help_modal(ctx);
         self.poll_link_resolution(ctx);
         self.poll_machine(ctx);

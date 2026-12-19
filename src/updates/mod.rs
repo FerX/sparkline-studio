@@ -1,5 +1,7 @@
 //! Public release discovery. No document, device or account information crosses this boundary.
 mod activation;
+mod notes;
+pub(crate) use notes::ReleaseNotes;
 mod package;
 #[cfg(test)]
 mod tests;
@@ -192,18 +194,20 @@ impl Policy {
             && parse_tag(tag) == Some((self.version, self.beta.then_some(revision)))
     }
 
-    pub fn check(&self, progress: &Progress) -> Result<Option<Offer>> {
+    pub fn check(&self, progress: &Progress) -> Result<Discovery> {
         let mut bytes = Vec::new();
         fetch(INDEX, MAX_INDEX, None, &mut bytes, progress)?;
         self.select(&bytes)
     }
 
-    fn select(&self, bytes: &[u8]) -> Result<Option<Offer>> {
+    fn select(&self, bytes: &[u8]) -> Result<Discovery> {
         let releases: Vec<Release> = serde_json::from_slice(bytes).map_err(|_| Error::Invalid)?;
         if releases.len() > 30 {
             return Err(Error::Invalid);
         }
         let mut best: Option<Offer> = None;
+        let mut notes = None;
+        let mut published = None;
         for release in releases {
             if release.draft {
                 continue;
@@ -234,6 +238,17 @@ impl Policy {
                 return Err(Error::Invalid);
             }
             if !self.accepts(&tag, revision) {
+                // A development build can be ahead of the published build of the same version.
+                if best.is_none()
+                    && (self.identifies_current_build(&tag, revision)
+                        || (!self.beta
+                            && parse_tag(&tag) == Some((self.version, None))
+                            && revision < self.revision))
+                    && published.is_none_or(|previous| revision > previous)
+                {
+                    published = Some(revision);
+                    notes = ReleaseNotes::parse(&tag, revision, release.body.as_deref());
+                }
                 continue;
             }
             let stem = format!("SparkLine-Update-{}-{revision}", self.target);
@@ -251,10 +266,11 @@ impl Policy {
                 return Err(Error::Invalid);
             }
             if best.as_ref().is_none_or(|b| b.revision < revision) {
+                notes = ReleaseNotes::parse(&offer.tag, revision, release.body.as_deref());
                 best = Some(offer);
             }
         }
-        Ok(best)
+        Ok(Discovery { offer: best, notes })
     }
 }
 
@@ -269,9 +285,15 @@ fn parse_tag(tag: &str) -> Option<([u32; 3], Option<u64>)> {
 #[derive(Deserialize)]
 struct Release {
     tag_name: String,
+    body: Option<String>,
     prerelease: bool,
     draft: bool,
     assets: Vec<Asset>,
+}
+#[derive(Debug, Default)]
+pub(crate) struct Discovery {
+    pub offer: Option<Offer>,
+    pub notes: Option<ReleaseNotes>,
 }
 #[derive(Deserialize)]
 struct Asset {

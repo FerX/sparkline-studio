@@ -283,6 +283,11 @@ impl Studio {
         use crate::document::LayerMode;
         use crate::native_menu::Action;
 
+        // A visual preview only: never advance the profile's reminder date.
+        if request["dialog"] == "support" {
+            return self.preview_support();
+        }
+
         // The parking window of the active device; it needs a configured device.
         if request["dialog"] == "parking" {
             return self
@@ -600,6 +605,7 @@ impl Studio {
             Some("job_page_defaults") => Some(Action::JobPageDefaults),
             Some("export_pdf") => Some(Action::ExportPdf),
             Some("about") => Some(Action::About),
+            Some("updates") => Some(Action::SoftwareUpdates),
             _ => return Err("Unknown diagnostic dialog"),
         };
         // An open Job settings window takes its notes draft or its Apply here:

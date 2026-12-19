@@ -1,4 +1,4 @@
-//! About owns user choices. Workers receive only release data and their own cancellation flag.
+//! The update dialog owns user choices. Workers receive only release data and cancellation.
 use super::{
     localization::{text, text_with},
     Studio,
@@ -19,7 +19,7 @@ enum Task {
 }
 enum Outcome {
     Initialized(bool, bool),
-    Found(Option<Offer>),
+    Found(crate::updates::Discovery),
     Saved(bool),
     Staged(Ready),
     Reverted,
@@ -40,19 +40,21 @@ impl Drop for Job {
 
 #[derive(Default)]
 pub(super) struct Updates {
+    pub(super) open: bool,
     store: Option<Store>,
     job: Option<Job>,
     auto: bool,
     scheduled: bool,
-    microsoft_store: bool,
+    pub(super) microsoft_store: bool,
     due: Option<Instant>,
     initialized: bool,
     in_cache: bool,
     reverted: bool,
     current: bool,
     offer: Option<Offer>,
+    notes: Option<crate::updates::ReleaseNotes>,
     ready: Option<Ready>,
-    notice: bool,
+    pub(super) notice: bool,
     error: Option<Error>,
     pub(super) restart_requested: bool,
     after: AfterClose,
@@ -77,6 +79,7 @@ impl Updates {
         }
         if matches!(task, Task::Check) {
             self.offer = None;
+            self.notes = None;
             self.notice = false;
             self.current = false;
             self.due = Some(Instant::now() + DAY);
@@ -141,7 +144,11 @@ impl Updates {
                     self.due = Some(Instant::now() + Duration::from_secs(5));
                 }
                 Ok(Outcome::Saved(auto)) => self.auto = auto,
-                Ok(Outcome::Found(value)) => {
+                Ok(Outcome::Found(crate::updates::Discovery {
+                    offer: value,
+                    notes,
+                })) => {
+                    self.notes = notes;
                     self.current = value.is_none();
                     self.notice = value.is_some();
                     self.offer = value;
@@ -329,8 +336,7 @@ impl Studio {
                             "updates.available"
                         };
                         if ui.button(text(ctx, key)).clicked() {
-                            self.about_open = true;
-                            self.updates.notice = false;
+                            self.open_updates();
                         }
                         if ui.button(text(ctx, "updates.later")).clicked() {
                             self.updates.notice = false;
@@ -340,14 +346,52 @@ impl Studio {
             });
     }
 
-    pub(super) fn update_controls(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn open_updates(&mut self) {
+        self.about_open = false;
+        self.updates.open = true;
+        self.updates.notice = false;
+    }
+
+    pub(super) fn updates_modal(&mut self, ctx: &egui::Context) {
+        if !self.updates.open {
+            return;
+        }
+        let title = text(ctx, "updates.title");
+        let modal = super::form_controls::named_dialog(
+            ctx,
+            egui::Id::new("sparkline-updates"),
+            &title,
+            |ui| {
+                ui.set_width(super::support::ABOUT_WIDTH);
+                ui.heading(&title);
+                ui.label(format!(
+                    "SparkLine Studio {} · {} {}",
+                    env!("CARGO_PKG_VERSION"),
+                    text(ctx, "menu.build_revision"),
+                    crate::BUILD_REVISION.trim()
+                ));
+                ui.separator();
+                egui::ScrollArea::vertical()
+                    .max_height((ctx.screen_rect().height() * 0.55).min(390.))
+                    .show(ui, |ui| {
+                        self.update_controls(ui);
+                    });
+                super::editor_footer::EditorFooter::below(ui, |footer, ui| {
+                    footer.dismiss(ui, &text(ctx, "close"))
+                })
+            },
+        );
+        if modal.inner || modal.should_close() {
+            self.updates.open = false;
+        }
+    }
+
+    fn update_controls(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         let connected = self.daily_machine_connected() || self.machine_busy();
         let safe = self.update_restart_safe() && self.close_origin.is_none();
         let state = &mut self.updates;
         state.notice = false;
-        ui.separator();
-        ui.strong(text(&ctx, "updates.title"));
         if state.microsoft_store {
             ui.label(text(&ctx, "updates.microsoft_store"));
             return;
@@ -443,6 +487,32 @@ impl Studio {
         {
             state.launch(Task::Rollback, &ctx);
         }
+        if let Some(notes) = &state.notes {
+            let italian =
+                super::localization::locale(&ctx) == super::localization::UiLocale::Italian;
+            let summary = notes.summary(italian);
+            ui.separator();
+            super::form_controls::section_title(
+                ui,
+                format!(
+                    "{} · {} · {} {}",
+                    text(&ctx, "updates.highlights"),
+                    notes.tag,
+                    text(&ctx, "menu.build_revision"),
+                    notes.revision
+                ),
+            );
+            for line in &summary.released {
+                ui.label(format!("• {line}"));
+            }
+            if !summary.upcoming.is_empty() {
+                super::form_controls::section_title(ui, text(&ctx, "updates.upcoming"));
+                for line in &summary.upcoming {
+                    ui.label(format!("• {line}"));
+                }
+            }
+            ui.hyperlink_to(text(&ctx, "updates.notes"), notes.page());
+        }
     }
 }
 
@@ -477,7 +547,7 @@ mod tests {
             let progress = Arc::new(Progress::default());
             progress.cancel.store(!connected, Ordering::Release);
             let (tx, rx) = mpsc::channel();
-            tx.send(Ok(Outcome::Found(None))).unwrap();
+            tx.send(Ok(Outcome::Found(Default::default()))).unwrap();
             let mut state = Updates {
                 job: Some(Job {
                     progress,

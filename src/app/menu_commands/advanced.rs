@@ -757,6 +757,7 @@ pub(super) fn action_icon(action: Action) -> (&'static str, bool) {
         ToggleSnap => "snap",
         Settings => "settings",
         Help => "help",
+        SoftwareUpdates => "rotate-cw",
         About | Feedback => "info",
         DrawRectangle => "rectangle",
         DrawCircle => "circle",
