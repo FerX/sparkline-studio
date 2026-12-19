@@ -22,6 +22,7 @@ enum FileResult {
 #[derive(Default)]
 pub(super) struct Editor {
     snapshot: Option<Snapshot>,
+    console_edit: Option<(u32, String)>,
     draft: Values,
     pending: Option<Pending>,
     file: Option<mpsc::Receiver<Result<FileResult, String>>>,
@@ -44,6 +45,31 @@ impl Editor {
         editor.request(app, None);
         editor
     }
+    pub(super) fn from_console(app: &Studio, id: u32, value: String) -> Self {
+        let mut editor = Self::open(app);
+        if editor.pending.is_some() {
+            editor.console_edit = Some((id, value));
+        }
+        editor
+    }
+
+    fn review_console_edit(&mut self) {
+        let Some((id, value)) = self.console_edit.take() else {
+            return;
+        };
+        let Some(s) = &self.snapshot else { return };
+        let mut draft = s.values.clone();
+        draft.insert(id, value);
+        match s.changes(&draft) {
+            Ok(ids) if ids.is_empty() => self.notice = Some("grbl.empty"),
+            Ok(_) => {
+                self.draft = draft;
+                self.page = Page::Confirm;
+            }
+            Err(error) => self.error = Some(error),
+        }
+    }
+
     fn busy(&self) -> bool {
         self.file.is_some() || self.pending.is_some() || self.syncing.is_some()
     }
@@ -181,12 +207,14 @@ impl Editor {
             match result {
                 Ok(s) => {
                     self.install(s);
+                    self.review_console_edit();
                     self.verified = self.writing;
                     if self.verified {
                         self.notice = Some("grbl.verified");
                     }
                 }
                 Err(e) => {
+                    self.console_edit = None;
                     self.error = Some(e);
                     self.page = Page::Edit;
                 }
@@ -299,4 +327,34 @@ impl Studio {
             self.machine_ui.parameters = Some(editor);
         }
     }
+}
+
+#[test]
+fn console803_parameter_stages_one_difference_without_writing() {
+    let mut editor = Editor::default();
+    let mut snapshot = crate::machine::parameters::Snapshot {
+        profile: super::frame_tests::fixture()
+            .0
+            .machine_ui
+            .active()
+            .unwrap()
+            .clone(),
+        epoch: 1,
+        build: "1.1h".into(),
+        writable: true,
+        values: [(110, "5000".into()), (111, "4500".into())]
+            .into_iter()
+            .collect(),
+    };
+    editor.install(snapshot.clone());
+    editor.console_edit = Some((110, "6000".into()));
+    editor.review_console_edit();
+    assert!(editor.page == Page::Confirm);
+    assert_eq!(snapshot.changes(&editor.draft).unwrap(), vec![110]);
+    assert!(editor.console_edit.is_none() && !editor.writing && !editor.busy());
+    snapshot.writable = false;
+    editor.install(snapshot);
+    editor.console_edit = Some((110, "6000".into()));
+    editor.review_console_edit();
+    assert!(editor.error.is_some() && editor.page == Page::Edit);
 }

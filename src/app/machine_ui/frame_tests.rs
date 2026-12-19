@@ -447,7 +447,7 @@ fn audit_all_console_reports_complete_without_job_completion_or_motion() {
     assert!(app.machine_ui.operation_review.is_none());
 }
 
-fn fixture() -> (Studio, egui::Context) {
+pub(super) fn fixture() -> (Studio, egui::Context) {
     let ctx = egui::Context::default();
     let mut app = Studio::initialize(&ctx, false, None);
     app.doc.add(
@@ -4131,4 +4131,104 @@ fn grbl800_search_and_footer_stay_visible_and_clear_restores_the_list() {
         )));
     }
     assert_eq!(before, app.doc);
+}
+
+#[test]
+fn console803_enable_confirm_cancel_reconnect_and_job_lock() {
+    let (mut app, ctx) = fixture();
+    let before = app.doc.clone();
+    app.machine_ui.console_input = "G21".into();
+    app.send_console_line(&ctx);
+    assert!(app.machine_ui.console.pending.is_none());
+    let epoch = app.console_session().unwrap();
+    app.machine_ui
+        .runtime
+        .as_mut()
+        .unwrap()
+        .enable_console(true);
+    app.send_console_line(&ctx);
+    assert_eq!(app.machine_ui.console.pending.as_ref().unwrap().0, epoch);
+    app.machine_ui.console_input = "G90".into();
+    app.confirm_console_line();
+    assert_eq!(
+        app.machine_ui.runtime.as_ref().unwrap().status().state,
+        RuntimeState::Ready
+    );
+    app.send_console_line(&ctx);
+    app.machine_ui
+        .runtime
+        .as_mut()
+        .unwrap()
+        .enable_console(false);
+    app.confirm_console_line();
+    assert_eq!(
+        app.machine_ui.runtime.as_ref().unwrap().status().state,
+        RuntimeState::Ready
+    );
+    app.machine_ui
+        .runtime
+        .as_mut()
+        .unwrap()
+        .enable_console(true);
+    app.send_console_line(&ctx);
+    app.confirm_console_line();
+    assert!(app.console_session().is_none());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while app.console_session().is_none() {
+        app.poll_machine(&ctx);
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{}",
+            app.machine_ui.status
+        );
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    let r = app.machine_ui.runtime.as_mut().unwrap();
+    assert!(r.console_enabled());
+    assert!(r.manual_completed());
+    assert_eq!(r.status().state, RuntimeState::Complete);
+    assert_eq!(
+        app.machine_ui.status_presentation(&ctx).summary,
+        localization::text(&ctx, "console.completed")
+    );
+    app.machine_ui
+        .runtime
+        .as_mut()
+        .unwrap()
+        .start(ExecutionSnapshot::from_bytes(Arc::new(b"G90\n".to_vec())).unwrap())
+        .unwrap();
+    while app.console_session().is_none() {
+        app.poll_machine(&ctx);
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    let r = app.machine_ui.runtime.as_mut().unwrap();
+    assert!(!r.console_enabled());
+    assert!(!r.manual_completed());
+    r.enable_console(true);
+    let profile = r.profile().clone();
+    r.disconnect().unwrap();
+    assert!(!r.console_enabled());
+    wait_for_connection_release(&mut app, &ctx);
+    app.machine_ui.runtime = Some(RuntimeHandle::connect_virtual(profile).unwrap());
+    while app.console_session().is_none() {
+        app.poll_machine(&ctx);
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert_ne!(app.console_session(), Some(epoch));
+    assert!(!app.machine_ui.runtime.as_ref().unwrap().console_enabled());
+    assert_eq!(app.doc, before);
+}
+
+#[test]
+fn console803_transfer_replaces_example_but_preserves_macro_edits() {
+    let (mut app, _) = fixture();
+    assert!(app.macro_draft_available("$G"));
+    app.machine_ui.macro_name = "My command".into();
+    assert!(!app.macro_draft_available("$G"));
+    app.machine_ui.macro_name.clear();
+    app.machine_ui.macro_source = "G21".into();
+    assert!(!app.macro_draft_available("$G"));
+    assert!(app.macro_draft_available("G21"));
 }

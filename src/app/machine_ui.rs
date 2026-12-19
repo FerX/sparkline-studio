@@ -2,6 +2,7 @@
 
 mod automation;
 pub(super) mod compatibility;
+mod console;
 mod parameters;
 #[cfg(test)]
 #[path = "windows472_tests.rs"]
@@ -83,6 +84,8 @@ fn firmware_label(ctx: &egui::Context, profile: &str) -> String {
 
 /// Feed and head position share one cell width, wide enough for the unit.
 const FRAME_FIELD_WIDTH: f32 = 140.;
+
+const MACRO_EXAMPLE: &str = "M5\nS0";
 
 /// Text, port and controller share one column width in the device editor.
 const DEVICE_FIELD_WIDTH: f32 = 300.;
@@ -354,6 +357,7 @@ pub(super) struct MachineUi {
     /// Saved macro whose bin was pressed and still awaits confirmation.
     pub(super) macro_remove_pending: Option<String>,
     console_input: String,
+    console: console::Console,
 }
 
 impl MachineUi {
@@ -426,7 +430,9 @@ impl MachineUi {
             {
                 view.summary = localization::text(ctx, "frame.checking_position");
             }
-            if let Some(RuntimeActivity::Job {
+            if runtime.manual_completed() {
+                view.summary = localization::text(ctx, "console.completed");
+            } else if let Some(RuntimeActivity::Job {
                 status: job,
                 show_progress: true,
             }) = status.activity
@@ -623,9 +629,10 @@ impl MachineUi {
             parking_draft: None,
             park_after_home: None,
             macro_name: String::new(),
-            macro_source: "M5\nS0".into(),
+            macro_source: MACRO_EXAMPLE.into(),
             macro_remove_pending: None,
             console_input: "$G".into(),
+            console: Default::default(),
         }
     }
     pub(super) fn material_references(&self) -> Vec<crate::materials::MachineReference> {
@@ -750,6 +757,7 @@ impl MachineUi {
                 self.catalog = catalog;
             }
             self.last_query_request = None;
+            self.console = Default::default();
             self.operation_review = None;
             self.operation_review_error = None;
         }
@@ -3448,7 +3456,7 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
                 .expect("review profile was checked");
             if let Some(runtime) = &mut self.machine_ui.runtime {
                 let result = match review.operation {
-                    ReviewedOperation::Program(snapshot) => runtime.start(snapshot),
+                    ReviewedOperation::Program(snapshot) => runtime.start_manual(snapshot),
                     ReviewedOperation::Jog(snapshot) => runtime.start_jog(&jog_profile, snapshot),
                     ReviewedOperation::Frame(frame) => runtime.start_frame(frame),
                     ReviewedOperation::LowPowerFrame(frame) => {

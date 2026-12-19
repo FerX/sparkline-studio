@@ -1,4 +1,4 @@
-//! On-demand read-only console, saved macros and controller diagnostics.
+//! On-demand controller console, saved macros and controller diagnostics.
 use super::*;
 use crate::machine::MacroClass;
 
@@ -48,7 +48,7 @@ impl Studio {
         ctx.data_mut(|data| data.insert_temp(egui::Id::new("machine-tools-buttons-462"), buttons));
     }
 
-    fn open_machine_tool(&mut self, tab: MachineToolsTab) {
+    pub(super) fn open_machine_tool(&mut self, tab: MachineToolsTab) {
         self.machine_ui.macro_remove_pending = None;
         if tab == MachineToolsTab::Parameters {
             self.machine_ui.parameters = Some(super::parameters::Editor::open(self));
@@ -225,6 +225,7 @@ impl Studio {
             )
         });
         if close || response.should_close() {
+            self.machine_ui.console.pending = None;
             self.machine_ui.macro_remove_pending = None;
             self.machine_ui.tools_open = false;
         }
@@ -248,6 +249,7 @@ impl Studio {
             .and_then(|runtime| runtime.query(query));
         match result {
             Ok(()) => {
+                self.machine_ui.console.remember(query);
                 self.machine_ui.last_query_request = Some(query.to_owned());
                 self.machine_ui.set_semantic_status(
                     ctx,
@@ -270,37 +272,9 @@ impl Studio {
             super::super::form_controls::error_details(ui, "machine.preferences_failed", error);
         }
         if self.machine_ui.tools_tab == MachineToolsTab::Console {
-            let console_available = self.machine_ui.runtime.as_ref().is_some_and(|runtime| {
-                matches!(
-                    runtime.status().state,
-                    RuntimeState::Ready | RuntimeState::Complete
-                )
-            });
-            if !console_available {
-                ui.weak(localization::text(ctx, "machine.console_unavailable"));
-            }
-            ui.horizontal(|ui| {
-                let input = ui.add_enabled(
-                    console_available,
-                    egui::TextEdit::singleline(&mut self.machine_ui.console_input)
-                        .desired_width((ui.available_width() - 90.0).max(40.0)),
-                );
-                let label = localization::text(ctx, "machine.console_query");
-                ctx.accesskit_node_builder(input.id, |node| node.set_label(label));
-                let enter = input.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                if ui
-                    .add_enabled(
-                        console_available,
-                        egui::Button::new(localization::text(ctx, "machine.send_query")),
-                    )
-                    .on_disabled_hover_text(localization::text(ctx, "machine.console_unavailable"))
-                    .clicked()
-                    || (console_available && enter)
-                {
-                    let query = self.machine_ui.console_input.clone();
-                    self.submit_console_query(ctx, &query);
-                }
-            });
+            self.console_controls(ui, ctx);
+            let console_available =
+                self.console_session().is_some() && self.machine_ui.console.pending.is_none();
             ui.horizontal_wrapped(|ui| {
                 for (query, key) in [
                     ("?", "machine.query.status"),
@@ -323,11 +297,14 @@ impl Studio {
                 }
             });
             if let Some(query) = &self.machine_ui.last_query_request {
-                ui.label(localization::text_with(
-                    ctx,
-                    "machine.query_requested",
-                    &[("query", query.clone())],
-                ));
+                ui.colored_label(
+                    ui.visuals().hyperlink_color,
+                    localization::text_with(
+                        ctx,
+                        "machine.query_requested",
+                        &[("query", query.clone())],
+                    ),
+                );
             }
             ui.add_space(8.0);
             ui.separator();
@@ -363,6 +340,10 @@ impl Studio {
                 {
                     ui.ctx().copy_text(records.join("\n"));
                 }
+                ui.checkbox(
+                    &mut self.machine_ui.console.show_all,
+                    localization::text(ctx, "console.all"),
+                );
             });
             ui.separator();
             self.machine_status_line(ui, ctx);
@@ -380,10 +361,19 @@ impl Studio {
                         ui.weak(localization::text(ctx, "machine.console_empty"));
                     } else {
                         for record in &records {
+                            if !self.machine_ui.console.show_all
+                                && self.machine_ui.last_query_request.as_deref() != Some("?")
+                                && super::console::routine(record)
+                            {
+                                continue;
+                            }
+                            let color = super::console::record_color(ui, record);
                             ui.add(
-                                egui::Label::new(egui::RichText::new(record).monospace())
-                                    .selectable(true)
-                                    .wrap(),
+                                egui::Label::new(
+                                    egui::RichText::new(record).monospace().color(color),
+                                )
+                                .selectable(true)
+                                .wrap(),
                             );
                         }
                     }

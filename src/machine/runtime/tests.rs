@@ -967,6 +967,8 @@ fn pending_jog_ignores_old_ready_and_completion_events() {
     current.state = RuntimeState::JogStarting;
     current.jog_request = Some(9);
     let mut runtime = RuntimeHandle {
+        console_epoch: None,
+        manual_plan: None,
         profile: profile(),
         tx,
         rx,
@@ -1053,6 +1055,8 @@ fn origin_request_never_adopts_a_previous_jobs_queued_complete_event() {
     current.state = RuntimeState::Observing;
     current.origin_request = Some(7);
     let mut runtime = RuntimeHandle {
+        console_epoch: None,
+        manual_plan: None,
         profile: profile(),
         tx,
         rx,

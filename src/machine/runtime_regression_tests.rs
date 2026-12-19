@@ -343,6 +343,8 @@ fn worker_loss_invalidates_ready_and_running_and_typed_admission() {
         current.state = state;
         current.work_position_mm = Some([1., 2.]);
         let mut runtime = RuntimeHandle {
+            console_epoch: None,
+            manual_plan: None,
             profile: profile(),
             tx,
             rx,
@@ -368,6 +370,8 @@ fn active_stop_is_admitted_even_when_the_command_queue_is_full() {
         tx.try_send(Command::RefreshStatus).unwrap();
     }
     let runtime = RuntimeHandle {
+        console_epoch: None,
+        manual_plan: None,
         profile: profile(),
         tx,
         rx,

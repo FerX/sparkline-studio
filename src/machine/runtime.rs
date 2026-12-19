@@ -324,6 +324,8 @@ impl WorkerControls {
 }
 
 pub struct RuntimeHandle {
+    console_epoch: Option<u64>,
+    manual_plan: Option<String>,
     profile: MachineProfile,
     tx: mpsc::SyncSender<Command>,
     rx: status_events::Receiver,
@@ -520,6 +522,8 @@ impl RuntimeHandle {
         drop(worker);
         Ok(Self {
             profile: retained_profile,
+            console_epoch: None,
+            manual_plan: None,
             tx,
             rx,
             status,
@@ -753,6 +757,7 @@ impl RuntimeHandle {
             return Err("Controller is not ready for a new reviewed execution".into());
         }
         let plan_id = snapshot.plan_id.clone();
+        let observation = is_read_only_observation_snapshot(&snapshot);
         self.controls.cancel_start.store(false, Ordering::Release);
         let command = Command::Start {
             snapshot,
@@ -761,6 +766,10 @@ impl RuntimeHandle {
         self.tx
             .try_send(command)
             .map_err(|e| format!("Machine command queue is busy: {e}"))?;
+        if !observation {
+            self.console_epoch = None;
+        }
+        self.manual_plan = None;
         self.status = RuntimeStatus {
             state: RuntimeState::Starting,
             progress: empty_progress(),
@@ -797,6 +806,8 @@ impl RuntimeHandle {
         self.tx
             .try_send(Command::StartFrame(frame))
             .map_err(|error| format!("Machine command queue is busy: {error}"))?;
+        self.console_epoch = None;
+        self.manual_plan = None;
         self.status = RuntimeStatus {
             state: RuntimeState::Starting,
             progress: empty_progress(),
@@ -833,6 +844,8 @@ impl RuntimeHandle {
         self.tx
             .try_send(Command::StartLowPowerFrame(Box::new(frame)))
             .map_err(|error| format!("Machine command queue is busy: {error}"))?;
+        self.console_epoch = None;
+        self.manual_plan = None;
         self.status = RuntimeStatus {
             state: RuntimeState::Starting,
             progress: empty_progress(),
@@ -1181,6 +1194,58 @@ impl RuntimeHandle {
             .le(&(max_age.as_millis() as u64))
             .then_some(self.status.work_position_mm?)
     }
+    pub(crate) fn console_session(&self) -> Option<u64> {
+        self.controls.require_admission().ok()?;
+        if !self.connection_alive()
+            || self.disconnect_requested()
+            || !matches!(
+                self.status.state,
+                RuntimeState::Ready | RuntimeState::Complete
+            )
+        {
+            return None;
+        }
+        Some(self.status.observation.as_ref()?.connection_epoch)
+    }
+
+    pub(crate) fn console_enabled(&self) -> bool {
+        self.console_epoch.is_some() && self.console_epoch == self.console_session()
+    }
+
+    pub(crate) fn enable_console(&mut self, enable: bool) {
+        self.console_epoch = if enable { self.console_session() } else { None };
+    }
+
+    pub(crate) fn start_manual(&mut self, snapshot: ExecutionSnapshot) -> Result<(), String> {
+        self.start(snapshot)?;
+        self.manual_plan = self.status.plan_id.clone();
+        Ok(())
+    }
+
+    pub(crate) fn manual_completed(&self) -> bool {
+        self.manual_plan.is_some()
+            && self.manual_plan == self.status.plan_id
+            && self.status.activity
+                == Some(RuntimeActivity::Job {
+                    status: JobStatus::Completed,
+                    show_progress: true,
+                })
+    }
+
+    pub(crate) fn start_console_block(
+        &mut self,
+        epoch: u64,
+        snapshot: ExecutionSnapshot,
+    ) -> Result<(), String> {
+        if self.console_epoch != Some(epoch) || !self.console_enabled() {
+            return Err("Manual commands require the same unlocked connection".into());
+        }
+        self.start_manual(snapshot)?;
+        // A manual command is not a new job. Admission stays unavailable while busy.
+        self.console_epoch = Some(epoch);
+        Ok(())
+    }
+
     pub fn query(&mut self, query: &str) -> Result<(), String> {
         self.controls.require_admission()?;
         if !matches!(
