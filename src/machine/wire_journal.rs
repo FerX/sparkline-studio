@@ -38,6 +38,7 @@ struct WireRecord {
     event: WireEvent,
     #[serde(serialize_with = "serialize_hex")]
     bytes_hex: Vec<u8>,
+    redacted_bytes: usize,
 }
 
 fn serialize_hex<S: Serializer>(bytes: &[u8], serializer: S) -> Result<S::Ok, S::Error> {
@@ -75,6 +76,7 @@ impl WireJournal {
         state.next_session += 1;
         WireSession {
             journal: self.clone(),
+            mask: Default::default(),
             id: state.next_session,
             transport,
             started: Instant::now(),
@@ -109,6 +111,7 @@ impl WireJournal {
 #[derive(Clone)]
 pub(super) struct WireSession {
     journal: WireJournal,
+    mask: Arc<Mutex<super::controller_text::FeedbackMask>>,
     id: u64,
     transport: &'static str,
     started: Instant,
@@ -119,28 +122,42 @@ impl WireSession {
     pub(super) fn record(&self, event: WireEvent, bytes: &[u8]) {
         let elapsed_ms = self.started.elapsed().as_millis() as u64;
         let omitted = bytes.len().saturating_sub(MAX_BYTES);
-        let bytes = &bytes[omitted..];
+        let mut bytes_hex = bytes[omitted..].to_vec();
+        let redacted_bytes = if matches!(event, WireEvent::Rx) {
+            let mut mask = self.mask.lock().unwrap_or_else(|e| e.into_inner());
+            if omitted > 0 {
+                // Even a truncated read can start inside a message.
+                for part in bytes[..omitted].chunks(512) {
+                    mask.redact(&mut part.to_vec());
+                }
+            }
+            mask.redact(&mut bytes_hex)
+        } else {
+            0
+        };
+        let count = bytes_hex.len();
         let record = Arc::new(WireRecord {
             session: self.id,
             transport: self.transport,
             started_unix_ms: self.started_unix_ms,
             elapsed_ms,
             event,
-            bytes_hex: bytes.to_vec(),
+            bytes_hex,
+            redacted_bytes,
         });
         let mut state = self
             .journal
             .0
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        while state.records.len() >= MAX_RECORDS || state.captured_bytes + bytes.len() > MAX_BYTES {
+        while state.records.len() >= MAX_RECORDS || state.captured_bytes + count > MAX_BYTES {
             let removed = state.records.pop_front().expect("journal limit exceeded");
             state.captured_bytes -= removed.bytes_hex.len();
             state.evicted_bytes += removed.bytes_hex.len() as u64;
             state.evicted_records += 1;
         }
         state.evicted_bytes += omitted as u64;
-        state.captured_bytes += bytes.len();
+        state.captured_bytes += count;
         state.records.push_back(record);
     }
 }
@@ -170,4 +187,23 @@ mod tests {
         assert_eq!(latest.evicted_bytes, MAX_BYTES as u64 + 1);
         assert_eq!(snapshot.records[0].bytes_hex, b"?");
     }
+}
+
+#[test]
+fn feedback804_journal_redacts_rx_across_writes_and_session_clones() {
+    let journal = WireJournal::default();
+    let a = journal.start("virtual");
+    let b = journal.start("virtual");
+    a.record(WireEvent::Rx, b"[MS");
+    a.record(WireEvent::Tx, b"$$\n");
+    a.clone().record(WireEvent::Rx, b"G:Mode=AP:SSDI=private");
+    b.record(WireEvent::Rx, b"$30=1000\n");
+    a.record(WireEvent::Rx, b":IP=1.2.3.4]\r\nALARM:1\r\n");
+    let snapshot = journal.snapshot().unwrap();
+    let r = &snapshot.records;
+    assert_eq!(r[1].bytes_hex, b"$$\n");
+    assert_eq!(r[3].bytes_hex, b"$30=1000\n");
+    assert!(!r[2].bytes_hex.ends_with(b"private"));
+    assert!(!r[4].bytes_hex.starts_with(b":IP=1.2.3.4"));
+    assert!(r[4].bytes_hex.ends_with(b"ALARM:1\r\n"));
 }

@@ -216,7 +216,25 @@ fn extended_firmware_build_reports_stop_before_upstream_capability_queries() {
                 let fixture: Fixture = serde_json::from_str(source).unwrap();
                 let mut session = ObservationSession::initial();
                 if banner {
-                    for fragment in fixture.stages[0].reply.as_bytes().chunks(chunk) {
+                    let boot = &fixture.stages[0].reply;
+                    // The stock simulator reports an EEPROM error on first boot.
+                    // Check the refusal and the separate clean-boot identity boundary.
+                    let banner = if let Some(clean) = boot.strip_prefix("error:7\r\n") {
+                        let mut failed = ObservationSession::initial();
+                        for fragment in boot.as_bytes().chunks(chunk) {
+                            failed.feed(fragment);
+                        }
+                        assert!(
+                            matches!(failed.failure(), Some(ReadinessBlocker::MalformedResponse {
+                            query: ObservationKind::Build, detail
+                        }) if detail == "error:7")
+                        );
+                        assert!(failed.next_write().is_none());
+                        clean
+                    } else {
+                        boot
+                    };
+                    for fragment in banner.as_bytes().chunks(chunk) {
                         session.feed(fragment);
                     }
                 } else {
@@ -252,9 +270,11 @@ fn extended_build_identity_rejects_conflicts_and_does_not_match_metadata_mention
             true,
         ),
         (
-            "[MSG: documentation mentions FluidNC and grblHAL]\n[FIRMWARE:grblHAL-lookalike]\n",
+            "[MSG:INFO: documentation mentions FluidNC and grblHAL]\n",
             false,
         ),
+        // An unknown identity is stronger than descriptive text. Fail closed.
+        ("[FIRMWARE:grblHAL-lookalike]\n", true),
     ] {
         let mut session = ObservationSession::initial();
         session.probe_running_controller();
@@ -1498,3 +1518,6 @@ fn reference_d_powered_recheck_closes_with_a_complete_proof_for_every_dialect() 
         }
     }
 }
+
+#[path = "observation_feedback_tests.rs"]
+mod feedback_tests;

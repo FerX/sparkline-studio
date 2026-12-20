@@ -25,10 +25,12 @@ pub struct ConnectionSnapshot {
     pub records: Vec<ConnectionRecord>,
     pub captured_bytes: usize,
     pub dropped_bytes: usize,
+    pub redacted_bytes: usize,
 }
 struct State {
     started: Instant,
     snapshot: ConnectionSnapshot,
+    mask: super::controller_text::FeedbackMask,
 }
 #[derive(Clone)]
 pub struct ConnectionCapture(Arc<Mutex<State>>);
@@ -41,6 +43,7 @@ impl ConnectionCapture {
     pub fn new() -> Self {
         Self(Arc::new(Mutex::new(State {
             started: Instant::now(),
+            mask: Default::default(),
             snapshot: ConnectionSnapshot {
                 schema: 1,
                 transport: "serial",
@@ -52,6 +55,7 @@ impl ConnectionCapture {
                 records: vec![],
                 captured_bytes: 0,
                 dropped_bytes: 0,
+                redacted_bytes: 0,
             },
         })))
     }
@@ -74,7 +78,9 @@ impl ConnectionCapture {
         }
         if let Ok(mut state) = self.0.lock() {
             let elapsed_ms = state.started.elapsed().as_millis() as u64;
-            let s = &mut state.snapshot;
+            let State {
+                snapshot: s, mask, ..
+            } = &mut *state;
             if s.outcome != "observing" {
                 return;
             }
@@ -89,7 +95,10 @@ impl ConnectionCapture {
             if count == 0 {
                 return;
             }
-            let bytes = &bytes[..count];
+            let mut bytes = bytes[..count].to_vec();
+            if direction == "rx" {
+                s.redacted_bytes += mask.redact(&mut bytes);
+            }
             let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
             let text: String = bytes
                 .iter()
@@ -254,4 +263,18 @@ mod tests {
         assert_eq!(snapshot.outcome, "observing");
         assert_eq!(final_snapshot.outcome, "observation_failed");
     }
+}
+
+#[test]
+fn feedback804_capture_masks_message_payload_even_across_chunks() {
+    let c = ConnectionCapture::new();
+    for b in b"[MSG:Mode=AP:SSDI=secret:IP=1.2.3.4]\r\n$30=1000\r\n" {
+        c.record("rx", &[*b]);
+        let s = c.snapshot().unwrap();
+        assert!(!s.records[0].text.contains("secret"));
+        assert!(!s.records[0].bytes_hex.contains("736563726574"));
+    }
+    let s = c.snapshot().unwrap();
+    assert!(s.records[0].text.contains("[MSG:"));
+    assert!(s.records[0].text.contains("$30=1000"));
 }

@@ -162,3 +162,32 @@ mod tests {
         assert!(!residue.admit() && !residue.admit());
     }
 }
+
+/// Only diagnostic copies pass through this filter. Keep framing and byte
+/// offsets intact, even if a message spans reads or an intervening TX.
+#[derive(Default)]
+pub(super) struct FeedbackMask {
+    matched: usize,
+}
+
+impl FeedbackMask {
+    pub(super) fn redact(&mut self, data: &mut [u8]) -> usize {
+        const PREFIX: &[u8] = b"[MSG:";
+        let mut count = 0;
+        for byte in data {
+            if matches!(*byte, b'\r' | b'\n') {
+                self.matched = 0;
+            } else if self.matched == PREFIX.len() {
+                if *byte != b']' {
+                    *byte = b'*';
+                    count += 1;
+                }
+            } else if *byte == PREFIX[self.matched] {
+                self.matched += 1;
+            } else {
+                self.matched = usize::from(*byte == b'[');
+            }
+        }
+        count
+    }
+}

@@ -1587,7 +1587,7 @@ fn drive_observation_for<T: MachineTransport>(
         observation.enable_initial_retry();
     }
     let started = Instant::now();
-    let mut read_queue_empty = true;
+    let mut read_queue_empty = false;
     let mut last_status_write = None;
     let mut reported_kind = None;
     let mut home_extension = Duration::ZERO;
@@ -1651,10 +1651,7 @@ fn drive_observation_for<T: MachineTransport>(
             let elapsed_ms = started.elapsed().as_millis() as u64;
             observation.startup_tick(elapsed_ms);
         }
-        if let Some(bytes) = observation
-            .next_write()
-            .filter(|bytes| read_queue_empty || *bytes != b"?")
-        {
+        if let Some(bytes) = observation.next_write().filter(|_| read_queue_empty) {
             match transport.write_with_cause(bytes) {
                 Ok(0) => {}
                 Ok(count) => {
@@ -1704,7 +1701,7 @@ fn drive_observation_for<T: MachineTransport>(
                     ))
                 }
             }
-            if observation.failure().is_some() || observation.is_complete() {
+            if observation.failure().is_some() {
                 break;
             }
         }
@@ -1724,7 +1721,7 @@ fn drive_observation_for<T: MachineTransport>(
         if let Some(failure) = observation.failure() {
             return Err(ObservationFailure::Blocker(failure.clone()));
         }
-        if observation.is_complete() {
+        if read_queue_empty && observation.is_complete() {
             if let ObservationPurpose::Parameters(values) = purpose {
                 values.replace(observation.parameter_values().clone());
             }
@@ -1746,7 +1743,7 @@ fn drive_powered_observation<T: MachineTransport>(
     purpose: PoweredObservationPurpose<'_>,
 ) -> Result<PoweredControllerProof, ObservationFailure> {
     let started = Instant::now();
-    let mut read_queue_empty = true;
+    let mut read_queue_empty = false;
     let mut last_status_write = None;
     let mut work_offset_wait = WorkOffsetWait::default();
     loop {
@@ -1792,10 +1789,7 @@ fn drive_powered_observation<T: MachineTransport>(
                 return Err(ObservationFailure::Cancelled(reason.into()));
             }
         }
-        if let Some(bytes) = observation
-            .next_write()
-            .filter(|bytes| read_queue_empty || *bytes != b"?")
-        {
+        if let Some(bytes) = observation.next_write().filter(|_| read_queue_empty) {
             match transport.write_with_cause(bytes) {
                 Ok(0) => {}
                 Ok(count) => {
@@ -1846,7 +1840,7 @@ fn drive_powered_observation<T: MachineTransport>(
                     ))
                 }
             }
-            if observation.failure().is_some() || observation.is_complete() {
+            if observation.failure().is_some() {
                 break;
             }
         }
@@ -1861,7 +1855,7 @@ fn drive_powered_observation<T: MachineTransport>(
         if let Some(failure) = observation.failure() {
             return Err(ObservationFailure::Blocker(failure.clone()));
         }
-        if observation.is_complete() {
+        if read_queue_empty && observation.is_complete() {
             return observation
                 .finish(connection_epoch, clock.elapsed().as_millis() as u64)
                 .map_err(ObservationFailure::Blocker);

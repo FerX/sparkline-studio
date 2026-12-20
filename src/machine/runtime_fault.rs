@@ -221,7 +221,10 @@ mod tests {
         let (mut runtime, trigger, wire) = setup(Mutation::None);
         let baseline = wire.lock().unwrap().len();
         trigger.store(true, Ordering::Release);
-        let failed = wait(&mut runtime, |s| s.state == RuntimeState::Uncertain);
+        // The worker publishes Uncertain before it knows the reset result.
+        let failed = wait(&mut runtime, |s| {
+            s.state == RuntimeState::Uncertain && s.fault_recovery.is_some()
+        });
         assert_eq!(
             failed.fault_recovery,
             Some(FaultRecovery::Unavailable(

@@ -1,0 +1,406 @@
+//! Exercise the real read-only session with the retained protocol transcripts.
+use super::*;
+
+const NOTICE: &str = "[MSG:Mode=AP:SSDI=Test:IP=TEST:MAC=TEST]\r\n";
+
+fn initial_fixture(firmware: &str) -> Fixture {
+    let mut f = reference_fixture(firmware, false);
+    if firmware == "falcon" {
+        f.stages.insert(
+            2,
+            Stage {
+                query: "?".into(),
+                reply: "<Idle|MPos:0,0,0>\r\n".into(),
+            },
+        );
+    }
+    f
+}
+
+fn inject(f: &mut Fixture, query: &str, before: &str, text: &str) {
+    let s = &mut f
+        .stages
+        .iter_mut()
+        .find(|s| s.query == query)
+        .unwrap()
+        .reply;
+    let pos = if before.is_empty() {
+        s.len()
+    } else {
+        s.find(before).unwrap()
+    };
+    s.insert_str(pos, text);
+}
+
+#[test]
+fn feedback804_notices_preserve_every_fact_and_query_in_all_dialects() {
+    let mut cases = 0;
+    for fw in REFERENCE_FIRMWARES {
+        let expected = reference_observation(fw);
+        let clean = initial_fixture(fw);
+        let expected_tx: Vec<_> = clean.stages.iter().map(|s| s.query.clone()).collect();
+        let mut positions = vec![
+            ("$I\n", "ok\r\n", NOTICE),
+            ("$I\n", "", NOTICE),
+            ("$$\n", "$22=", NOTICE),
+            ("$$\n", "$22=", "<Idle|MPos:1,2,3>\r\n"),
+            ("$G\n", "[GC:", NOTICE),
+            ("$#\n", "[G54:", NOTICE),
+            ("?", "<Idle", NOTICE),
+        ];
+        match fw {
+            "fluidnc" => positions.push(("$CD\n", "  tool_num:", NOTICE)),
+            "grblhal" => positions.push(("$SPINDLESH\n", "[SPINDLE:", NOTICE)),
+            _ => (),
+        }
+        // Include the unmodified transcript for each profile and framing.
+        for change in std::iter::once(None).chain(positions.into_iter().map(Some)) {
+            for name in ["auto", reference_key(fw)] {
+                for eol in ["\r", "\n", "\r\n", "\r\r\n"] {
+                    let mut f = clean.clone();
+                    if let Some((q, at, text)) = change {
+                        inject(&mut f, q, at, text);
+                    }
+                    for st in &mut f.stages {
+                        st.reply = st.reply.replace("\r\n", eol);
+                    }
+                    for (r, w) in REFERENCE_FRAGMENTS {
+                        let p = profile(name);
+                        let mut s = ObservationSession::for_profile(&p);
+                        s.enable_initial_retry();
+                        let (s, tx) = drive_reference!(s, &f.stages, r, w);
+                        let context = format!("{fw}/{name} {change:?} {r}/{w} {eol:?}");
+                        assert_eq!(s.failure(), None, "{context}");
+                        assert_eq!(tx, expected_tx, "{context}");
+                        assert_eq!(s.finish(7, 42).unwrap(), expected, "{context}");
+                        cases += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(cases, 1008);
+}
+
+#[test]
+fn feedback804_powered_rechecks_keep_the_same_proof() {
+    for fw in REFERENCE_FIRMWARES {
+        let previous = reference_observation(fw);
+        let clean = reference_fixture(fw, true);
+        let run = |f: &Fixture| {
+            let (s, tx) = drive_reference!(
+                PoweredObservationSession::recheck(&previous),
+                f.stages.iter().skip(1),
+                7,
+                1
+            );
+            (s.finish(7, 43).unwrap(), tx)
+        };
+        let expected = run(&clean);
+        for i in 1..clean.stages.len() {
+            let mut f = clean.clone();
+            f.stages[i].reply.insert_str(0, NOTICE);
+            assert_eq!(run(&f), expected, "{fw} {i}");
+        }
+    }
+}
+
+#[test]
+fn feedback804_never_consumes_an_unwritten_or_partially_written_query() {
+    for fw in REFERENCE_FIRMWARES {
+        let f = reference_fixture(fw, false);
+        for i in 1..f.stages.len() - 1 {
+            for n in 0..f.stages[i].query.len() {
+                let (mut s, _) = drive_reference!(
+                    ObservationSession::for_profile(&profile("auto")),
+                    &f.stages[..i],
+                    7,
+                    1
+                );
+                if n > 0 {
+                    s.written(n).unwrap();
+                }
+                s.feed(f.stages[i].reply.as_bytes());
+                assert!(s.failure().is_some(), "{fw} stage {i} written {n}");
+            }
+        }
+    }
+}
+
+#[test]
+fn feedback804_partial_lines_cannot_cross_the_write_boundary() {
+    let f = fixture("1.1h");
+    for i in 1..f.stages.len() {
+        let (mut s, _) = drive_reference!(ObservationSession::initial(), &f.stages[..i], 512, 8);
+        let line = f.stages[i].reply.as_bytes();
+        s.feed(&line[..2]);
+        assert!(s.next_write().is_none(), "stage {i}");
+        s.feed(&line[2..]);
+        if f.stages[i].query == "?" {
+            assert!(!s.is_complete());
+            assert_eq!(s.next_write(), Some(b"?".as_slice()));
+        } else {
+            assert!(s.failure().is_some());
+        }
+    }
+}
+
+#[test]
+fn feedback804_faults_and_ambiguous_frames_never_supply_facts() {
+    for fw in REFERENCE_FIRMWARES {
+        let f = reference_fixture(fw, false);
+        for i in 1..f.stages.len() {
+            for msg in [
+                "[MSG:ERR: fault]",
+                "[MSG:WARN: hot]",
+                "[MSG:Warning: hot]",
+                "[MSG:Error: failed]",
+                "[MSG:Reset to continue]",
+                "[MSG:INFO: ALARM:1]",
+                "[MSG:Motor fault]",
+                "[MSG:broken",
+                "[MSG:a[b]]",
+                "[MSG:]",
+                "[MSG:INFO: ok]ok",
+                "[MSG:info][MSG:x]",
+                "[MSG:ok]",
+                "[MSG:UNKNOWN: x]",
+                "[MSG:ERR: xyz]",
+                "ALARM:1",
+                "error:2",
+                "<Idle|MPos:0,0,0><Alarm|MPos:0,0,0>",
+                "<Run|MPos:0,0,0>",
+            ] {
+                let mut bad = f.clone();
+                bad.stages[i].reply.insert_str(0, &format!("{msg}\r\n"));
+                let (s, _) = drive_reference!(
+                    ObservationSession::for_profile(&profile("auto")),
+                    &bad.stages,
+                    1,
+                    1
+                );
+                assert!(s.failure().is_some(), "{fw} {i} {msg}");
+            }
+        }
+    }
+}
+
+#[test]
+fn feedback804_bad_settings_still_block_with_interleaved_notices() {
+    for record in [
+        "$999=NaN",
+        "$999=inf",
+        "$999=1e999",
+        "$x=1",
+        "$30=1000",
+        "$32=0",
+        "$13",
+        "$1000=x",
+        "$+44=0",
+        "[VER:1.1h:]",
+        "[FOO:test]",
+        "[GC:G54]",
+        "$$",
+        "ok",
+        "<Alarm|MPos:0,0,0>",
+    ] {
+        for prefix in ["", NOTICE] {
+            let mut f = fixture("1.1h");
+            inject(&mut f, "$$\n", "$22=", &format!("{prefix}{record}\r\n"));
+            assert!(replay(&f, 7, 1).failure().is_some(), "{record}");
+        }
+    }
+}
+
+#[test]
+fn feedback804_neither_an_ack_nor_an_identity_can_come_from_a_message() {
+    let mut f = fixture("1.1h");
+    f.stages[1].reply = "[MSG:INFO: FluidNC grblHAL]\nok\n".into();
+    assert!(replay(&f, 1, 1).failure().is_some());
+    let mut f = fixture("1.1h");
+    f.stages.truncate(3);
+    f.stages[2].reply = f.stages[2].reply.replace("ok\r\n", NOTICE);
+    let s = replay(&f, 1, 1);
+    assert_eq!(s.failure(), None);
+    assert_eq!(s.current_kind(), ObservationKind::Settings);
+    assert!(s.next_write().is_none() && !s.is_complete());
+}
+
+#[test]
+fn feedback804_terminal_state_requires_an_entire_safe_tail() {
+    for suffix in [
+        "ALARM:1\n",
+        "error:2\n",
+        "<Run|MPos:0,0,0>\n",
+        "[MSG:ERR: offline]\n",
+        "ok\n",
+        "[GC:G54]\n",
+        "ALARM:",
+        "[MSG:incomplete",
+        "Grbl 1.1h ['$' for help]\n",
+    ] {
+        for size in [1, 7, 512] {
+            let mut f = fixture("1.1h");
+            f.stages.last_mut().unwrap().reply.push_str(suffix);
+            let s = replay(&f, size, 1);
+            assert!(!s.is_complete(), "{size} {suffix}");
+            assert!(s.finish(7, 42).is_err());
+        }
+    }
+}
+
+#[test]
+fn feedback804_unknown_records_and_malformed_status_are_not_evidence() {
+    for (i, msg) in [
+        (1, "[GC:G54]"),
+        (1, "[UNKNOWN:property]"),
+        (4, "[OPT:V,15,128]"),
+        (4, "[FOO:test]"),
+        (5, "<Idle|MPos:nan,0,0>"),
+        (5, "<Idle:7|MPos:0,0,0>"),
+        (5, "<Idle|bad>"),
+        (5, "error:2"),
+        (5, "[UNKNOWN:note]"),
+        (5, "ok"),
+    ] {
+        let mut f = fixture("1.1h");
+        if msg.starts_with('<') {
+            f.stages[i].reply = format!("{msg}\n");
+        } else {
+            f.stages[i].reply.insert_str(0, &format!("{msg}\n"));
+        }
+        assert!(replay(&f, 1, 1).failure().is_some(), "{msg}");
+    }
+}
+
+#[test]
+fn feedback804_normal_boot_lock_is_not_a_permission_to_run() {
+    let mut f = fixture("1.1h");
+    f.stages[0].reply.push_str("[MSG:'$H'|'$X' to unlock]\r\n");
+    let mut s = ObservationSession::for_profile(&profile("auto"));
+    s.enable_initial_retry();
+    let mut alarm = f.clone();
+    alarm.stages.last_mut().unwrap().reply = "<Alarm|MPos:0,0,0>\r\n".into();
+    let obs = replay_from(s.clone(), &alarm, 1, 1).finish(7, 42).unwrap();
+    assert_eq!(obs.controller_state, ObservedControllerState::Alarm);
+    let s = replay_from(s, &f, 1, 1);
+    assert!(s.finish(7, 42).is_err());
+}
+
+#[test]
+fn feedback804_alarm_after_clean_status_across_reads_is_not_lost() {
+    for fw in REFERENCE_FIRMWARES {
+        let previous = reference_observation(fw);
+        let f = reference_fixture(fw, true);
+        let (mut s, _) = drive_reference!(
+            PoweredObservationSession::recheck(&previous),
+            f.stages.iter().skip(1),
+            512,
+            8
+        );
+        assert!(s.is_complete());
+        s.feed(b"ALARM:1\r\n");
+        assert!(s.finish(7, 43).is_err(), "{fw}");
+    }
+}
+
+#[test]
+fn feedback804_ambiguous_free_text_does_not_authorize_continuation() {
+    for msg in [
+        "[MSG:Laser overheated]",
+        "[MSG:Unsafe state]",
+        "[MSG:Bad condition]",
+        "[MSG:State=Unsafe]",
+        "[MSG:INFO: fault detected]",
+        "[MSG:INFO: panic]",
+        "[MSG:INFO: warning]",
+        "[MSG:INFO: ]",
+        "[MSG:INFO: temperature too high]",
+        "[MSG:INFO: Reset required]",
+        "[MSG:WARN: hot]",
+    ] {
+        let mut f = fixture("1.1h");
+        inject(&mut f, "$$\n", "$22=", &format!("{msg}\r\n"));
+        assert!(replay(&f, 7, 1).failure().is_some(), "{msg}");
+    }
+}
+
+#[test]
+fn feedback804_foreign_metadata_cannot_change_a_dialect_or_supply_an_offset() {
+    for (q, at, line) in [
+        ("$I\n", "ok", "[CLUSTER:16]"),
+        ("$I\n", "ok", "[DRIVER:Simulator]"),
+        ("$I\n", "ok", "[SIGNALS:D]"),
+        ("$#\n", "[G54:", "[G59.2:1,2,3]"),
+        ("$#\n", "[G54:", "[G55:broken]"),
+        ("$#\n", "[G54:", "[PRB:ok]"),
+        ("$#\n", "[G54:", "[TLO:0][TLO:0]"),
+    ] {
+        let mut f = fixture("1.1h");
+        inject(&mut f, q, at, &format!("{line}\r\n"));
+        assert!(replay(&f, 7, 1).failure().is_some(), "{line}");
+    }
+}
+
+#[test]
+fn feedback804_invalid_bytes_do_not_expose_message_text_in_failures() {
+    let mut f = fixture("1.1h");
+    inject(&mut f, "$$\n", "$22=", "[MSG:secret\t]\r\n");
+    let reason = replay(&f, 7, 1).failure().unwrap().to_string();
+    assert!(!reason.contains("73 65 63 72 65 74"), "{reason}");
+    assert!(!reason.contains("secret"));
+}
+
+#[test]
+fn feedback804_ack_and_message_splits_preserve_settings_and_status_order() {
+    let baseline = reference_observation("1.1h");
+    for q in ["$I\n", "$$\n", "$G\n", "$#\n", "?"] {
+        let mut f = fixture("1.1h");
+        inject(&mut f, q, "", "[MSG:INFO: Network]\r\n");
+        let (s, tx) = drive_reference!(ObservationSession::initial(), &f.stages, 1, 1);
+        assert_eq!(s.finish(7, 42).unwrap(), baseline);
+        assert_eq!(tx, ["", "$I\n", "$$\n", "$G\n", "$#\n", "?"]);
+    }
+}
+
+#[test]
+fn feedback804_startup_poll_is_not_the_final_coordinate_proof() {
+    let mut f = initial_fixture("falcon");
+    f.stages[2].reply = "<Idle|MPos:0,0,0|WCO:nan,0,0>\r\n".into();
+    let mut start = ObservationSession::for_profile(&profile("auto"));
+    start.enable_initial_retry();
+    let s = replay_from(start.clone(), &f, 1, 1);
+    assert_eq!(s.finish(7, 42).unwrap(), reference_observation("falcon"));
+    f.stages.last_mut().unwrap().reply = f.stages[2].reply.clone();
+    assert!(replay_from(start, &f, 1, 1).finish(7, 42).is_err());
+}
+
+#[test]
+fn feedback804_unknown_identity_and_ambiguous_boot_text_are_not_automatically_supported() {
+    for record in [
+        "[FIRMWARE:other]",
+        "[FIRMWARE:grblHAL-lookalike]",
+        "[MSG: Bad condition]",
+        "[MSG: Unidentified malfunction]",
+        "[MSG:INFO: ALARM:7]",
+    ] {
+        let mut f = fixture("1.1h");
+        inject(&mut f, "$I\n", "ok", &format!("{record}\r\n"));
+        let s = replay_from(ObservationSession::for_profile(&profile("auto")), &f, 1, 1);
+        assert!(s.failure().is_some(), "{record}");
+    }
+}
+
+#[test]
+fn feedback804_typed_metadata_is_not_firmware_evidence() {
+    for record in [
+        "[MSG:INFO: documentation mentions FluidNC and grblHAL]",
+        "[MSG:Machine: grblHAL]",
+        "[MSG:Board=FluidNC]",
+    ] {
+        let mut f = fixture("1.1h");
+        inject(&mut f, "$I\n", "ok", &format!("{record}\r\n"));
+        let s = replay_from(ObservationSession::for_profile(&profile("auto")), &f, 1, 1);
+        assert_eq!(s.finish(7, 42).unwrap(), reference_observation("1.1h"));
+    }
+}

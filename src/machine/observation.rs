@@ -11,6 +11,9 @@ use super::{
 };
 use std::collections::BTreeMap;
 
+#[path = "observation_feedback.rs"]
+mod feedback;
+
 const MAX_LINE: usize = 512;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -660,6 +663,7 @@ pub(crate) struct ObservationSession {
     offset_retry: OffsetRetry,
     home_poll_due_ms: Option<u64>,
     startup_home_reported: bool,
+    startup_locked: bool,
     home_reply_pending: bool,
     partial_g54: Option<PartialG54>,
     cv50_g54_status: Option<Box<str>>,
@@ -768,6 +772,7 @@ impl ObservationSession {
             offset_retry: OffsetRetry::default(),
             home_poll_due_ms: None,
             startup_home_reported: false,
+            startup_locked: false,
             home_reply_pending: false,
             partial_g54: None,
             cv50_g54_status: None,
@@ -960,13 +965,17 @@ impl ObservationSession {
 
     pub(crate) fn next_write(&self) -> Option<&[u8]> {
         let pending = self.pending.as_ref()?;
-        if self.partial_g54.is_some() && self.phase == Phase::Status && !self.receive.is_empty() {
+        // Do not splice a new request into an unfinished incoming record.
+        if self.failure.is_some() || self.discarding_record || !self.receive.is_empty() {
             return None;
         }
         Some(&pending.bytes[pending.written..])
     }
 
     pub(crate) fn written(&mut self, count: usize) -> Result<(), String> {
+        if !self.receive.is_empty() || self.discarding_record {
+            return Err("Cannot write across a partial observation record".into());
+        }
         let pending = self
             .pending
             .as_mut()
@@ -983,7 +992,7 @@ impl ObservationSession {
     }
 
     pub(crate) fn feed(&mut self, bytes: &[u8]) {
-        if self.failure.is_some() || self.phase == Phase::Complete {
+        if self.failure.is_some() {
             return;
         }
         for &byte in bytes {
@@ -1018,14 +1027,7 @@ impl ObservationSession {
                 self.receive.clear();
                 self.discarding_record = true;
             } else if !(32..=126).contains(&byte) {
-                let prefix = self
-                    .receive
-                    .iter()
-                    .take(24)
-                    .map(|value| format!("{value:02X}"))
-                    .collect::<Vec<_>>()
-                    .join(" ");
-                let detail = format!("Controller returned an invalid observation control byte 0x{byte:02X} after {} bytes (prefix: {prefix})", self.receive.len());
+                let detail = format!("Controller returned an invalid observation control byte 0x{byte:02X} after {} bytes", self.receive.len());
                 self.receive.clear();
                 self.fail(&detail);
                 return;
@@ -1083,38 +1085,27 @@ impl ObservationSession {
             self.discard_restart_residue();
             return;
         }
-        // Neutral status/informational pushes are not a response to $I. In
-        // particular GRBL may announce its homing lock immediately after boot.
-        if self.initial_retry_enabled
-            && matches!(
-                self.phase,
-                Phase::Banner | Phase::Query(ObservationKind::Build)
-            )
-        {
-            if let Some(state) = parse_status_state(line) {
-                self.startup_home_reported = state == "Home";
-            }
+        if line.starts_with("ALARM:") || line.starts_with("error:") {
+            self.fail(line);
+            return;
         }
-        let neutral = (line.starts_with("[MSG:") && line.ends_with(']'))
-            || parse_status_state(line).is_some();
-        if self.partial_g54.is_some()
-            && (line.starts_with("ALARM:")
-                || line.starts_with('<') && parse_status_state(line).as_deref() != Some("Idle"))
-        {
-            self.failure = Some(ReadinessBlocker::NotIdle {
-                observed: line.into(),
-            });
+        if line.contains("[MSG:") {
+            self.feedback(line);
+            return;
+        }
+        if line.starts_with('<') {
+            self.status_report(line);
             return;
         }
         if self.phase == Phase::Query(ObservationKind::Offsets) {
-            if neutral {
-                return;
-            }
             match &self.offset_retry {
                 OffsetRetry::AwaitingAck(blocker, _) => {
                     if line == "ok" {
                         self.offset_retry = OffsetRetry::Waiting(blocker.clone(), None);
-                    } else if line.starts_with("error:") || line.starts_with("ALARM:") {
+                    } else if !feedback::offset_metadata(line, false)
+                        && !line.starts_with("[G92:")
+                        && !line.starts_with("[TLO:")
+                    {
                         self.failure = Some(blocker.clone());
                     }
                     return;
@@ -1123,116 +1114,52 @@ impl ObservationSession {
                     self.failure = Some(blocker.clone());
                     return;
                 }
-                _ if self.pending.is_some() => {
-                    self.fail("Controller replied before the offset query was fully written");
-                    return;
-                }
                 _ => {}
             }
         }
-        if self.phase == Phase::Query(ObservationKind::Build) && !neutral {
-            if self.startup_retry_used
-                && self
-                    .pending
-                    .as_ref()
-                    .is_some_and(|pending| pending.written > 0)
-            {
-                self.fail("Controller replied during a partially written identity retry");
+        let Phase::Query(kind) = self.phase else {
+            // No other phase can consume a command acknowledgement or payload.
+            if self.phase != Phase::Banner || line == "ok" || line.starts_with(['[', '$']) {
+                self.fail("Unexpected record outside a controller query");
+            }
+            return;
+        };
+        if let Some(pending) = &self.pending {
+            // A late reply to the completed first probe cancels an unsent retry.
+            if kind == ObservationKind::Build && self.startup_retry_used && pending.written == 0 {
+                self.pending = None;
+            } else {
+                self.fail("Controller replied before the query was fully written");
                 return;
             }
-            // A response before any retry byte cancels that retry. Once a byte
-            // was written, the branch above refuses rather than dropping its suffix.
-            if self.startup_retry_used
-                && self
-                    .pending
-                    .as_ref()
-                    .is_some_and(|pending| pending.written == 0)
-            {
-                self.pending = None;
-            }
+        }
+        if kind == ObservationKind::Build {
             self.build_response_started = true;
         }
-        match self.phase {
-            Phase::Banner => {}
-            Phase::Query(kind) => {
-                if line == "ok" {
-                    if let Err(detail) = self.finish_query(kind) {
-                        self.failure = Some(ReadinessBlocker::MalformedResponse {
-                            query: kind,
-                            detail,
-                        });
-                    }
-                } else if line.starts_with("error:") || line.starts_with("ALARM:") {
-                    self.failure = Some(ReadinessBlocker::MalformedResponse {
-                        query: kind,
-                        detail: line.into(),
-                    });
-                } else if kind == ObservationKind::Offsets {
-                    if let Err(blocker) = self.query_offset_record(line) {
-                        let recoverable = self.is_initial_falcon()
-                            && self.pending.is_none()
-                            && matches!(self.offset_retry, OffsetRetry::Available)
-                            && matches!(blocker, ReadinessBlocker::NonFiniteOffset { .. });
-                        if recoverable {
-                            self.offset_retry = OffsetRetry::AwaitingAck(blocker, None);
-                        } else {
-                            self.failure = Some(blocker);
-                        }
-                    }
-                } else if let Err(detail) = self.query_record(kind, line) {
-                    self.failure = Some(ReadinessBlocker::MalformedResponse {
-                        query: kind,
-                        detail,
-                    });
+        if line == "ok" {
+            if let Err(detail) = self.finish_query(kind) {
+                self.failure = Some(ReadinessBlocker::MalformedResponse {
+                    query: kind,
+                    detail,
+                });
+            }
+        } else if kind == ObservationKind::Offsets {
+            if let Err(blocker) = self.query_offset_record(line) {
+                let recoverable = self.is_initial_falcon()
+                    && self.pending.is_none()
+                    && matches!(self.offset_retry, OffsetRetry::Available)
+                    && matches!(blocker, ReadinessBlocker::NonFiniteOffset { .. });
+                if recoverable {
+                    self.offset_retry = OffsetRetry::AwaitingAck(blocker, None);
+                } else {
+                    self.failure = Some(blocker);
                 }
             }
-            Phase::StartupStatus if self.pending.is_none() => {
-                if let Some(state) = parse_status_state(line) {
-                    match state.as_str() {
-                        "Idle" | "Alarm" => self.begin_query(ObservationKind::Settings),
-                        "Home" => {
-                            self.home_reply_pending = true;
-                            self.phase = Phase::StartupHoming;
-                            self.home_poll_due_ms = None;
-                        }
-                        _ => self.failure = Some(ReadinessBlocker::NotIdle { observed: state }),
-                    }
-                } else if line.starts_with("ALARM:") {
-                    self.failure = Some(ReadinessBlocker::NotIdle {
-                        observed: "Alarm".into(),
-                    });
-                }
-            }
-            Phase::StartupStatus | Phase::StartupHoming => {
-                if line.starts_with("ALARM:") || line.starts_with("error:") {
-                    self.failure = Some(ReadinessBlocker::NotIdle {
-                        observed: line.into(),
-                    });
-                }
-            }
-            Phase::WaitWorkOffsetPoll | Phase::Status if self.partial_g54.is_some() => {
-                if self.phase == Phase::Status && self.pending.is_none() && line.starts_with('<') {
-                    self.confirm_partial_g54(line);
-                } else if !neutral {
-                    self.fail("Unexpected response while waiting for a fresh WCO");
-                }
-            }
-            Phase::WaitWorkOffsetPoll => unreachable!(),
-            Phase::Status => {
-                if let Some(state) = parse_status_state(line) {
-                    self.state = Some(state.clone());
-                    if matches!(state.as_str(), "Idle" | "Alarm") {
-                        self.phase = Phase::Complete;
-                    } else {
-                        self.failure = Some(ReadinessBlocker::NotIdle { observed: state });
-                    }
-                } else if line.starts_with("ALARM:") {
-                    self.failure = Some(ReadinessBlocker::NotIdle {
-                        observed: "Alarm".into(),
-                    });
-                }
-            }
-            Phase::Complete => {}
+        } else if let Err(detail) = self.query_record(kind, line) {
+            self.failure = Some(ReadinessBlocker::MalformedResponse {
+                query: kind,
+                detail,
+            });
         }
     }
 
@@ -1298,10 +1225,11 @@ impl ObservationSession {
     }
 
     fn query_record(&mut self, kind: ObservationKind, line: &str) -> Result<(), String> {
-        // Realtime reports may arrive between ordinary response records. Only the
-        // final explicitly requested status report completes observation.
-        if parse_status_state(line).is_some() {
-            return Ok(());
+        if kind != ObservationKind::Configuration
+            && line.starts_with('[')
+            && feedback::bracketed(line).is_none()
+        {
+            return Err("Malformed controller record".into());
         }
         match kind {
             ObservationKind::Build => {
@@ -1360,7 +1288,7 @@ impl ObservationSession {
                     }
                     return Ok(());
                 }
-                if line.starts_with('[') && line.ends_with(']') {
+                if feedback::build_metadata(line, self.extended_build.or(self.extended_banner)) {
                     return Ok(());
                 }
                 Err(format!("unexpected build record {line}"))
@@ -1372,14 +1300,20 @@ impl ObservationSession {
                 let Some((key, value)) = rest.split_once('=') else {
                     return Err("invalid setting record".into());
                 };
+                if !key.bytes().all(|b| b.is_ascii_digit()) {
+                    return Err("invalid setting number".into());
+                }
                 let key = key.parse::<u32>().map_err(|_| "invalid setting number")?;
-                if value.is_empty() || value.parse::<f64>().is_err() {
+                if !value.parse::<f64>().is_ok_and(f64::is_finite) {
                     return Err(format!("invalid value for ${key}"));
                 }
                 if self.settings.insert(key, value.into()).is_some() {
                     return Err(format!("duplicate setting ${key}"));
                 }
                 Ok(())
+            }
+            ObservationKind::Configuration if line.trim_start().starts_with('[') => {
+                Err("Unexpected record in FluidNC configuration".into())
             }
             ObservationKind::Configuration => self.fluidnc_config.record(line),
             ObservationKind::Spindle => {
@@ -1497,7 +1431,7 @@ impl ObservationSession {
             if self.tlo_mm.replace(tlo).is_some() {
                 return Err(malformed("duplicate [TLO:] record".into()));
             }
-        } else if !(line.starts_with('[') && line.ends_with(']')) {
+        } else if !feedback::offset_metadata(line, self.grblhal_xyz) {
             return Err(malformed(format!(
                 "unexpected coordinate-offset record {line}"
             )));
@@ -1724,7 +1658,7 @@ impl ObservationSession {
     }
 
     pub(crate) fn is_complete(&self) -> bool {
-        self.phase == Phase::Complete && self.failure.is_none()
+        self.phase == Phase::Complete && self.failure.is_none() && self.receive.is_empty()
     }
 
     pub(crate) fn finish(
@@ -1735,8 +1669,13 @@ impl ObservationSession {
         if let Some(failure) = self.failure {
             return Err(failure);
         }
-        if self.phase != Phase::Complete {
+        if !self.is_complete() {
             return Err(ReadinessBlocker::Incomplete(self.current_kind()));
+        }
+        if self.startup_locked && self.state.as_deref() != Some("Alarm") {
+            return Err(ReadinessBlocker::NotIdle {
+                observed: "Alarm".into(),
+            });
         }
         let options_record = self
             .options
@@ -1935,16 +1874,6 @@ fn parse_banner(line: &str) -> Option<String> {
         .and_then(|rest| rest.split_once(' '))
         .filter(|(_, suffix)| *suffix == "['$' for help]")
         .map(|(version, _)| version.to_owned())
-}
-
-fn parse_status_state(line: &str) -> Option<String> {
-    let body = line.strip_prefix('<')?.strip_suffix('>')?;
-    let state = body.split(['|', ':']).next()?;
-    matches!(
-        state,
-        "Idle" | "Run" | "Hold" | "Jog" | "Alarm" | "Door" | "Check" | "Home" | "Sleep"
-    )
-    .then(|| state.to_owned())
 }
 
 fn validate_fluidnc_options(options: &str) -> Result<(), String> {

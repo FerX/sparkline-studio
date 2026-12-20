@@ -156,3 +156,54 @@ fn communication548_valid_initial_banner_allows_build_after_three_seconds() {
     assert!(clock.elapsed() >= Duration::from_secs(3));
     assert!(clock.elapsed() < Duration::from_secs(8));
 }
+
+#[test]
+fn feedback804_driver_drains_fragments_and_waits_for_a_solicited_idle() {
+    for (query, tail) in [
+        ("$I\n", "[MSG:INFO: Network]\r\n"),
+        ("$#\n", "<Idle|MPos:0,0,0>\r\n"),
+        ("?", "ALARM:1\r\n"),
+        ("?", "[MSG:INFO: ready]\r\nALARM:1\r\n"),
+    ] {
+        let (p, mut t, wire) = fixture();
+        t.banner = true;
+        t.output.extend(b"Grbl 1.1h ['$' for help]\r\n");
+        t.replies
+            .get_mut(query.as_bytes())
+            .unwrap()
+            .extend(tail.as_bytes());
+        let (_tx, commands) = mpsc::sync_channel(8);
+        let result = drive_observation_for(
+            ObservationSession::for_profile(&p),
+            &mut t,
+            &commands,
+            9,
+            &Instant::now(),
+            &WorkerControls::default(),
+            ObservationPurpose::Initial(&|_| {}),
+        );
+        assert_eq!(result.is_err(), query == "?", "{tail}");
+        assert_eq!(&*wire.lock().unwrap(), b"$I\n$$\n$G\n$#\n?");
+    }
+}
+
+#[test]
+fn feedback804_recheck_never_uses_an_already_queued_build_reply() {
+    let (p, mut t, wire) = fixture();
+    t.banner = true;
+    t.output.extend(&t.replies[b"$I\n".as_slice()]);
+    let (_tx, commands) = mpsc::sync_channel(8);
+    let mut observation = ObservationSession::for_profile(&p);
+    observation.probe_running_controller();
+    let result = drive_observation_for(
+        observation,
+        &mut t,
+        &commands,
+        9,
+        &Instant::now(),
+        &WorkerControls::default(),
+        ObservationPurpose::Recheck,
+    );
+    assert!(result.is_err());
+    assert!(wire.lock().unwrap().is_empty());
+}
