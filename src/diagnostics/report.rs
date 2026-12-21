@@ -20,6 +20,28 @@ pub struct ExportJob {
 }
 impl ExportJob {
     pub fn start(report: Report, ctx: eframe::egui::Context) -> Result<Self, String> {
+        Self::spawn(
+            ctx,
+            format!(
+                "SparkLine-report-{}-{}.zip",
+                crate::BUILD_REVISION.trim(),
+                unix_ms()
+            ),
+            move |target, cancel| write_report(report, target, cancel),
+        )
+    }
+    pub(crate) fn connection(preview: String, ctx: eframe::egui::Context) -> Result<Self, String> {
+        Self::spawn(
+            ctx,
+            format!("SparkLine-connection-{}.zip", crate::BUILD_REVISION.trim()),
+            move |target, cancel| write_connection(&preview, target, cancel),
+        )
+    }
+    fn spawn(
+        ctx: eframe::egui::Context,
+        filename: String,
+        write: impl FnOnce(&Path, &AtomicBool) -> Result<(), String> + Send + 'static,
+    ) -> Result<Self, String> {
         let cancel = Arc::new(AtomicBool::new(false));
         let worker_cancel = cancel.clone();
         let (sender, receiver) = mpsc::channel();
@@ -32,11 +54,7 @@ impl ExportJob {
                     }
                     let target = rfd::FileDialog::new()
                         .add_filter("ZIP report", &["zip"])
-                        .set_file_name(format!(
-                            "SparkLine-report-{}-{}.zip",
-                            crate::BUILD_REVISION.trim(),
-                            unix_ms()
-                        ))
+                        .set_file_name(filename)
                         .save_file();
                     let Some(mut target) = target else {
                         return Ok(None);
@@ -47,7 +65,7 @@ impl ExportJob {
                     if worker_cancel.load(Ordering::Relaxed) {
                         return Ok(None);
                     }
-                    write_report(report, &target, &worker_cancel)?;
+                    write(&target, &worker_cancel)?;
                     Ok(Some(target))
                 })();
                 let _ = sender.send(result);
@@ -145,7 +163,7 @@ pub fn write_report(mut report: Report, target: &Path, cancel: &AtomicBool) -> R
         &mut total,
         cancel,
     )?;
-    add(&mut zip, "README.txt", b"SparkLine Studio feedback report\nAttach this ZIP to your email to the developer. Nothing was sent automatically.\nreport.json: capture-time build/platform/state and numeric AI usage.\nevents.json: bounded allowlisted events collected only while debug mode was enabled; recent events may be absent after abrupt termination.\nNo credentials, configuration files, environment or automatic project/chat content. machine-communication.json: recent machine communication, recorded even with debug off and included when selected. It may contain device identifiers, coordinates and G-code.\nDescription and optional attachments including connection.json may contain private information.\nThis archive is not encrypted. Treat it as private.\n", &mut total, cancel)?;
+    add(&mut zip, "README.txt", b"SparkLine Studio feedback report\nReview before sharing. Nothing was sent automatically.\nreport.json: capture-time build/platform/state and numeric AI usage.\nevents.json: bounded allowlisted events collected only while debug mode was enabled; recent events may be absent after abrupt termination.\nNo credentials, configuration files, environment or automatic project/chat content. machine-communication.json: recent machine communication, recorded even with debug off and included when selected. It may contain device identifiers, coordinates and G-code.\nDescription and optional attachments including connection.json may contain private information.\nThis archive is not encrypted. Treat it as private.\n", &mut total, cancel)?;
     if let Some(trace) = &report.machine_communication {
         add(
             &mut zip,
@@ -213,6 +231,38 @@ pub fn write_report(mut report: Report, target: &Path, cancel: &AtomicBool) -> R
         add(&mut zip, "project.spark", &bytes, &mut total, cancel)?;
     }
     zip.finish().map_err(|e| e.to_string())?;
+    publish(temporary, target, cancel)
+}
+
+/// No access to application state, the full report or the raw wire journal.
+pub(super) fn write_connection(
+    preview: &str,
+    target: &Path,
+    cancel: &AtomicBool,
+) -> Result<(), String> {
+    check(cancel)?;
+    let parent = target
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let mut temporary = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
+    let mut zip = zip::ZipWriter::new(temporary.as_file_mut());
+    add(
+        &mut zip,
+        "connection-report.json",
+        preview.as_bytes(),
+        &mut 0,
+        cancel,
+    )?;
+    zip.finish().map_err(|e| e.to_string())?;
+    publish(temporary, target, cancel)
+}
+
+fn publish(
+    mut temporary: tempfile::NamedTempFile,
+    target: &Path,
+    cancel: &AtomicBool,
+) -> Result<(), String> {
     temporary.as_file_mut().flush().map_err(|e| e.to_string())?;
     if temporary
         .as_file_mut()

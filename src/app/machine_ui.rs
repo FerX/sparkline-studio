@@ -37,6 +37,7 @@ mod ports;
 use super::*;
 #[path = "machine_connection_picker.rs"]
 mod connection_picker;
+mod connection_report;
 #[path = "machine_connection_surface.rs"]
 mod connection_surface;
 mod diagnostics;
@@ -315,6 +316,7 @@ pub(super) struct MachineUi {
     pub(super) wire_journal: crate::machine::WireJournal,
     /// A guided connection test is waiting for the connection to settle.
     connection_test: bool,
+    reports: connection_report::Reports,
     pub(super) last_check: Option<compatibility::Report>,
     pasted_settings: String,
     start_job: Option<StartJob>,
@@ -615,6 +617,7 @@ impl MachineUi {
             capture_next_connection: false,
             connection_capture: None,
             connection_test: false,
+            reports: Default::default(),
             last_check: None,
             pasted_settings: String::new(),
             wire_journal: Default::default(),
@@ -716,6 +719,7 @@ impl MachineUi {
     }
     pub(super) fn modal_open(&self) -> bool {
         self.live_open
+            || self.reports.open
             || self.devices_open
             || self.automation.open()
             || self.connection_picker.is_some()
@@ -1105,6 +1109,7 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
                 ctx.request_repaint_after(std::time::Duration::from_millis(30));
             }
         }
+        self.poll_connection_report(ctx);
         if clean_disconnect {
             self.machine_ui.retire_ended_connection();
             self.machine_ui
@@ -4080,11 +4085,15 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
         }
         self.machine_ui.remember_port_identity(&profile);
         let capture = std::mem::take(&mut self.machine_ui.capture_next_connection);
-        let trace = capture.then(crate::machine::ConnectionCapture::new);
-        self.machine_ui.connection_capture = trace.clone();
+        let trace = self
+            .machine_ui
+            .reports
+            .begin(self.machine_ui.connection_test);
+        // Only the explicit detailed capture may enter a private feedback report.
+        self.machine_ui.connection_capture = capture.then(|| trace.clone());
         let result = RuntimeHandle::connect_profile(
-            profile,
-            trace,
+            profile.clone(),
+            Some(trace),
             &self.machine_ui.wire_journal,
             &self.machine_ui.preferences_store,
         );
@@ -4096,9 +4105,14 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
                     .set_semantic_status(ctx, "machine.connecting", &[]);
                 self.machine_ui.sidebar_tab = MachineTab::Processing;
             }
-            Err(error) => self
-                .machine_ui
-                .set_status_with_issue(error.text, error.communication_issue),
+            Err(error) => {
+                self.machine_ui
+                    .reports
+                    .failed_open(ctx, &profile, error.communication_issue);
+                self.machine_ui.reveal_connection_failure();
+                self.machine_ui
+                    .set_status_with_issue(error.text, error.communication_issue);
+            }
         }
     }
 

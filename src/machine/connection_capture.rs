@@ -1,4 +1,4 @@
-//! Explicit, bounded memory-only capture of the initial read-only handshake.
+//! Bounded memory-only capture of the initial read-only handshake.
 use super::{MachineTransport, TransportPoll};
 use serde::Serialize;
 use std::{
@@ -71,6 +71,10 @@ impl ConnectionCapture {
         if let Ok(mut state) = self.0.lock() {
             state.snapshot.outcome = outcome.into();
         }
+    }
+    #[cfg(test)]
+    pub(crate) fn fixture(&self, direction: &'static str, bytes: &[u8]) {
+        self.record(direction, bytes);
     }
     fn record(&self, direction: &'static str, bytes: &[u8]) {
         if bytes.is_empty() {

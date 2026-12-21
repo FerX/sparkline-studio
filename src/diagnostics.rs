@@ -1,4 +1,5 @@
 //! Opt-in, bounded local diagnostics. No free-form application content enters events.
+pub(crate) mod connection;
 pub mod report;
 
 use serde::{Deserialize, Serialize};

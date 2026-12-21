@@ -2081,6 +2081,7 @@ impl eframe::App for Studio {
         self.optimization_modal(ctx);
         self.advanced_duplicate_modal(ctx);
         self.feedback_modal(ctx);
+        self.connection_report_modal(ctx);
         self.devices_modal(ctx);
         self.machine_connection_picker_modal(ctx);
         self.machine_operation_modal(ctx);

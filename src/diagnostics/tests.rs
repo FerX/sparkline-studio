@@ -329,3 +329,101 @@ fn ai_failure_events_remain_typed_opt_in_and_exportable() {
     malicious["event"]["failure"]["raw"] = serde_json::json!("sk-private");
     assert!(serde_json::from_value::<Event>(malicious).is_err());
 }
+
+#[test]
+fn report826_general_archive_does_not_suggest_email_or_public_upload() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("private.zip");
+    write_report(report(dir.path()), &path, &AtomicBool::new(false)).unwrap();
+    let files = unzip(&path);
+    let readme = String::from_utf8_lossy(&files["README.txt"]).to_lowercase();
+    assert!(!readme.contains("email"));
+    assert!(!readme.contains("github"));
+}
+
+#[test]
+fn report826_only_reviewed_data_is_in_the_public_zip() {
+    use super::connection::Draft;
+    use crate::machine::{ConnectionCapture, MachineProfile};
+    let profile: MachineProfile = serde_json::from_str(r#"{"id":"PRIVATE","name":"Name PRIVATE","serial_port":"COM99PRIVATE","baud":115200,"workspace_mm":[400,400],"s_max":1000,"version_prefix":"auto","coordinate_mode":"ManualPositioning"}"#).unwrap();
+    let capture = ConnectionCapture::new();
+    let data = b"[VER:1.1h.PRIVATE]\r\n[MSG:SSID=PRIVATE]\n$32=1\r\n$100=1234.99\n<Idle|MPos:123,456,0>\nFF F1 PRIVATE\nFF AL ? 0\nFF ER 12\r\nALARM:7\nerror:3 PRIVATE\nFF ER 42 PRIVATE\n";
+    for (direction, bytes) in [
+        ("tx", b"$$\n".as_slice()),
+        ("rx", data.as_slice()),
+        ("tx", b"G1 X123 PRIVATE\n"),
+    ] {
+        capture.fixture(direction, bytes);
+    }
+    let mut trace = capture.snapshot().unwrap();
+    trace.outcome = "PRIVATE".into();
+    let mut draft = Draft::new(&profile, Some(trace), "unrecognized", Some("$$"), None);
+    draft.brand = "TOOCAA".into();
+    draft.model = "NOVA".into();
+    draft.notes = "USB".into();
+    let preview = draft.json();
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("connection.zip");
+    report::write_connection(&preview, &target, &AtomicBool::new(false)).unwrap();
+    let files = unzip(&target);
+    assert_eq!(files.len(), 1);
+    assert_eq!(files["connection-report.json"], preview.as_bytes());
+    for bad in [
+        "PRIVATE",
+        "50524956415445",
+        "FF ER 42",
+        "error:3",
+        "COM99",
+        "MPos",
+        "123,456",
+        "1234.99",
+        "G1 X",
+        "SSID",
+        "unix_ms",
+        "bytes_hex",
+    ] {
+        assert!(!preview.contains(bad), "{bad} in {preview}");
+    }
+    for good in [
+        "TOOCAA",
+        "NOVA",
+        "USB",
+        "$$",
+        "115200",
+        "$32=1",
+        "FF F1",
+        "FF AL",
+        "ALARM:7",
+        "FF ER 12",
+        "1.1h",
+        "unrecognized",
+    ] {
+        assert!(preview.contains(good), "{good} absent from {preview}");
+    }
+    let original = fs::read(&target).unwrap();
+    assert!(report::write_connection("cancelled", &target, &AtomicBool::new(true)).is_err());
+    assert_eq!(fs::read(&target).unwrap(), original);
+}
+
+#[test]
+fn report826_fragmentation_and_floods_preserve_only_bounded_facts() {
+    use super::connection::Draft;
+    use crate::machine::{ConnectionCapture, MachineProfile};
+    let profile: MachineProfile = serde_json::from_str(r#"{"id":"test","name":"demo","serial_port":"virtual://grbl","baud":115200,"workspace_mm":[400,400],"s_max":1000,"version_prefix":"auto","coordinate_mode":"ManualPositioning"}"#).unwrap();
+    let c = ConnectionCapture::new();
+    c.fixture("rx", b"Gr");
+    c.fixture("rx", b"bl 1.1h PRIVATE\r");
+    c.fixture("rx", b"\n");
+    c.fixture("rx", &b"PRIVATE\n".repeat(1000));
+    c.fixture("rx", b"FF A");
+    c.fixture("rx", b"L ? 0\r\n");
+    let json = Draft::new(&profile, c.snapshot(), "ff_unknown", None, None).json();
+    assert!(!json.contains("PRIVATE"));
+    let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let trace = &v["diagnostics"]["handshake"];
+    let rows = trace["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 256);
+    assert_eq!(trace["omitted_rows"], 746);
+    assert_eq!(rows[0][2], "Grbl 1.1h");
+    assert_eq!(rows[255][2], "FF AL");
+}

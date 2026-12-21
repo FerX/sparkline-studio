@@ -129,6 +129,14 @@ impl Studio {
             self.open_connection_picker();
         }
         ui.horizontal(|ui| {
+            if self.machine_ui.reports.available(self.machine_ui.active())
+                && !self.machine_busy()
+                && ui
+                    .button(localization::text(ctx, "connection_report.reopen"))
+                    .clicked()
+            {
+                self.open_connection_report();
+            }
             ui.weak(localization::text(ctx, "connection.port_label"));
             ui.add(egui::Label::new(egui::RichText::new(&port).monospace()).truncate())
                 .on_hover_text(&port);
