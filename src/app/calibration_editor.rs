@@ -888,7 +888,12 @@ impl Studio {
             return;
         };
         if let Some(mut draft) = editor.recipe_draft.take() {
-            match draft.show(ctx, &self.preferences, &self.materials_store) {
+            match draft.show(
+                ctx,
+                &self.preferences,
+                &self.materials_store,
+                &self.preferences_path,
+            ) {
                 recipe::RecipeAction::None => editor.recipe_draft = Some(draft),
                 recipe::RecipeAction::Cancel => {}
                 recipe::RecipeAction::Done => {

@@ -14,6 +14,7 @@ use eframe::egui::{self, Vec2};
 use serde::{Deserialize, Serialize};
 
 mod layout;
+mod motif_library;
 mod parameters;
 mod svg_import;
 mod validation;
@@ -258,6 +259,8 @@ pub(super) struct LayerEditor {
     pending_stage_focus: Option<egui::Id>,
     repair_focus: Option<FocusRequest>,
     tile_import: Option<svg_import::Import>,
+    tile_library: Option<Box<motif_library::Library>>,
+    symbol_directory: Option<std::path::PathBuf>,
     tile_problem: Option<String>,
     error: Option<String>,
 }
@@ -294,6 +297,8 @@ impl LayerEditor {
             pending_stage_focus: None,
             repair_focus: None,
             tile_import: None,
+            tile_library: None,
+            symbol_directory: None,
             tile_problem: None,
             error: None,
         })
@@ -327,7 +332,7 @@ impl LayerEditor {
     }
 
     pub(super) fn show(&mut self, ctx: &egui::Context) -> LayerEditorAction {
-        if self.importing_tile(ctx) {
+        if self.choosing_motif(ctx) || self.importing_tile(ctx) {
             return LayerEditorAction::None;
         }
         let mut action = LayerEditorAction::None;
@@ -349,7 +354,7 @@ impl LayerEditor {
             if controls.cancel {
                 action = LayerEditorAction::Cancel;
             }
-            if controls.apply && self.tile_import.is_none() {
+            if controls.apply && self.tile_import.is_none() && self.tile_library.is_none() {
                 match self.materialize() {
                     Ok(layers) => {
                         action = LayerEditorAction::Apply {
@@ -421,7 +426,7 @@ impl LayerEditor {
         focus: Option<&FocusRequest>,
         axis: layout::FieldAxis,
     ) {
-        let mut pick = false;
+        let mut pick = parameters::TileAction::None;
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.y = 0.;
             let draft = &self.drafts[self.selected];
@@ -464,8 +469,13 @@ impl LayerEditor {
                 },
             );
         });
-        if pick {
-            self.pick_tile(ui.ctx());
+        match pick {
+            parameters::TileAction::File => self.pick_tile(ui.ctx()),
+            parameters::TileAction::Library => {
+                self.open_motifs();
+                ui.ctx().request_repaint();
+            }
+            parameters::TileAction::None => {}
         }
     }
 

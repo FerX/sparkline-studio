@@ -7,11 +7,11 @@ use std::sync::{
 };
 
 #[derive(PartialEq)]
-struct Owner {
+pub(super) struct Owner {
     revision: u64,
     layer: LayerId,
     stage: StageId,
-    original: crate::fill::pattern::Tile,
+    pub(super) original: crate::fill::pattern::Tile,
 }
 
 pub(super) struct Import {
@@ -26,7 +26,7 @@ impl Drop for Import {
 }
 
 impl LayerEditor {
-    fn tile_owner(&self) -> Option<Owner> {
+    pub(super) fn tile_owner(&self) -> Option<Owner> {
         let draft = self.drafts.get(self.selected)?;
         let stage = draft.stages.get(draft.selected_stage)?;
         (matches!(stage.recipe.mode, LayerMode::Fill | LayerMode::FillLine)
@@ -72,12 +72,14 @@ impl LayerEditor {
         ctx.request_repaint();
     }
 
-    fn accept_tile(&mut self, owner: &Owner, shape: SvgTile) -> bool {
+    pub(super) fn accept_tile(&mut self, owner: &Owner, shape: SvgTile) -> bool {
         if self.tile_owner().as_ref() != Some(owner) {
             return false;
         }
         let draft = &mut self.drafts[self.selected];
-        draft.stages[draft.selected_stage].recipe.fill.pattern.svg = Some(shape);
+        let tile = &mut draft.stages[draft.selected_stage].recipe.fill.pattern;
+        tile.svg = Some(shape);
+        tile.symbol = None;
         true
     }
 

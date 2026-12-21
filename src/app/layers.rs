@@ -312,7 +312,7 @@ impl Studio {
             &self.preferences,
             self.doc.next_stage_id,
         ) {
-            Ok(editor) => self.layer_editor = Some(editor),
+            Ok(editor) => self.layer_editor = Some(editor.with_symbols(&self.preferences_path)),
             Err(error) => self.fail_notice("layer.notice.open_failed", error),
         }
     }

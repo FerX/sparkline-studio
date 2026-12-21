@@ -1023,6 +1023,9 @@ impl Studio {
         }
         if request["section"] == "presets" {
             editor.reveal_presets();
+        } else if request["section"] == "motifs" && !editor.open_motifs() {
+            self.layer_editor = None;
+            return Err("The draft has no pattern fill");
         }
         Ok(())
     }
@@ -1148,6 +1151,142 @@ mod tests {
         frames.observe_change(origin, moved);
         frames.record_previous_frame(4, Some(0.004));
         assert_eq!(frames.pan.recent.back().unwrap().app_pass, 4);
+    }
+
+    #[test]
+    fn motif815_library_is_draft_only_and_apply_is_one_undo_without_preferences_or_placement() {
+        use crate::{
+            document::LayerMode,
+            fill::{pattern::Motif, FillMethod},
+        };
+        use egui::accesskit::{Action, ActionRequest, TreeUpdate};
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut app = Studio::initialize(&ctx, true, None);
+        let temp = tempfile::tempdir().unwrap();
+        app.preferences_path = temp.path().join("preferences.json");
+        app.preferences.symbol_collection = "local".into();
+        crate::preferences::save_preferences_atomic(&app.preferences_path, &app.preferences)
+            .unwrap();
+        let preferences = app.preferences.clone();
+        app.doc = crate::document::Document::default();
+        let _ = ctx.run(Default::default(), |_| {});
+        let request = serde_json::json!({"dialog":"layer_editor","layer":0,"section":"motifs"});
+        assert!(app.open_diagnostic_dialog(&ctx, &request).is_err());
+        assert!(app.layer_editor.is_none());
+        app.doc.layers[0]
+            .update_primary_stage(|s| {
+                s.mode = LayerMode::Fill;
+                s.fill.method = FillMethod::Pattern;
+                s.fill.angle_degrees = 28.;
+                s.fill.pattern.size_mm = 17.;
+                s.fill.pattern.gap_mm = 1.5;
+            })
+            .unwrap();
+        let before = app.doc.clone();
+        let frame = |app: &mut Studio, events| {
+            ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1366., 768.),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| app.layer_editor_modal(ctx),
+            )
+            .platform_output
+            .accesskit_update
+            .unwrap()
+        };
+        let click = |app: &mut Studio, key: &str| {
+            let name = if matches!(key, "Local symbols" | "Local wedge") {
+                key.to_string()
+            } else {
+                crate::app::localization::text(&ctx, key)
+            };
+            let mut last = Vec::new();
+            for _ in 0..180 {
+                let tree: TreeUpdate = frame(app, vec![]);
+                if let Some((id, _)) = tree
+                    .nodes
+                    .iter()
+                    .find(|(_, n)| n.label() == Some(&name) && !n.is_disabled())
+                {
+                    frame(
+                        app,
+                        vec![egui::Event::AccessKitActionRequest(ActionRequest {
+                            action: Action::Click,
+                            target: *id,
+                            data: None,
+                        })],
+                    );
+                    return;
+                }
+                last = tree
+                    .nodes
+                    .iter()
+                    .filter_map(|(_, n)| n.label().map(str::to_owned))
+                    .collect();
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            panic!("No active control for {key} in {last:?}");
+        };
+        let data=br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 20"><path d="M0 0 L10 0 L10 20 Z"/></svg>"#;
+        crate::symbols::install_local_svg(
+            &crate::symbols::SymbolCatalog::builtins(),
+            &temp.path().join("symbols"),
+            "Local wedge",
+            data,
+            &std::sync::atomic::AtomicBool::new(false),
+        )
+        .unwrap();
+        app.open_diagnostic_dialog(&ctx, &request).unwrap();
+        for _ in 0..3 {
+            frame(&mut app, vec![]);
+        }
+        click(&mut app, "settings_cancel");
+        click(&mut app, "motif.diamonds");
+        click(&mut app, "Local symbols");
+        click(&mut app, "Local wedge");
+        click(&mut app, "motif.use");
+        click(&mut app, "Local wedge");
+        click(&mut app, "settings_cancel");
+        click(&mut app, "settings_cancel");
+        assert!(app.layer_editor.is_none());
+        assert_eq!(app.doc, before);
+        assert!(app.history.undo.is_empty());
+        app.open_layer_editor(app.doc.active_layer_id());
+        click(&mut app, "motif.diamonds");
+        click(&mut app, "motif.arches");
+        click(&mut app, "motif.use");
+        for _ in 0..3 {
+            frame(&mut app, vec![]);
+        }
+        assert_eq!(app.doc, before);
+        assert_eq!(app.preferences, preferences);
+        assert!(
+            app.history.undo.is_empty()
+                && app.symbol_placement.is_none()
+                && app.symbol_browser.is_none()
+        );
+        click(&mut app, "layer_editor.apply");
+        assert!(app.layer_editor.is_none(), "{}", app.notice);
+        assert_eq!(app.history.undo.len(), 1);
+        let result = app.doc.clone();
+        let fill = &result.layers[0].program.stages()[0].recipe.fill;
+        assert_eq!(fill.pattern.motif, Motif::Arches);
+        assert_eq!(fill.pattern.size_mm, 17.);
+        assert_eq!(fill.pattern.gap_mm, 1.5);
+        assert_eq!(fill.angle_degrees, 28.);
+        assert!(fill.pattern.svg.is_none() && fill.pattern.symbol.is_none());
+        assert_eq!(result.objects, before.objects);
+        assert_eq!(app.preferences, preferences);
+        app.undo_action();
+        assert_eq!(app.doc, before);
+        app.redo_action();
+        assert_eq!(app.doc, result);
     }
 
     #[test]

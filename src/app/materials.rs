@@ -556,7 +556,8 @@ impl Studio {
             &self.preferences,
             next_stage_id,
         )?
-        .for_material_recipe();
+        .for_material_recipe()
+        .with_symbols(&self.preferences_path);
         self.materials_program_editor = Some(MaterialProgramEditor {
             editor,
             library_id,

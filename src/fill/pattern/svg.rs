@@ -94,11 +94,43 @@ impl SvgTile {
         Ok(tile)
     }
 
+    /// Center vector artwork in the unit tile without stretching its shorter axis.
+    pub(crate) fn from_symbol(
+        proposal: &crate::symbols::SymbolPlacementProposal,
+    ) -> Result<Self, String> {
+        proposal.stored.validate()?;
+        let [w, h] = proposal.footprint_mm;
+        let side = w.max(h);
+        if !w.is_finite() || !h.is_finite() || w < 0. || h < 0. || side <= 0. {
+            return Err("Invalid symbol footprint".into());
+        }
+        let point = |p: kurbo::Point| {
+            [
+                (p.x + (side - w) / 2.) / side,
+                (p.y + (side - h) / 2.) / side,
+            ]
+        };
+        let mut ops = Vec::new();
+        for path in &proposal.paths {
+            if path.elements().len() > MAX_OPS - ops.len() {
+                return Err(LIMIT.into());
+            }
+            ops.extend(path.elements().iter().map(|el| match *el {
+                PathEl::MoveTo(p) => Op::M(point(p)),
+                PathEl::LineTo(p) => Op::L(point(p)),
+                PathEl::QuadTo(a, p) => Op::Q(point(a), point(p)),
+                PathEl::CurveTo(a, b, p) => Op::C(point(a), point(b), point(p)),
+                PathEl::ClosePath => Op::Z,
+            }));
+        }
+        Ok(Self::try_from(ops)?)
+    }
+
     pub fn len_ops(&self) -> usize {
         self.0.len()
     }
 
-    pub(super) fn strokes(&self, side: f64, cancel: &AtomicBool) -> Result<Vec<Stroke>, FillError> {
+    pub(crate) fn strokes(&self, side: f64, cancel: &AtomicBool) -> Result<Vec<Stroke>, FillError> {
         use crate::curve_flatten::{self, FlattenError};
         let path = Geometry::Path {
             ops: self.0.clone(),

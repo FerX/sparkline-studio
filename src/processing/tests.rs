@@ -3048,7 +3048,7 @@ fn motifs812_all_tiles_share_export_preserve_holes_and_repeat_passes() {
         assert!(identities.insert(strokes));
         assert_eq!(document, copy);
     }
-    assert_eq!(identities.len(), 12);
+    assert_eq!(identities.len(), Motif::ALL.len());
 }
 
 #[test]
@@ -3135,4 +3135,132 @@ fn svg813_fails_closed_for_ambiguous_disabled_and_remote_content() {
     assert!(SvgTile::parse(&vec![0; 262145], &cancel).is_err());
     assert!(serde_json::from_str::<SvgTile>(r#"[{"M":[0,0]},{"L":[30,1]}]"#).is_err());
     assert!(serde_json::from_str::<SvgTile>(r#"[{"L":[0,0]},{"M":[1,1]}]"#).is_err());
+}
+
+#[test]
+fn motif815_percentage_and_physical_side_produce_identical_clipped_programs() {
+    use crate::fill::{pattern::SvgTile, FillMethod};
+    let cancel = AtomicBool::new(false);
+    let svg = SvgTile::parse(
+        br#"<svg viewBox="0 0 20 10"><path d="M1 1L19 9"/></svg>"#,
+        &cancel,
+    )
+    .unwrap();
+    for shape in [Some(svg), None] {
+        let mut d = filled(LayerMode::Fill, 1, true);
+        update_layer(&mut d, 0, |s| {
+            s.fill.method = FillMethod::Pattern;
+            s.fill.angle_degrees = 23.;
+            s.fill.pattern.svg = shape;
+            s.fill.pattern.gap_mm = 2.5;
+        });
+        let mut by_mm = d.clone();
+        let base = prepare(&d, &cancel, |_, _| {}).unwrap();
+        update_layer(&mut d, 0, |s| s.fill.pattern.set_scale_percent(50.));
+        update_layer(&mut by_mm, 0, |s| s.fill.pattern.size_mm = 5.);
+        assert_eq!(by_mm, d);
+        let half = prepare(&d, &cancel, |_, _| {}).unwrap();
+        assert!(half.count > base.count);
+        assert_same_plan(&half, &prepare(&by_mm, &cancel, |_, _| {}).unwrap());
+        assert_export_matches_plan(&half);
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("tile.spark");
+        crate::project_storage::save(&d, &file, None, &cancel).unwrap();
+        let loaded = crate::project_storage::load(&file, &cancel).unwrap();
+        assert_eq!(loaded.document, d);
+        assert_same_plan(
+            &half,
+            &prepare(&loaded.document, &cancel, |_, _| {}).unwrap(),
+        );
+        update_layer(&mut d, 0, |s| s.fill.pattern.set_scale_percent(100.));
+        assert_same_plan(&base, &prepare(&d, &cancel, |_, _| {}).unwrap());
+    }
+}
+
+#[test]
+fn motif815_gap_inserts_space_without_stretching_or_cutting_across_tiles() {
+    use crate::fill::{pattern::SvgTile, FillMethod};
+    let cancel = AtomicBool::new(false);
+    let svg = SvgTile::parse(
+        br#"<svg viewBox="0 0 10 10"><path d="M0 5L10 5"/></svg>"#,
+        &cancel,
+    )
+    .unwrap();
+    let mut doc = Document::default();
+    doc.add("Grid", Geometry::Rectangle, [0., 0.], [34., 34.]);
+    update_layer(&mut doc, 0, |s| {
+        s.mode = LayerMode::Fill;
+        s.fill.method = FillMethod::Pattern;
+        s.fill.angle_degrees = 0.;
+        s.fill.pattern.svg = Some(svg);
+        s.fill.pattern.gap_mm = 2.;
+        assert_eq!(s.fill.pattern.pitch_mm(), 12.);
+    });
+    let plan = prepare(&doc, &cancel, |_, _| {}).unwrap();
+    assert_export_matches_plan(&plan);
+    assert!((plan.powered_length_mm - 90.).abs() < 1e-8);
+    let mut lines = Vec::new();
+    let mut from = [0, 0];
+    for i in 0..plan.count {
+        let m = plan.motion(i).unwrap();
+        if m.kind == 1 {
+            assert_eq!(from[1], m.end[1]);
+            assert_eq!(from[0].abs_diff(m.end[0]), 10000);
+            lines.push((
+                from[0].min(m.end[0]),
+                (doc.page_size()[1] * 1000.) as i32 - from[1],
+            ));
+        } else {
+            assert_eq!(m.power, 0);
+        }
+        from = m.end;
+    }
+    lines.sort();
+    assert_eq!(
+        lines,
+        vec![
+            (0, 5000),
+            (0, 17000),
+            (0, 29000),
+            (12000, 5000),
+            (12000, 17000),
+            (12000, 29000),
+            (24000, 5000),
+            (24000, 17000),
+            (24000, 29000)
+        ]
+    );
+    update_layer(&mut doc, 0, |s| {
+        s.fill.pattern.set_scale_percent(150.);
+        assert_eq!(s.fill.pattern.pitch_mm(), 17.);
+    });
+    let scaled = prepare(&doc, &cancel, |_, _| {}).unwrap();
+    assert!((scaled.powered_length_mm - 60.).abs() < 1e-8);
+    update_layer(&mut doc, 0, |s| s.fill.angle_degrees = 90.);
+    let rotated = prepare(&doc, &cancel, |_, _| {}).unwrap();
+    assert!((rotated.powered_length_mm - 60.).abs() < 1e-8);
+    let mut from = [0, 0];
+    for i in 0..rotated.count {
+        let m = rotated.motion(i).unwrap();
+        if m.kind == 1 {
+            assert_eq!(from[0], m.end[0]);
+        }
+        from = m.end;
+    }
+}
+
+#[test]
+fn motif815_zero_gap_reads_old_tiles_and_invalid_gaps_fail_validation() {
+    use crate::fill::{FillMethod, FillSettings};
+    let mut settings = FillSettings {
+        method: FillMethod::Pattern,
+        ..Default::default()
+    };
+    settings.pattern = serde_json::from_str(r#"{"motif":"stars","size_mm":15.0}"#).unwrap();
+    assert_eq!(settings.pattern.pitch_mm(), 15.);
+    assert!(!serde_json::to_string(&settings).unwrap().contains("gap_mm"));
+    for gap in [-0.1, 10_000.1, f64::INFINITY, f64::NAN] {
+        settings.pattern.gap_mm = gap;
+        assert!(settings.validate().is_err());
+    }
 }

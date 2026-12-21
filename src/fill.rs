@@ -85,6 +85,8 @@ impl Default for FillSettings {
 pub(crate) enum FillField {
     Spacing,
     TileSize,
+    TileGap,
+    TileSource,
     Angle,
     Overscan,
     CrossHatch,

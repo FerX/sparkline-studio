@@ -844,7 +844,7 @@ pub(super) fn stage_parameters(
     field: Option<&FocusRequest>,
     header_top: f32,
     axis: FieldAxis,
-) -> bool {
+) -> parameters::TileAction {
     let height = ui.available_height();
     let minimum = 3. * ui.spacing().interact_size.y.max(28.) + 2. * ui.spacing().item_spacing.y;
     if height < minimum {

@@ -162,6 +162,7 @@ impl RecipeDraft {
         ctx: &egui::Context,
         preferences: &Preferences,
         store: &MaterialsStore,
+        preferences_path: &std::path::Path,
     ) -> RecipeAction {
         if self.poll_save(store) {
             return RecipeAction::Done;
@@ -280,7 +281,10 @@ impl RecipeDraft {
                                 .clicked()
                             {
                                 match self.open_program(preferences) {
-                                    Ok(editor) => self.program_editor = Some(editor),
+                                    Ok(editor) => {
+                                        self.program_editor =
+                                            Some(editor.with_symbols(preferences_path))
+                                    }
                                     Err(error) => self.error = Some(error),
                                 }
                             }

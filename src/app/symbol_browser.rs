@@ -5,7 +5,7 @@ mod navigation;
 mod thumbnails;
 use super::{EditorKind, Studio};
 use crate::document::LayerMode;
-use crate::symbols::{SymbolCatalog, SymbolEntry, SymbolPlacementProposal};
+use crate::symbols::{SymbolCatalog, SymbolEntry, SymbolPlacementProposal, MOTIF_COLLECTION};
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Vec2};
 use kurbo::Shape;
 use std::path::PathBuf;
@@ -53,6 +53,8 @@ pub(super) enum SymbolBrowserAction {
 pub(super) struct SymbolBrowser {
     catalog: Arc<SymbolCatalog>,
     context: Option<(u64, u64, u64)>,
+    for_pattern: bool,
+    reveal_selection: bool,
     thumbnails: thumbnails::Thumbnails,
     query: String,
     collection: String,
@@ -111,6 +113,57 @@ struct CatalogJob {
 }
 
 impl SymbolBrowser {
+    fn load(cache: Option<PathBuf>, collection: String) -> Self {
+        use super::localization::{text_for, UiLocale};
+        let catalog = Arc::new(SymbolCatalog::for_browser(|key| {
+            (
+                text_for(UiLocale::English, key),
+                text_for(UiLocale::Italian, key),
+            )
+        }));
+        let mut browser = SymbolBrowser::new_with_cache(Arc::clone(&catalog), cache.clone());
+        browser.collection = collection;
+        browser.start_search();
+        if let Some(directory) = cache {
+            let cancel = Arc::new(AtomicBool::new(false));
+            let worker_cancel = Arc::clone(&cancel);
+            let (tx, rx) = mpsc::channel();
+            std::thread::spawn(move || {
+                let result =
+                    crate::symbols::load_installed_catalog(&catalog, &directory, &worker_cancel)
+                        .map(|loaded| (loaded, None));
+                let _ = tx.send(result);
+            });
+            browser.catalog_job = Some(CatalogJob {
+                durable_operation: false,
+                progress: None,
+                cancel,
+                rx,
+                failure_key: "symbol_browser.load_failed",
+            });
+        }
+        browser
+    }
+
+    pub(super) fn for_pattern(cache: Option<PathBuf>, tile: &crate::fill::pattern::Tile) -> Self {
+        let mut browser = Self::load(cache, MOTIF_COLLECTION.into());
+        browser.for_pattern = true;
+        if tile.svg.is_none() {
+            browser.selected_id = Some(tile.motif.symbol_id());
+            browser.reveal_selection = true;
+        }
+        browser
+    }
+
+    pub(super) fn selected_source(
+        &self,
+        proposal: &SymbolPlacementProposal,
+    ) -> Option<&SymbolEntry> {
+        self.catalog
+            .get(self.selected_id.as_deref()?)
+            .filter(|entry| entry.stored == proposal.stored)
+    }
+
     pub(super) fn new_with_cache(
         catalog: Arc<SymbolCatalog>,
         catalog_directory: Option<PathBuf>,
@@ -118,6 +171,8 @@ impl SymbolBrowser {
         let mut browser = Self {
             catalog,
             context: None,
+            for_pattern: false,
+            reveal_selection: false,
             thumbnails: thumbnails::Thumbnails::default(),
             query: String::new(),
             collection: "sparkline".into(),
@@ -293,9 +348,11 @@ impl SymbolBrowser {
         std::thread::spawn(move || {
             let mut collections: std::collections::BTreeMap<_, _> = catalog
                 .entries()
-                .filter_map(|entry| {
-                    let (prefix, _) = entry.stored.id.split_once(':')?;
-                    Some((prefix.to_owned(), entry.stored.collection.clone()))
+                .map(|entry| {
+                    (
+                        entry.browser_collection().to_owned(),
+                        entry.stored.collection.clone(),
+                    )
                 })
                 .collect();
             for (prefix, name) in catalog.installed_collection_names() {
@@ -303,13 +360,16 @@ impl SymbolBrowser {
             }
             let mut found = catalog.search(&query, catalog.len(), &worker_cancel);
             if let Some(prefix) = prefix {
-                let namespace = format!("{prefix}:");
-                found.retain(|entry| entry.stored.id.starts_with(&namespace));
+                found.retain(|entry| entry.browser_collection() == prefix);
             }
             if !worker_cancel.load(Ordering::Relaxed) {
                 let _ = tx.send(SearchResult {
                     entries: found,
-                    collections: collections.into_iter().collect(),
+                    collections: collections
+                        .remove_entry(MOTIF_COLLECTION)
+                        .into_iter()
+                        .chain(collections)
+                        .collect(),
                 });
             }
         });
@@ -372,7 +432,9 @@ impl SymbolBrowser {
                         self.collection = prefix.to_owned();
                         self.query.clear();
                     }
-                    self.selected_id = selected;
+                    if !self.for_pattern || selected.is_some() {
+                        self.selected_id = selected;
+                    }
                     self.feedback = Some(tr(ctx, "symbol_browser.library_ready"));
                     self.start_search();
                 }
@@ -455,6 +517,7 @@ impl SymbolBrowser {
     pub(super) fn show(&mut self, ctx: &egui::Context) -> SymbolBrowserAction {
         self.poll(ctx);
         let manager_was_open = self.show_manager;
+        let patterns = self.for_pattern || self.collection == MOTIF_COLLECTION;
         let mut action = SymbolBrowserAction::None;
         let mut search_changed = false;
         let mut select = None;
@@ -462,11 +525,19 @@ impl SymbolBrowser {
         let response = egui::Modal::new(egui::Id::new("sparkline-symbol-browser"))
             .frame(crate::app::form_controls::dialog_frame(ctx))
             .show(ctx, |ui| {
-                let browser_width = (ctx.screen_rect().width() - 48.0).clamp(280.0, 820.0);
+                let browser_width = (ctx.screen_rect().width() - 48.0)
+                    .clamp(280.0, if self.for_pattern { 872. } else { 820. });
                 ui.set_width(browser_width);
                 let grid_width = browser_width - 180.0 - ui.spacing().item_spacing.x - 2.0;
                 let content_height = (ctx.screen_rect().height() - 200.0).clamp(150.0, 560.0);
-                ui.heading(tr(ctx, "symbol_browser.title"));
+                ui.heading(tr(
+                    ctx,
+                    if self.for_pattern {
+                        "motif.selector"
+                    } else {
+                        "symbol_browser.title"
+                    },
+                ));
                 ui.horizontal(|ui| {
                     let scope = tr(ctx, "symbol_browser.collection_only");
                     let scope_width = ui.fonts(|fonts| {
@@ -484,9 +555,23 @@ impl SymbolBrowser {
                             Vec2::new((ui.available_width() - scope_width - 116.0).max(80.0), 30.0),
                             egui::TextEdit::singleline(&mut self.query)
                                 .vertical_align(egui::Align::Center)
-                                .hint_text(tr(ctx, "symbol_browser.search_hint")),
+                                .hint_text(tr(
+                                    ctx,
+                                    if patterns {
+                                        "motif.search"
+                                    } else {
+                                        "symbol_browser.search_hint"
+                                    },
+                                )),
                         )
-                        .on_hover_text(tr(ctx, "symbol_browser.search_help"));
+                        .on_hover_text(tr(
+                            ctx,
+                            if patterns {
+                                "motif.search_help"
+                            } else {
+                                "symbol_browser.search_help"
+                            },
+                        ));
                     search_changed = (search.lost_focus()
                         && ui.input(|input| input.key_pressed(egui::Key::Enter)))
                         || manager::action_button(
@@ -518,7 +603,13 @@ impl SymbolBrowser {
                                         .auto_shrink([false, false])
                                         .show(ui, |ui| {
                                             ui.spacing_mut().item_spacing.y = 0.0;
+                                            let patterns = tr(ctx, "motif.collection");
                                             for (prefix, name) in &self.collections {
+                                                let name = if prefix == MOTIF_COLLECTION {
+                                                    &patterns
+                                                } else {
+                                                    name
+                                                };
                                                 if ui
                                                     .add(
                                                         egui::Button::new(
@@ -543,14 +634,15 @@ impl SymbolBrowser {
                                             }
                                         });
                                 });
-                            if manager::action_button(
-                                ui,
-                                "symbols",
-                                &tr(ctx, "symbol_browser.manage_libraries"),
-                                true,
-                                Vec2::new(180.0, 32.0),
-                            )
-                            .clicked()
+                            if !self.for_pattern
+                                && manager::action_button(
+                                    ui,
+                                    "symbols",
+                                    &tr(ctx, "symbol_browser.manage_libraries"),
+                                    true,
+                                    Vec2::new(180.0, 32.0),
+                                )
+                                .clicked()
                             {
                                 self.show_manager = true;
                             }
@@ -578,6 +670,19 @@ impl SymbolBrowser {
                                     Sense::focusable_noninteractive(),
                                 );
                                 let mut requested_offset = None;
+                                if self.reveal_selection && !self.results.is_empty() {
+                                    self.reveal_selection = false;
+                                    if let Some(idx) = self.results.iter().position(|e| {
+                                        Some(&e.stored.id) == self.selected_id.as_ref()
+                                    }) {
+                                        requested_offset = Some(navigation::reveal_offset(
+                                            idx,
+                                            columns,
+                                            0.,
+                                            content_height,
+                                        ));
+                                    }
+                                }
                                 if grid.has_focus() && !manager_was_open {
                                     ui.memory_mut(|memory| {
                                         memory.set_focus_lock_filter(
@@ -641,6 +746,10 @@ impl SymbolBrowser {
                                                     ..((row + 1) * columns).min(self.results.len())
                                                 {
                                                     let entry = &self.results[index];
+                                                    let title = entry.motif().map_or_else(
+                                                        || entry.stored.title.clone(),
+                                                        |m| tr(ctx, m.label()),
+                                                    );
                                                     let selected = self.selected_id.as_deref()
                                                         == Some(entry.stored.id.as_str());
                                                     let (rect, _) = ui.allocate_exact_size(
@@ -657,7 +766,7 @@ impl SymbolBrowser {
                                                             egui::WidgetType::SelectableLabel,
                                                             true,
                                                             selected,
-                                                            &entry.stored.title,
+                                                            &title,
                                                         )
                                                     });
                                                     if selected {
@@ -707,10 +816,15 @@ impl SymbolBrowser {
                                                             ui.visuals().weak_text_color(),
                                                         );
                                                     }
+                                                    let ink = if selected {
+                                                        ui.visuals().selection.stroke.color
+                                                    } else {
+                                                        ui.visuals().text_color()
+                                                    };
                                                     let galley = ui.painter().layout(
-                                                        entry.stored.title.clone(),
+                                                        title,
                                                         egui::FontId::proportional(14.0),
-                                                        ui.visuals().text_color(),
+                                                        ink,
                                                         100.0,
                                                     );
                                                     ui.painter().with_clip_rect(rect).galley(
@@ -719,7 +833,7 @@ impl SymbolBrowser {
                                                             rect.top() + 70.0,
                                                         ),
                                                         galley,
-                                                        ui.visuals().text_color(),
+                                                        ink,
                                                     );
                                                     let hint = self
                                                         .thumbnails
@@ -791,7 +905,14 @@ impl SymbolBrowser {
                         ui,
                         ready,
                         &tr(ctx, "settings_cancel"),
-                        &tr(ctx, "symbol_browser.insert"),
+                        &tr(
+                            ctx,
+                            if self.for_pattern {
+                                "motif.use"
+                            } else {
+                                "symbol_browser.insert"
+                            },
+                        ),
                         &tr(ctx, "symbol_browser.insert_requires"),
                     )
                 });
@@ -861,29 +982,8 @@ impl Studio {
             .preferences_path
             .parent()
             .map(|directory| directory.join("symbols"));
-        let catalog = Arc::new(SymbolCatalog::builtins());
-        let mut browser = SymbolBrowser::new_with_cache(Arc::clone(&catalog), cache.clone());
+        let mut browser = SymbolBrowser::load(cache, self.preferences.symbol_collection.clone());
         browser.context = Some((self.revision, self.doc.active_job, self.doc.active_page));
-        browser.collection = self.preferences.symbol_collection.clone();
-        browser.start_search();
-        if let Some(directory) = cache {
-            let cancel = Arc::new(AtomicBool::new(false));
-            let worker_cancel = Arc::clone(&cancel);
-            let (tx, rx) = mpsc::channel();
-            std::thread::spawn(move || {
-                let result =
-                    crate::symbols::load_installed_catalog(&catalog, &directory, &worker_cancel)
-                        .map(|loaded| (loaded, None));
-                let _ = tx.send(result);
-            });
-            browser.catalog_job = Some(CatalogJob {
-                durable_operation: false,
-                progress: None,
-                cancel,
-                rx,
-                failure_key: "symbol_browser.load_failed",
-            });
-        }
         self.symbol_browser = Some(browser);
     }
 
@@ -1298,6 +1398,30 @@ mod tests {
     }
 
     #[test]
+    fn motif815_regular_browser_still_places_a_pattern_as_artwork() {
+        let ctx = egui::Context::default();
+        let mut studio = Studio::initialize(&ctx, false, None);
+        let browser = SymbolBrowser::load(None, studio.preferences.symbol_collection.clone());
+        let id = crate::fill::pattern::Motif::Flowers.symbol_id();
+        let proposal = browser
+            .catalog
+            .place(&id, 20., &AtomicBool::new(false))
+            .unwrap();
+        let before = studio.doc.clone();
+        studio.apply_symbol_browser_action(
+            &ctx,
+            browser,
+            SymbolBrowserAction::Insert(Box::new(proposal)),
+        );
+        assert_eq!(studio.doc, before);
+        assert!(studio.symbol_placement.is_some());
+        studio.place_symbol_at([40., 40.]).unwrap();
+        assert_eq!(studio.doc.objects.len(), before.objects.len() + 1);
+        studio.undo_action();
+        assert_eq!(studio.doc, before);
+    }
+
+    #[test]
     fn clipped_symbol_shared_placement_preserves_peers_and_exact_undo_redo() {
         let mut studio = Studio::initialize(&egui::Context::default(), false, None);
         let source = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 10"><defs><clipPath id="c"><rect width="20" height="10"/></clipPath></defs><g clip-path="url(#c)"><path fill-rule="evenodd" d="M2 2H18V8H2Z M7 3H13V7H7Z"/></g></svg>"#;
@@ -1600,6 +1724,19 @@ mod tests {
             rect.height() < 800.0,
             "modal must leave desktop margins: {rect:?}"
         );
+    }
+
+    #[test]
+    fn motif815_picker_search_recognizes_visible_names_in_both_languages() {
+        let browser = SymbolBrowser::for_pattern(None, &Default::default());
+        let cancel = AtomicBool::new(false);
+        for key in ["fiori", "flowers", "spina di pesce", "chevron"] {
+            let matches = browser.catalog.search(key, 100, &cancel);
+            assert!(
+                matches.iter().any(|entry| entry.motif().is_some()),
+                "Missing {key}"
+            );
+        }
     }
 
     #[test]

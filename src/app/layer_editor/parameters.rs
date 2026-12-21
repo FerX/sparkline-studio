@@ -13,12 +13,19 @@ use crate::fill::{FillMethod, FillOrder, FillRule};
 use eframe::egui::{self, Align, Layout, Vec2};
 use std::ops::RangeInclusive;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum TileAction {
+    None,
+    File,
+    Library,
+}
+
 pub(super) fn show(
     ui: &mut egui::Ui,
     recipe: &mut StageRecipe,
     reveal: Option<&FocusRequest>,
     axis: FieldAxis,
-) -> bool {
+) -> TileAction {
     form_controls::outline_editable_controls(ui);
     ui.spacing_mut().item_spacing.x = layout::FIELD_GAP;
     // Fields every mode has on the left, the mode's own fields on the right.
@@ -46,9 +53,9 @@ pub(super) fn show(
     } else if matches!(recipe.mode, LayerMode::Fill | LayerMode::FillLine)
         && recipe.fill.method == FillMethod::Pattern
     {
-        return pattern::palette(ui, &mut recipe.fill.pattern);
+        return pattern::picker(ui, &recipe.fill.pattern, axis);
     }
-    false
+    TileAction::None
 }
 
 fn mode_controls(
@@ -493,7 +500,7 @@ fn fill_controls(
             #[cfg(test)]
             remember_field(selectors[1], &order);
             reveal_field(reveal, selectors[1], &order);
-        } else {
+        } else if recipe.fill.method == FillMethod::Offset {
             ui.weak(tr(ui.ctx(), "layer_editor.by_region"));
         }
         ui.end_row();
@@ -502,19 +509,53 @@ fn fill_controls(
         recipe.fill.cross_hatch = false;
     }
     if recipe.fill.method == FillMethod::Pattern {
-        numeric_grid(
-            ui,
-            "pattern-rotation",
-            [(
+        let tile = &mut recipe.fill.pattern;
+        axis.grid(ui, "pattern-attributes", 1).show(ui, |ui| {
+            let angle = numeric(
+                ui,
                 "layer_editor.angle",
                 &mut recipe.fill.angle_degrees,
                 -360.0..=360.0,
                 "°",
-            )],
-            reveal,
-            axis,
-        );
-        ui.small(tr(ui.ctx(), "motif.help"));
+                Some(axis),
+            );
+            reveal_field(reveal, "layer_editor.angle", &angle);
+            ui.end_row();
+            let mut scale = tile.scale_percent();
+            if numeric(
+                ui,
+                "motif.scale",
+                &mut scale,
+                1. ..=100_000.,
+                " %",
+                Some(axis),
+            )
+            .changed()
+            {
+                tile.set_scale_percent(scale);
+            }
+            ui.end_row();
+            let gap = numeric(
+                ui,
+                "motif.gap",
+                &mut tile.gap_mm,
+                0. ..=10_000.,
+                " mm",
+                Some(axis),
+            );
+            reveal_field(reveal, "motif.gap", &gap);
+            gap.on_hover_text(tr(ui.ctx(), "motif.gap_hint"));
+            ui.end_row();
+            let label = axis.caption(ui, tr(ui.ctx(), "motif.pitch"));
+            ui.label(format!(
+                "{:.*} mm",
+                ui::decimal_places(ui.ctx()).max(1),
+                tile.pitch_mm()
+            ))
+            .labelled_by(label.id)
+            .on_hover_text(tr(ui.ctx(), "motif.gap_hint"));
+            ui.end_row();
+        });
         return;
     }
     let scan = recipe.fill.method == FillMethod::Scan;

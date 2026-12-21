@@ -163,6 +163,8 @@ fn fill_target(recipe: &StageRecipe, field: FillField) -> RepairTarget {
     }
     match field {
         FillField::TileSize => RepairTarget::control("motif.size"),
+        FillField::TileGap => RepairTarget::control("motif.gap"),
+        FillField::TileSource => RepairTarget::control("layer_editor.pattern"),
         FillField::Spacing => RepairTarget::control("layer_editor.spacing"),
         FillField::Angle if recipe.fill.method != FillMethod::Offset => {
             RepairTarget::control("layer_editor.angle")

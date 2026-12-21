@@ -5,6 +5,8 @@
 //! the eventual one-shot insertion transaction.
 
 mod indexed;
+mod motifs;
+pub(crate) use motifs::MOTIF_COLLECTION;
 pub mod library_operations;
 mod library_store;
 pub mod registry;
@@ -383,6 +385,23 @@ pub struct SymbolCatalog {
     entries: BTreeMap<String, SymbolEntry>,
 }
 
+fn original(key: &str, title: &str, collection: &str) -> StoredSymbol {
+    StoredSymbol {
+        id: format!("sparkline:{}", key.replace('.', "-")),
+        title: title.into(),
+        collection: collection.into(),
+        collection_version: env!("CARGO_PKG_VERSION").into(),
+        source_url: format!("builtin:{key}"),
+        content_sha256: digest(format!("sparkline-original-v1:{key}").as_bytes()),
+        license: SymbolLicense {
+            spdx: "GPL-3.0-only".into(),
+            author: "SparkLine contributors".into(),
+            license_url: "https://www.gnu.org/licenses/gpl-3.0.html".into(),
+            notice: "Original SparkLine geometry.".into(),
+        },
+    }
+}
+
 impl SymbolCatalog {
     pub fn installed_collection_names(&self) -> impl Iterator<Item = (&String, &String)> {
         self.installed_collections.iter()
@@ -391,21 +410,8 @@ impl SymbolCatalog {
     pub fn builtins() -> Self {
         let mut entries = BTreeMap::new();
         for (key, title, category) in BUILTINS {
-            let id = format!("sparkline:{key}");
-            let stored = StoredSymbol {
-                id: id.clone(),
-                title: (*title).into(),
-                collection: "SparkLine Originals".into(),
-                collection_version: env!("CARGO_PKG_VERSION").into(),
-                source_url: format!("builtin:{key}"),
-                content_sha256: digest(format!("sparkline-original-v1:{key}").as_bytes()),
-                license: SymbolLicense {
-                    spdx: "GPL-3.0-only".into(),
-                    author: "SparkLine contributors".into(),
-                    license_url: "https://www.gnu.org/licenses/gpl-3.0.html".into(),
-                    notice: "Original SparkLine geometry.".into(),
-                },
-            };
+            let stored = original(key, title, "SparkLine Originals");
+            let id = stored.id.clone();
             entries.insert(
                 id,
                 SymbolEntry {
@@ -1075,6 +1081,9 @@ fn validate_body_for_display(body: &str, gradients: bool) -> Result<(), String> 
 }
 
 fn builtin_paths(key: &str) -> Result<Vec<BezPath>, String> {
+    if let Some(paths) = motifs::paths(key) {
+        return Ok(paths);
+    }
     let polygon = |points: &[(f64, f64)]| {
         let mut path = BezPath::new();
         path.move_to(points[0]);
