@@ -406,11 +406,16 @@ impl MachineTransport for VirtualController {
                                 self.work_offset[axis] += self.work_position[axis];
                             }
                             self.work_position = [0., 0.];
-                        } else if line == "G10 L2 P1 X0 Y0" {
-                            for axis in 0..2 {
-                                self.work_position[axis] += self.work_offset[axis];
+                        } else if let Some((x, y)) = line
+                            .strip_prefix("G10 L2 P1 X")
+                            .and_then(|xy| xy.split_once(" Y"))
+                        {
+                            if let (Ok(x), Ok(y)) = (x.parse::<f64>(), y.parse::<f64>()) {
+                                for (axis, value) in [x, y].into_iter().enumerate() {
+                                    self.work_position[axis] += self.work_offset[axis] - value;
+                                    self.work_offset[axis] = value;
+                                }
                             }
-                            self.work_offset = [0., 0.];
                         }
                         if line.starts_with("$J=")
                             || matches!(line.split_whitespace().next(), Some("G0" | "G1"))

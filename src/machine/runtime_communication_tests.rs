@@ -555,9 +555,14 @@ fn communication_open_stall_keeps_serial_lease_after_handle_drop_and_rejects_lat
     let before = Instant::now();
     drop(fixture.runtime.take());
     assert!(before.elapsed() < Duration::from_millis(100));
-    let refusal = RuntimeHandle::connect_serial(target.clone(), None, &WireJournal::default())
-        .err()
-        .expect("owned path must be refused before OS open");
+    let refusal = RuntimeHandle::connect_serial(
+        target.clone(),
+        None,
+        &WireJournal::default(),
+        &crate::machine::MachinePreferencesStore::new(std::env::temp_dir().join("unused.json")),
+    )
+    .err()
+    .expect("owned path must be refused before OS open");
     assert!(refusal.text.contains("still owned"), "{refusal}");
     assert_eq!(
         refusal.communication_issue,

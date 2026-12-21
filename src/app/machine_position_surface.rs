@@ -176,7 +176,13 @@ impl Studio {
                 .runtime
                 .as_ref()
                 .map(|runtime| runtime.status().state);
-            let ready = self.machine_ui.start_job.is_none()
+            let shifted = self
+                .machine_ui
+                .runtime
+                .as_ref()
+                .is_some_and(|rt| rt.require_bed_reference().is_err());
+            let ready = !shifted
+                && self.machine_ui.start_job.is_none()
                 && matches!(state, Some(RuntimeState::Ready | RuntimeState::Complete));
             let blocker = localization::text(
                 &ctx,
@@ -187,6 +193,13 @@ impl Studio {
                 )
                 .unwrap_or("machine.position_unavailable"),
             );
+            let blocker = if shifted {
+                let reason = localization::text(&ctx, "machine.bed_shifted");
+                ui.colored_label(ui.visuals().warn_fg_color, &reason);
+                reason
+            } else {
+                blocker
+            };
             if height < 310. {
                 let primary_height = metrics.pad()
                     + metrics.breathe
@@ -525,6 +538,12 @@ impl Studio {
     fn position_origin_controls(&mut self, ui: &mut egui::Ui, ready: bool, blocker: &str) {
         let ctx = ui.ctx().clone();
         let height = PositionMetrics::get(ui).reference;
+        let restore = self
+            .machine_ui
+            .runtime
+            .as_ref()
+            .zip(self.machine_ui.active())
+            .and_then(|(runtime, profile)| runtime.restore_bed_action(profile));
         let origin_ready = self
             .machine_ui
             .runtime
@@ -543,17 +562,35 @@ impl Studio {
                 .add_enabled(
                     origin_ready,
                     egui::Button::new(
-                        egui::RichText::new(localization::text(&ctx, "machine.set_origin"))
-                            .size(12.),
+                        egui::RichText::new(localization::text(
+                            &ctx,
+                            if restore.is_some() {
+                                "machine.bed_restore"
+                            } else {
+                                "machine.set_origin"
+                            },
+                        ))
+                        .size(12.),
                     )
                     .min_size(Vec2::new(ui.available_width(), height))
                     .wrap(),
                 )
-                .on_hover_text(localization::text(&ctx, "machine.set_origin_hint"))
+                .on_hover_text(localization::text(
+                    &ctx,
+                    if restore.is_some() {
+                        "machine.bed_restore_hint"
+                    } else {
+                        "machine.set_origin_hint"
+                    },
+                ))
                 .on_disabled_hover_text(&origin_blocker)
                 .clicked()
             {
-                self.open_set_origin_review(&ctx);
+                if let Some(action) = restore {
+                    self.open_origin_review(&ctx, action);
+                } else {
+                    self.open_set_origin_review(&ctx);
+                }
             }
             let ui = &mut columns[1];
             if ui

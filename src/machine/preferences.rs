@@ -344,6 +344,10 @@ pub struct MachinePreferencesStore {
 }
 
 impl MachinePreferencesStore {
+    pub(super) fn bed_path(&self, profile: &super::MachineProfile) -> PathBuf {
+        self.path.with_file_name(format!("bed-{}.json", profile.id))
+    }
+
     pub fn new(path: PathBuf) -> Self {
         Self { path }
     }

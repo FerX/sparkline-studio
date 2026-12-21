@@ -41,6 +41,13 @@ pub(super) fn perform_jog<T: MachineTransport>(
         message: "Controller did not provide a coherent idle position for Jog".into(),
         uncertain: false,
     })?;
+    controls
+        .plane
+        .check(coordinates.wco_mm)
+        .map_err(|message| JogFailure {
+            message: message.into(),
+            uncertain: false,
+        })?;
     admission
         .validate_current(
             &proof.profile,

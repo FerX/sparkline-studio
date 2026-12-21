@@ -1,4 +1,5 @@
 //! Background machine runtime with explicit handshake and immutable execution.
+mod plane;
 use super::wire_journal::{WireEvent, WireJournal, WireSession};
 #[cfg(any(test, debug_assertions))]
 #[path = "runtime_interruption557.rs"]
@@ -281,6 +282,7 @@ enum Command {
 
 #[derive(Clone, Default)]
 struct WorkerControls {
+    plane: plane::Plane,
     cancel_start: Arc<AtomicBool>,
     owner_closed: Arc<AtomicBool>,
     stop_requested: Arc<AtomicBool>,
@@ -420,6 +422,21 @@ impl RuntimeHandle {
         T: MachineTransport + Send + 'static,
         F: FnOnce() -> Result<T, Cause> + Send + 'static,
     {
+        Self::connect_with_bed(profile, factory, capture, lease, wire, None)
+    }
+
+    fn connect_with_bed<T, F>(
+        profile: MachineProfile,
+        factory: F,
+        capture: Option<super::ConnectionCapture>,
+        lease: Option<communication::SerialLease>,
+        wire: Option<WireSession>,
+        bed_path: Option<std::path::PathBuf>,
+    ) -> Result<Self, String>
+    where
+        T: MachineTransport + Send + 'static,
+        F: FnOnce() -> Result<T, Cause> + Send + 'static,
+    {
         if let Err(error) = profile.validate() {
             if let Some(wire) = wire {
                 wire.record(WireEvent::OpenFailed, &[]);
@@ -432,6 +449,7 @@ impl RuntimeHandle {
         let (tx, commands) = mpsc::sync_channel(8);
         let (events, rx) = status_events::channel();
         let controls = WorkerControls {
+            plane: plane::Plane::new(bed_path),
             wire,
             ..Default::default()
         };
@@ -562,6 +580,7 @@ impl RuntimeHandle {
         profile: MachineProfile,
         capture: Option<super::ConnectionCapture>,
         journal: &WireJournal,
+        store: &super::MachinePreferencesStore,
     ) -> Result<Self, Cause> {
         let wire = journal.start("serial");
         let lease = profile
@@ -570,12 +589,14 @@ impl RuntimeHandle {
             .and_then(|()| communication::SerialLease::acquire(&profile.serial_port))
             .inspect_err(|_| wire.record(WireEvent::OpenFailed, &[]))?;
         let open_profile = profile.clone();
-        Self::connect_owned_factory(
+        let path = store.bed_path(&profile);
+        Self::connect_with_bed(
             profile,
             move || super::SerialTransport::open(&open_profile),
             capture,
             Some(lease),
             Some(wire),
+            Some(path),
         )
         .map_err(Cause::from)
     }
@@ -584,6 +605,7 @@ impl RuntimeHandle {
         profile: &MachineProfile,
         snapshot: ExecutionSnapshot,
     ) -> Result<(), String> {
+        self.require_bed_reference()?;
         let origin = self.origin_admission(profile)?;
         let admission = JogAdmission::capture(
             profile,
@@ -676,6 +698,14 @@ impl RuntimeHandle {
         admission: OriginAdmission,
     ) -> Result<(), String> {
         let current = self.origin_admission(&admission.profile)?;
+        self.controls.plane.validate_write(
+            action,
+            &admission,
+            self.status
+                .observation
+                .as_ref()
+                .ok_or("Missing controller observation")?,
+        )?;
         if !admission.current(
             &current.profile,
             current.connection_epoch,
@@ -757,6 +787,9 @@ impl RuntimeHandle {
             return Err("Controller is not ready for a new reviewed execution".into());
         }
         let plan_id = snapshot.plan_id.clone();
+        if plane::requires_plane(&snapshot) {
+            self.require_bed_reference()?;
+        }
         let observation = is_read_only_observation_snapshot(&snapshot);
         self.controls.cancel_start.store(false, Ordering::Release);
         let command = Command::Start {
@@ -795,6 +828,7 @@ impl RuntimeHandle {
 
     pub fn start_frame(&mut self, frame: DirectFrame) -> Result<(), String> {
         self.controls.require_admission()?;
+        self.require_bed_reference()?;
         if !matches!(
             self.status.state,
             RuntimeState::Ready | RuntimeState::Complete
@@ -833,6 +867,7 @@ impl RuntimeHandle {
 
     pub fn start_low_power_frame(&mut self, frame: LowPowerFrame) -> Result<(), String> {
         self.controls.require_admission()?;
+        self.require_bed_reference()?;
         if !matches!(
             self.status.state,
             RuntimeState::Ready | RuntimeState::Complete
@@ -875,6 +910,7 @@ impl RuntimeHandle {
         power_s: u32,
     ) -> Result<LowPowerFrameReview, String> {
         self.controls.require_admission()?;
+        self.require_bed_reference()?;
         if !matches!(
             self.status.state,
             RuntimeState::Ready | RuntimeState::Complete
@@ -2011,6 +2047,7 @@ fn run<T: MachineTransport>(
         profile,
         mut observation,
     } = proof;
+    controls.plane.bind(&profile, &observation);
     if let Err(message) = session.seed_current_controller_observation(&observation) {
         let _ = events.send(RuntimeStatus {
             state: RuntimeState::Error,
@@ -2469,6 +2506,16 @@ fn run<T: MachineTransport>(
                                 });
                                 return;
                             }
+                            if plane::requires_plane(&snapshot) {
+                                if let Err(message) = controls.plane.verify(&refreshed) {
+                                    return send_terminal_error(
+                                        &events,
+                                        message,
+                                        Some(candidate_plan_id),
+                                        Some(refreshed),
+                                    );
+                                }
+                            }
                             observation = refreshed;
                             if let Some(admission) = &admission {
                                 let environment = OriginEnvironment {
@@ -2688,6 +2735,19 @@ fn run<T: MachineTransport>(
                             send_observation_failure(&events, failure, Some(refreshed.clone()));
                             return;
                         }
+                        if let Err(message) = controls.plane.verify(&refreshed).and_then(|_| {
+                            let point = frame_session
+                                .latest_coordinates()
+                                .ok_or("Missing frame coordinates")?;
+                            controls.plane.check(point.wco_mm)
+                        }) {
+                            return send_terminal_error(
+                                &events,
+                                message,
+                                Some(candidate_plan_id),
+                                Some(refreshed.clone()),
+                            );
+                        }
                         let observed_start = frame_session
                             .latest_work_position()
                             .and_then(|value| super::quantize_frame_point(value.0).ok());
@@ -2898,7 +2958,9 @@ fn run<T: MachineTransport>(
                             }
                         };
                         if let Err(error) =
-                            frame.recheck_environment(&profile, &powered, connection_epoch)
+                            controls.plane.verify(&powered.controller).and_then(|_| {
+                                frame.recheck_environment(&profile, &powered, connection_epoch)
+                            })
                         {
                             return send_terminal_error(
                                 &events,
@@ -3654,6 +3716,14 @@ fn perform_origin_operation<T: MachineTransport>(
         });
     }
     origin_interruption(&environment, false)?;
+    environment
+        .controls
+        .plane
+        .validate_write(action, admission, &powered.controller)
+        .map_err(|message| OriginFailure {
+            message: message.into(),
+            uncertain: false,
+        })?;
     let snapshot = action
         .snapshot(before.work_mm)
         .map_err(|message| OriginFailure {

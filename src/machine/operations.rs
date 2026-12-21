@@ -116,6 +116,7 @@ pub fn build_set_origin(current: [f64; 2]) -> Result<ExecutionSnapshot, String> 
 pub enum OriginAction {
     Set,
     Clear,
+    Restore([i32; 2]),
 }
 
 impl OriginAction {
@@ -123,6 +124,12 @@ impl OriginAction {
         finite_pair(current, "Current position")?;
         match self {
             Self::Set => build_set_origin(current),
+            Self::Restore(xy) => {
+                let [x, y] = xy.map(|v| f64::from(v) / 1000.);
+                ExecutionSnapshot::from_bytes(Arc::new(
+                    format!("M5\nS0\nG10 L2 P1 X{x:.3} Y{y:.3}\n").into_bytes(),
+                ))
+            }
             Self::Clear => {
                 ExecutionSnapshot::from_bytes(Arc::new(b"M5\nS0\nG10 L2 P1 X0 Y0\n".to_vec()))
             }
@@ -145,6 +152,7 @@ impl OriginAction {
             && match self {
                 Self::Set => equal(after.work_mm, [0., 0.]),
                 Self::Clear => equal(after.wco_mm, [0., 0.]),
+                Self::Restore(xy) => equal(after.wco_mm, xy.map(|v| f64::from(v) / 1000.)),
             }
     }
 }
@@ -157,6 +165,17 @@ pub struct OriginAdmission {
 }
 
 impl OriginAdmission {
+    pub fn offsets(&self, action: OriginAction) -> ([f64; 2], [f64; 2]) {
+        (
+            self.coordinates.wco_mm,
+            match action {
+                OriginAction::Set => self.coordinates.machine_mm,
+                OriginAction::Clear => [0.; 2],
+                OriginAction::Restore(xy) => xy.map(|v| f64::from(v) / 1000.),
+            },
+        )
+    }
+
     pub fn position_mm(&self) -> [f64; 2] {
         self.coordinates.work_mm
     }

@@ -3052,3 +3052,110 @@ fn parameters801_waits_for_fragmented_status_and_cancel_never_starts_an_observat
         assert!(!trace.contains('='));
     }
 }
+
+#[test]
+fn changing_g54_cannot_translate_the_declared_bed() {
+    let mut p = profile();
+    p.workspace_mm = [810., 435.];
+    let mut v = VirtualController::new();
+    v.work_position = [0., 400.];
+    let mut rt = RuntimeHandle::connect(p.clone(), v).unwrap();
+    let initial = wait_origin_ready(&mut rt, &p);
+    let jog = |c| crate::machine::build_incremental_jog(&p, c, [0., 50.], 1000.);
+    assert!(jog(initial.position_mm()).is_err());
+    rt.change_origin(OriginAction::Set, initial).unwrap();
+    assert_eq!(wait_origin_terminal(&mut rt).state, RuntimeState::Complete);
+    let now = wait_origin_ready(&mut rt, &p);
+    assert_eq!(now.coordinates.machine_mm, [0., 400.]);
+    assert_eq!(now.position_mm(), [0., 0.]);
+    assert!(rt.start_jog(&p, jog(now.position_mm()).unwrap()).is_err());
+    assert!(rt
+        .start(ExecutionSnapshot::from_bytes(Arc::new(b"G1 Y50 F100 S0\n".to_vec())).unwrap())
+        .is_err());
+    rt.change_origin(OriginAction::Clear, now).unwrap();
+    assert_eq!(wait_origin_terminal(&mut rt).state, RuntimeState::Complete);
+    assert_eq!(wait_origin_ready(&mut rt, &p).position_mm(), [0., 400.]);
+}
+
+#[test]
+fn bed_reference_survives_reconnect_and_restores_only_verified_g54() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bed.json");
+    for (i, origin) in crate::machine::OriginCorner::ALL.into_iter().enumerate() {
+        let mut p = profile();
+        p.origin = origin;
+        let reference = [-355.125, 435.];
+        let connect = |offset, port: &str| {
+            let mut profile = p.clone();
+            profile.serial_port = port.into();
+            let mut v = VirtualController::new();
+            v.work_position = [100., 100.];
+            v.work_offset = offset;
+            RuntimeHandle::connect_with_bed(
+                profile,
+                move || Ok(v),
+                None,
+                None,
+                None,
+                Some(path.with_extension(i.to_string())),
+            )
+            .unwrap()
+        };
+        let mut rt = connect(reference, "virtual");
+        let before = wait_origin_ready(&mut rt, &p);
+        assert!(rt.require_bed_reference().is_ok());
+        rt.change_origin(OriginAction::Set, before).unwrap();
+        assert_eq!(wait_origin_terminal(&mut rt).state, RuntimeState::Complete);
+        assert!(rt.require_bed_reference().is_err());
+        drop(rt);
+        let mut rt = connect([-255.125, 535.], "virtual");
+        let changed = wait_origin_ready(&mut rt, &p);
+        assert!(rt.require_bed_reference().is_err());
+        assert!(rt
+            .change_origin(OriginAction::Restore([0, 0]), changed.clone())
+            .is_err());
+        let action = rt.restore_bed_action(&p).unwrap();
+        assert_eq!(action, OriginAction::Restore([-355125, 435000]));
+        rt.change_origin(action, changed).unwrap();
+        let status = wait_origin_terminal(&mut rt);
+        assert_eq!(status.state, RuntimeState::Complete, "{}", status.message);
+        assert_eq!(status.coordinates.unwrap().wco_mm, reference);
+        assert!(rt.require_bed_reference().is_ok());
+        let mut other = connect([0., 0.], "other");
+        let mut other_profile = p.clone();
+        other_profile.serial_port = "other".into();
+        let current = wait_origin_ready(&mut other, &other_profile);
+        assert!(other.restore_bed_action(&other_profile).is_none());
+        assert!(other.change_origin(action, current).is_err());
+    }
+}
+
+#[test]
+fn corrupt_bed_reference_blocks_motion_but_keeps_read_and_air_off_available() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bed.json");
+    std::fs::write(&path, b"?").unwrap();
+    let p = profile();
+    let mut rt = RuntimeHandle::connect_with_bed(
+        p.clone(),
+        || Ok(VirtualController::new()),
+        None,
+        None,
+        None,
+        Some(path.clone()),
+    )
+    .unwrap();
+    let admission = wait_origin_ready(&mut rt, &p);
+    assert!(rt.change_origin(OriginAction::Clear, admission).is_err());
+    assert!(rt
+        .start_jog(
+            &p,
+            crate::machine::build_incremental_jog(&p, [0., 0.], [10., 0.], 1000.).unwrap()
+        )
+        .is_err());
+    assert!(rt.query("?").is_ok());
+    rt.start(ExecutionSnapshot::from_bytes(Arc::new(b"M9\n".to_vec())).unwrap())
+        .unwrap();
+    assert_eq!(wait_origin_terminal(&mut rt).state, RuntimeState::Complete);
+    assert_eq!(std::fs::read(path).unwrap(), b"?");
+}

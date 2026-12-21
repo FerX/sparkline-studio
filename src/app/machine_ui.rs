@@ -1837,12 +1837,13 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
             return false;
         };
         self.machine_ui.runtime.as_ref().is_some_and(|r| {
-            matches!(
-                r.status().state,
-                RuntimeState::Ready | RuntimeState::Complete
-            ) && r
-                .fresh_work_position(std::time::Duration::from_secs(2))
-                .is_some()
+            r.require_bed_reference().is_ok()
+                && matches!(
+                    r.status().state,
+                    RuntimeState::Ready | RuntimeState::Complete
+                )
+                && r.fresh_work_position(std::time::Duration::from_secs(2))
+                    .is_some()
                 && r.status().position_observed_ms.is_some_and(|stamp| {
                     editor
                         .position_after_ms
@@ -2996,14 +2997,17 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
 
     fn open_origin_review(&mut self, ctx: &egui::Context, action: OriginAction) {
         let result = (|| {
-            let guard = self.position_guard()?;
+            let guard = self.origin_position_guard()?;
             let admission = self
                 .machine_ui
                 .runtime
                 .as_ref()
                 .ok_or("Connect a reviewed device first")?
                 .origin_admission(&guard.profile)?;
+            let (old, new) = admission.offsets(action);
+            let xy = |p: [f64; 2]| format!("X{:.3}  Y{:.3}", p[0], p[1]);
             let (title, detail) = match action {
+                OriginAction::Restore(_) => ("machine.bed_restore", "machine.bed_restore_detail"),
                 OriginAction::Set => (
                     "machine.set_origin_review_title",
                     "machine.set_origin_review_detail",
@@ -3020,8 +3024,9 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
                     ctx,
                     detail,
                     &[
-                        ("x", format!("{:.3}", guard.current[0])),
-                        ("y", format!("{:.3}", guard.current[1])),
+                        ("old", xy(old)),
+                        ("new", xy(new)),
+                        ("area", xy(guard.profile.workspace_mm)),
                     ],
                 ),
                 operation: ReviewedOperation::Origin(action, admission),
@@ -3120,6 +3125,12 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
     }
 
     fn position_guard(&self) -> Result<PositionGuard, String> {
+        if let Some(runtime) = &self.machine_ui.runtime {
+            runtime.require_bed_reference()?;
+        }
+        self.origin_position_guard()
+    }
+    fn origin_position_guard(&self) -> Result<PositionGuard, String> {
         let runtime = self
             .machine_ui
             .runtime
@@ -4022,7 +4033,12 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
             )
             .map_err(crate::machine::Cause::from)
         } else {
-            RuntimeHandle::connect_serial(profile, trace, &self.machine_ui.wire_journal)
+            RuntimeHandle::connect_serial(
+                profile,
+                trace,
+                &self.machine_ui.wire_journal,
+                &self.machine_ui.preferences_store,
+            )
         };
         match result {
             Ok(runtime) => {
