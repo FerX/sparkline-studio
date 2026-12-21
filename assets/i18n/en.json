@@ -1,4 +1,6 @@
 {
+  "machine.bed_guidance": "Check the device and bed in Position. Restore the verified G54 before moving.",
+  "machine.review.console_changed": "The command changed or is no longer enabled. Review it in Console.",
   "daily.pin_wait": "Requires a recent idle position and a verified bed reference.",
   "daily.fixed_help": "Keep the same point when the head moves.",
   "daily.current_help": "Use the head position at each start.",
@@ -11,7 +13,7 @@
   "machine.bed_restore_detail": "Check the device and bed before restoring the saved G54.\n\nG54   {old}  →  {new} mm\nBed   {area} mm\n\nPersistent controller change. No motion. If G54 differs from the bed reference, movement, jobs, saved destinations and parking are blocked until the reference is restored.",
   "machine.bed_restore_hint": "Review the original G54 saved for this device.",
   "machine.bed_restore": "Restore G54",
-  "machine.bed_shifted": "G54 differs or is unavailable. Check the bed reference before moving.",
+  "machine.bed_shifted": "Check G54 in Position",
   "machine.home_disabled": "The controller reports homing disabled ($22).",
   "machine.home_profile": "Home requires a matching profile with controller homing and a defined work area.",
   "prefs.theme": "Theme",

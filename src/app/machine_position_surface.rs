@@ -142,10 +142,13 @@ impl Studio {
                 super::super::machine_status::footer(
                     ui,
                     &status,
-                    matches!(
-                        state,
-                        Some(RuntimeState::Alarm | RuntimeState::Uncertain | RuntimeState::Error)
-                    ),
+                    self.machine_ui.bed_blocked()
+                        || matches!(
+                            state,
+                            Some(
+                                RuntimeState::Alarm | RuntimeState::Uncertain | RuntimeState::Error
+                            )
+                        ),
                 );
             },
         );
@@ -176,11 +179,7 @@ impl Studio {
                 .runtime
                 .as_ref()
                 .map(|runtime| runtime.status().state);
-            let shifted = self
-                .machine_ui
-                .runtime
-                .as_ref()
-                .is_some_and(|rt| rt.require_bed_reference().is_err());
+            let shifted = self.machine_ui.bed_blocked();
             let ready = !shifted
                 && self.machine_ui.start_job.is_none()
                 && matches!(state, Some(RuntimeState::Ready | RuntimeState::Complete));
@@ -194,9 +193,7 @@ impl Studio {
                 .unwrap_or("machine.position_unavailable"),
             );
             let blocker = if shifted {
-                let reason = localization::text(&ctx, "machine.bed_shifted");
-                ui.colored_label(ui.visuals().warn_fg_color, &reason);
-                reason
+                localization::text(&ctx, "machine.bed_guidance")
             } else {
                 blocker
             };
@@ -685,7 +682,9 @@ impl Studio {
             self.machine_ui.start_job.is_some(),
             position.is_some(),
         )
-        .unwrap_or(if step.valid {
+        .unwrap_or(if self.machine_ui.bed_blocked() {
+            "machine.bed_guidance"
+        } else if step.valid {
             "machine.position_unavailable"
         } else {
             "machine.jog_step_limit"

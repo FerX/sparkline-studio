@@ -1645,7 +1645,7 @@ fn origin_review_pins_fresh_position_and_rejects_missing_connection() {
     app.open_set_origin_review(&ctx);
     let review = app.machine_ui.operation_review.as_ref().unwrap();
     assert!(review.position_guard.is_some());
-    let ReviewedOperation::Origin(action, admission) = &review.operation else {
+    let ReviewedOperation::Origin(action, admission, _) = &review.operation else {
         panic!("expected typed origin operation");
     };
     let snapshot = action.snapshot(admission.position_mm()).unwrap();
@@ -4231,4 +4231,161 @@ fn console803_transfer_replaces_example_but_preserves_macro_edits() {
     app.machine_ui.macro_source = "G21".into();
     assert!(!app.macro_draft_available("$G"));
     assert!(app.macro_draft_available("G21"));
+}
+
+#[test]
+fn console_g10_requires_unlock_and_a_separate_live_origin_review() {
+    let (mut app, ctx) = fixture();
+    let before = app.doc.clone();
+    app.machine_ui.tools_open = true;
+    app.machine_ui.console_input = "g10l20p1x0y0".into();
+    app.send_console_line(&ctx);
+    assert!(app.machine_ui.operation_review.is_none());
+    app.machine_ui
+        .runtime
+        .as_mut()
+        .unwrap()
+        .enable_console(true);
+    app.send_console_line(&ctx);
+    assert!(app.machine_ui.console.pending.is_none());
+    let review = app.machine_ui.operation_review.as_ref().unwrap();
+    assert!(matches!(
+        review.operation,
+        ReviewedOperation::Origin(OriginAction::Set, ..)
+    ));
+    assert_eq!(
+        app.machine_ui.runtime.as_ref().unwrap().status().state,
+        RuntimeState::Ready
+    );
+    assert!(!app.machine_ui.tools_open);
+    app.machine_ui.operation_review = None;
+    assert_eq!(app.machine_ui.console_input, "g10l20p1x0y0");
+    assert_eq!(
+        app.machine_ui
+            .runtime
+            .as_ref()
+            .unwrap()
+            .status()
+            .progress
+            .total_lines,
+        0
+    );
+    app.machine_ui.console_input = "G10 L2 P1 X0 Y0".into();
+    app.send_console_line(&ctx);
+    assert!(matches!(
+        app.machine_ui.operation_review.as_ref().unwrap().operation,
+        ReviewedOperation::Origin(OriginAction::Clear, ..)
+    ));
+    app.machine_ui
+        .runtime
+        .as_mut()
+        .unwrap()
+        .enable_console(false);
+    app.run_reviewed_operation();
+    assert!(app.machine_ui.operation_review_error.is_some());
+    assert_eq!(
+        app.machine_ui.runtime.as_ref().unwrap().status().state,
+        RuntimeState::Ready
+    );
+    app.machine_ui.operation_review = None;
+    app.machine_ui
+        .runtime
+        .as_mut()
+        .unwrap()
+        .enable_console(true);
+    app.send_console_line(&ctx);
+    app.machine_ui.console_input = "G10 L2 P1 X1 Y1".into();
+    app.run_reviewed_operation();
+    assert!(app.machine_ui.operation_review_error.is_some());
+    assert_eq!(
+        app.machine_ui.runtime.as_ref().unwrap().status().state,
+        RuntimeState::Ready
+    );
+    app.machine_ui.operation_review = None;
+    app.machine_ui.console_input = "G10 L2 P1 X0 Y0".into();
+    app.send_console_line(&ctx);
+    app.run_reviewed_operation();
+    assert!(app.machine_ui.operation_review.is_none());
+    assert!(app.machine_ui.console_input.is_empty());
+    let rt = app.machine_ui.runtime.as_mut().unwrap();
+    assert_eq!(rt.status().state, RuntimeState::Observing);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while rt.poll().state != RuntimeState::Complete {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{}",
+            rt.status().message
+        );
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert_eq!(rt.status().coordinates.unwrap().machine_mm, [0., 0.]);
+    assert_eq!(app.doc, before);
+}
+
+#[test]
+fn console_g10_shift_blocks_motion_and_preparation_until_reviewed_restore() {
+    let (mut app, ctx) = fixture();
+    let guard = app.position_guard().unwrap();
+    app.open_machine_position_review(
+        localization::UiLocale::English,
+        [20., 30.],
+        "Go".into(),
+        guard,
+    )
+    .unwrap();
+    super::daily_integration_tests::wait_idle(&mut app, &ctx);
+    app.pin_daily_position().unwrap();
+    app.machine_ui
+        .runtime
+        .as_mut()
+        .unwrap()
+        .enable_console(true);
+    app.machine_ui.console_input = "G10 L20 P1 X0 Y0".into();
+    app.send_console_line(&ctx);
+    let review = app.machine_ui.operation_review.as_ref().unwrap();
+    assert!(review.detail.contains("G10 L20 P1 X0 Y0"));
+    assert!(review.detail.contains("X20.000"));
+    app.run_reviewed_operation();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while app.machine_ui.runtime.as_mut().unwrap().poll().state != RuntimeState::Complete {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert!(app.machine_ui.bed_blocked());
+    assert!(app.daily_observed_position().is_none());
+    assert_eq!(
+        app.machine_ui.status_presentation(&ctx).summary,
+        localization::text(&ctx, "machine.bed_shifted")
+    );
+    assert!(!app.frame_available() && !app.machine_execution_ready());
+    assert!(app.build_daily_context().is_err());
+    assert!(app.position_guard().is_err());
+    assert!(app.origin_position_guard().is_ok());
+    let action = app
+        .machine_ui
+        .runtime
+        .as_ref()
+        .unwrap()
+        .restore_bed_action(app.machine_ui.active().unwrap())
+        .unwrap();
+    app.open_origin_review(&ctx, action);
+    app.run_reviewed_operation();
+    super::daily_integration_tests::wait_idle(&mut app, &ctx);
+    assert!(!app.machine_ui.bed_blocked());
+    assert!(app.machine_execution_ready());
+    assert_eq!(app.position_guard().unwrap().current, [20., 30.]);
+    assert!(app.daily_observed_position().is_some());
+    assert!(app.daily_fixed_position().is_none());
+    assert!(!app.frame_available());
+    assert_eq!(
+        app.daily_placement_blocker(),
+        Some("daily.need_fixed_point")
+    );
+    let before = app.doc.clone();
+    app.request_daily_action(&ctx, crate::app::daily_processing::PreparationAction::Start);
+    assert_eq!(app.doc, before);
+    assert!(app.job.is_none());
+    app.pin_daily_position().unwrap();
+    assert!(app.daily_placement_blocker().is_none());
+    assert!(app.frame_available());
 }

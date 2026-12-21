@@ -130,6 +130,7 @@ enum OperationReviewRefusal {
     Selection,
     Device,
     ControllerPosition,
+    Console,
     Frame,
 }
 
@@ -141,6 +142,7 @@ impl OperationReviewRefusal {
             Self::Selection => "machine.review.selection_changed",
             Self::Device => "machine.review.device_changed",
             Self::ControllerPosition => "machine.review.position_changed",
+            Self::Console => "machine.review.console_changed",
             Self::Frame => "machine.review.frame_changed",
         }
     }
@@ -256,7 +258,7 @@ enum ReviewedOperation {
     Frame(crate::machine::DirectFrame),
     LowPowerFrame(Box<crate::machine::LowPowerFrame>),
     Home(HomeAdmission),
-    Origin(OriginAction, OriginAdmission),
+    Origin(OriginAction, OriginAdmission, Option<String>),
 }
 
 pub(super) fn localized_anchor(ctx: &egui::Context, anchor: PositionAnchor) -> String {
@@ -408,12 +410,33 @@ impl MachineUi {
         let status = self.status_presentation(ctx);
         super::machine_status::footer(ui, &status, self.status_is_failure());
     }
+    fn bed_blocked(&self) -> bool {
+        self.runtime.as_ref().is_some_and(|rt| {
+            matches!(
+                rt.status().state,
+                RuntimeState::Ready | RuntimeState::Complete
+            ) && rt.require_bed_reference().is_err()
+        })
+    }
+
     pub(super) fn status_presentation(
         &self,
         ctx: &egui::Context,
     ) -> super::machine_status::StatusPresentation {
         use crate::machine::RuntimeActivity;
         let (mut view, cause) = self.base_status_presentation(ctx);
+        if self.bed_blocked()
+            && self.runtime.as_ref().is_some_and(|rt| {
+                rt.communication_notice().is_none()
+                    && rt.status().interruption.is_none()
+                    && rt.status().fault_recovery.is_none()
+                    && self.active() == Some(rt.profile())
+            })
+        {
+            view.summary = localization::text(ctx, "machine.bed_shifted");
+            view.guidance = Some(localization::text(ctx, "machine.bed_guidance"));
+            return view;
+        }
         if let Some(runtime) = self.runtime.as_ref().filter(|runtime| {
             self.active() == Some(runtime.profile())
                 && cause == Some(runtime.status().message.as_str())
@@ -1829,8 +1852,23 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
         }
     }
 
+    fn daily_placement_blocker(&self) -> Option<&'static str> {
+        if self.machine_ui.bed_blocked() {
+            Some("machine.bed_guidance")
+        } else if self.daily.options.start == super::daily_processing::StartFrom::FixedPoint
+            && self.daily_fixed_position().is_none()
+        {
+            Some("daily.need_fixed_point")
+        } else {
+            None
+        }
+    }
+
     pub(super) fn frame_available(&self) -> bool {
-        !self.machine_busy() && self.job.is_none() && self.machine_ui.start_job.is_none()
+        self.daily_placement_blocker().is_none()
+            && !self.machine_busy()
+            && self.job.is_none()
+            && self.machine_ui.start_job.is_none()
     }
     fn frame_position_ready(&self) -> bool {
         let Some(editor) = &self.machine_ui.frame_editor else {
@@ -3029,7 +3067,7 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
                         ("area", xy(guard.profile.workspace_mm)),
                     ],
                 ),
-                operation: ReviewedOperation::Origin(action, admission),
+                operation: ReviewedOperation::Origin(action, admission, None),
                 revision: self.revision,
                 profile_id: guard.profile.id.clone(),
                 position_guard: Some(guard),
@@ -3376,7 +3414,19 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
         {
             return Some(OperationReviewRefusal::Frame);
         }
-        if let ReviewedOperation::Origin(_, admission) = &review.operation {
+        if let ReviewedOperation::Origin(_, admission, source) = &review.operation {
+            if source.as_ref().is_some_and(|line| {
+                self.machine_ui.console_input.trim_matches(' ') != line
+                    || self.machine_ui.start_job.is_some()
+                    || self.machine_ui.automation.configuration_blocked()
+                    || !self
+                        .machine_ui
+                        .runtime
+                        .as_ref()
+                        .is_some_and(RuntimeHandle::console_enabled)
+            }) {
+                return Some(OperationReviewRefusal::Console);
+            }
             if !self
                 .machine_ui
                 .runtime
@@ -3406,6 +3456,7 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
         refusal: OperationReviewRefusal,
     ) -> String {
         match refusal {
+            OperationReviewRefusal::Console => "The console draft or command authorization changed.".into(),
             OperationReviewRefusal::Document => format!(
                 "Reviewed revision {}; current revision {}.",
                 review.revision, self.revision
@@ -3494,7 +3545,7 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
             // moves where the retained plan would end.
             let invalidates_daily_finish = matches!(
                 &review.operation,
-                ReviewedOperation::Origin(_, _) | ReviewedOperation::Home(_)
+                ReviewedOperation::Origin(..) | ReviewedOperation::Home(_)
             );
             let requested_home = matches!(&review.operation, ReviewedOperation::Home(_));
             let jog_profile = self
@@ -3511,8 +3562,14 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
                         runtime.start_low_power_frame(*frame)
                     }
                     ReviewedOperation::Home(admission) => runtime.home(admission),
-                    ReviewedOperation::Origin(action, admission) => {
-                        runtime.change_origin(action, admission)
+                    ReviewedOperation::Origin(action, admission, source) => {
+                        let outcome = runtime.change_origin(action, admission);
+                        if let (Ok(()), Some(line)) = (&outcome, source) {
+                            self.machine_ui.console.remember(&line);
+                            self.machine_ui.console_input.clear();
+                            self.machine_ui.last_query_request = None;
+                        }
+                        outcome
                     }
                 };
                 match result {
@@ -4105,6 +4162,10 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
         if self.machine_busy() || self.job.is_some() {
             return;
         }
+        if let Some(reason) = self.daily_placement_blocker() {
+            self.machine_ui.set_semantic_status(ctx, reason, &[]);
+            return;
+        }
         // User Start/Frame intent authorizes reuse only after real controller proof.
         // Never mutate artwork or settings from a paint/availability callback.
         if action == super::daily_processing::PreparationAction::Start
@@ -4306,7 +4367,8 @@ impl Studio {
         self.machine_ui.active().cloned()
     }
     pub(super) fn machine_execution_ready(&self) -> bool {
-        self.machine_ui.start_job.is_none()
+        !self.machine_ui.bed_blocked()
+            && self.machine_ui.start_job.is_none()
             && self.machine_ui.runtime.as_ref().is_some_and(|runtime| {
                 matches!(
                     runtime.status().state,
@@ -4442,9 +4504,9 @@ impl Studio {
         }
     }
     pub(super) fn daily_observed_position(&self) -> Option<[f64; 2]> {
-        self.machine_ui
-            .runtime
-            .as_ref()?
+        let runtime = self.machine_ui.runtime.as_ref()?;
+        runtime.require_bed_reference().ok()?;
+        runtime
             .fresh_work_position(std::time::Duration::from_secs(2))
             .map(|point| {
                 self.machine_ui.active().map_or(point, |profile| {

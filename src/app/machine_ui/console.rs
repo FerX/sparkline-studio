@@ -62,7 +62,34 @@ pub(super) fn record_color(ui: &egui::Ui, line: &str) -> egui::Color32 {
 enum Entry {
     Query,
     Setting(u32, String),
+    Origin(OriginAction),
     Block,
+}
+
+// Exact words, not floating-point comparisons or whitespace removal:
+// neither a tiny non-zero axis nor "G1 0" may turn into a different request.
+fn reviewed_origin(line: &str) -> Option<OriginAction> {
+    let line = line.to_ascii_uppercase();
+    let mut rest = line.as_str();
+    let mut word = |token: &str| {
+        if let Some(tail) = rest.strip_prefix(token) {
+            rest = tail.trim_start_matches(' ');
+            true
+        } else {
+            false
+        }
+    };
+    if !word("G10") {
+        return None;
+    }
+    let action = if word("L20") {
+        OriginAction::Set
+    } else if word("L2") {
+        OriginAction::Clear
+    } else {
+        return None;
+    };
+    (word("P1") && word("X0") && word("Y0") && rest.is_empty()).then_some(action)
 }
 
 fn parse(line: &str) -> Option<Entry> {
@@ -83,6 +110,9 @@ fn parse(line: &str) -> Option<Entry> {
         let id = key.parse().ok()?;
         return crate::machine::parameters::valid(id, value)
             .then(|| Entry::Setting(id, value.to_owned()));
+    }
+    if let Some(action) = reviewed_origin(line) {
+        return Some(Entry::Origin(action));
     }
     // Parse compact words too. No comments, realtime bytes, coordinate writes,
     // power changes or arbitrary vendor M codes in the manual command lane.
@@ -183,6 +213,17 @@ impl Studio {
                 self.machine_ui.parameters =
                     Some(parameters::Editor::from_console(self, id, value));
                 self.machine_ui.tools_tab = MachineToolsTab::Parameters;
+            }
+            Some(Entry::Origin(action)) => {
+                self.machine_ui.console.pending = None;
+                self.open_origin_review(ctx, action);
+                if let Some(review) = &mut self.machine_ui.operation_review {
+                    if let ReviewedOperation::Origin(_, _, source) = &mut review.operation {
+                        review.detail = format!("Console  ·  {line}\n\n{}", review.detail);
+                        *source = Some(line);
+                        self.machine_ui.tools_open = false;
+                    }
+                }
             }
             Some(Entry::Block) => self.machine_ui.console.pending = Some((epoch, line)),
             _ => self
@@ -386,6 +427,38 @@ impl Studio {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn console_g10_only_exact_origin_requests_can_be_reviewed_and_never_used_as_macros() {
+        for (line, action) in [
+            ("G10 L20 P1 X0 Y0", OriginAction::Set),
+            ("g10l20p1x0y0", OriginAction::Set),
+            ("G10 L2  P1 X0 Y0", OriginAction::Clear),
+            ("G10l2P1x0Y0", OriginAction::Clear),
+        ] {
+            assert_eq!(parse(line), Some(Entry::Origin(action)));
+            assert!(classify_macro(line).is_err());
+        }
+        for line in [
+            "G10 L2 P1 X0",
+            "G10 L20 P2 X0 Y0",
+            "G10 L20 P1 X0 Y0 Z0",
+            "G10 L20 P1 X0 Y0M3",
+            "G10 L20 P1 X0 Y0 G0",
+            "G10 L20 P1 X0 Y0;ok",
+            "G10 L20 P1 X0 Y0\nM5",
+            "G10 L20 P1 X0 X0 Y0",
+            "G10 L20 P1 X1 Y0",
+            "G10 L20 P1 X0 Y0.00000000001",
+            "G10 L20 P1 X0 Y0\r",
+            "G10 L2 P1 X0 Y0?",
+            "G1 0 L20 P1 X0 Y0",
+            "G10 L2 0 P1 X0 Y0",
+            "G10 L20 P1 X0 Y0 $H",
+        ] {
+            assert_eq!(parse(line), None, "{line}");
+        }
+    }
+
     #[test]
     fn console803_routes_individual_lines_without_realtime_or_laser_bytes() {
         for line in ["?", "$G", "$$", "$I", "$#", "$N"] {

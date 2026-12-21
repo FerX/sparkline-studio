@@ -122,6 +122,7 @@ impl Studio {
             let gap = ui.spacing().item_spacing.x;
             let width = (ui.available_width() - gap) / 2.;
             let height = processing_height(ctx);
+            let placement_blocker = self.daily_placement_blocker();
             ui.horizontal(|ui| {
                 // While a job runs the same place opens its Live view.
                 let live = self.live_button_shown();
@@ -129,11 +130,16 @@ impl Studio {
                     ui,
                     "preview",
                     &localization::text(ctx, if live { "live.button" } else { "preview" }),
-                    live || self.job.is_none(),
+                    live || (self.job.is_none() && placement_blocker.is_none()),
                     ORANGE,
                     Vec2::new(width, height),
                     false,
                 );
+                let preview = if let Some(reason) = placement_blocker {
+                    preview.on_disabled_hover_text(localization::text(ctx, reason))
+                } else {
+                    preview
+                };
                 if preview.clicked() {
                     if live {
                         self.open_live();
@@ -150,7 +156,10 @@ impl Studio {
                     Vec2::new(width - 40. - gap, height),
                     false,
                 )
-                .on_disabled_hover_text(localization::text(ctx, "frame.requires_connection"));
+                .on_disabled_hover_text(localization::text(
+                    ctx,
+                    placement_blocker.unwrap_or("frame.requires_connection"),
+                ));
                 if frame.clicked() {
                     self.request_daily_action(
                         ctx,
@@ -174,7 +183,7 @@ impl Studio {
                     |ui| self.machine_processing_tools(ui, ctx),
                 );
             });
-            self.processing_run_controls(ui, ctx);
+            self.processing_run_controls(ui, ctx, placement_blocker);
         });
         #[cfg(test)]
         ctx.data_mut(|data| {
@@ -187,7 +196,12 @@ impl Studio {
         let _ = controls;
     }
 
-    fn processing_run_controls(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+    fn processing_run_controls(
+        &mut self,
+        ui: &mut egui::Ui,
+        ctx: &egui::Context,
+        placement_blocker: Option<&'static str>,
+    ) {
         let state = self
             .machine_ui
             .runtime
@@ -201,7 +215,8 @@ impl Studio {
         let start_enabled = if preparing {
             !cancelling
         } else {
-            matches!(state, Some(RuntimeState::Ready | RuntimeState::Complete))
+            placement_blocker.is_none()
+                && self.machine_execution_ready()
                 && self.job_setup_context_typed().is_ok()
         };
         let holding = state == Some(RuntimeState::Holding);
@@ -237,7 +252,7 @@ impl Studio {
                         Some(RuntimeState::Error) => "machine.recovery.error",
                         Some(RuntimeState::NotReady) => "machine.recovery.not_ready",
                         Some(RuntimeState::Ready | RuntimeState::Complete) => {
-                            "machine.start_unavailable"
+                            placement_blocker.unwrap_or("machine.start_unavailable")
                         }
                         None | Some(RuntimeState::Disconnected) => "machine.recovery.connect",
                         _ => "machine.recovery.wait",

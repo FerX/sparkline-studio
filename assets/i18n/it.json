@@ -1,4 +1,6 @@
 {
+  "machine.bed_guidance": "Controlla dispositivo e piano in Posizione. Ripristina il G54 verificato prima di muovere.",
+  "machine.review.console_changed": "Comando modificato o non più abilitato. Rivedilo nella Console.",
   "daily.pin_wait": "Serve una posizione recente a riposo e un piano verificato.",
   "daily.fixed_help": "Usa lo stesso punto anche se sposti la testa.",
   "daily.current_help": "Usa la posizione della testa a ogni avvio.",
@@ -11,7 +13,7 @@
   "machine.bed_restore_detail": "Controlla dispositivo e piano prima di ripristinare il G54 salvato.\n\nG54   {old}  →  {new} mm\nPiano   {area} mm\n\nModifica permanente nel controller, senza movimento. Se G54 cambia rispetto al piano, spostamenti, lavori, posizioni salvate e parcheggio restano bloccati fino al ripristino.",
   "machine.bed_restore_hint": "Verifica il G54 originale salvato per questo dispositivo.",
   "machine.bed_restore": "Ripristina G54",
-  "machine.bed_shifted": "G54 diverso o non verificabile. Controlla il riferimento del piano prima di muovere.",
+  "machine.bed_shifted": "Verifica G54 in Posizione",
   "machine.home_disabled": "Il controller segnala che l’homing è disattivato ($22).",
   "machine.home_profile": "Home richiede il profilo collegato con homing del controller e area di lavoro definita.",
   "prefs.theme": "Tema",
