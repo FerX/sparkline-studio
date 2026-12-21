@@ -260,9 +260,12 @@ impl Studio {
         true
     }
 
-    fn switch_page(&mut self, id: crate::document::PageId) {
+    fn switch_page(&mut self, id: PageId) {
+        let leaving = self.doc.active_page != id || self.editing_pool.is_some();
         if let Err(error) = self.activate_page_from_canvas(id) {
             self.fail_notice("workspace.notice.failed", error);
+        } else if leaving {
+            self.recall_page_view();
         }
     }
 
@@ -275,6 +278,11 @@ impl Studio {
                 super::localization::locale_for_preference(self.preferences.display.language),
                 "workspace.page_missing_recovery",
             ));
+        }
+        if let Some(frame) =
+            crate::workspace_canvas::WorkspaceLayout::from_document(&self.doc).active()
+        {
+            self.remember_page_view(frame);
         }
         self.settle_editing_context();
         self.editing_pool = None;
@@ -1686,7 +1694,7 @@ mod modal_composition_tests {
 mod batch116_navigation_tests {
     use super::*;
     #[test]
-    fn menu_page_switch_keeps_camera_and_invalid_target_keeps_editor() {
+    fn before_first_canvas_menu_keeps_camera_and_invalid_target_keeps_editor() {
         let ctx = egui::Context::default();
         let mut app = Studio::initialize(&ctx, false, None);
         let page = app
@@ -1754,5 +1762,65 @@ mod composite_transaction_tests {
         assert_eq!(app.doc, before);
         app.redo_action();
         assert_eq!(app.doc, after);
+    }
+}
+
+#[cfg(test)]
+mod view810 {
+    use super::*;
+    fn two() -> (Studio, PageId, PageId) {
+        let ctx = egui::Context::default();
+        let mut a = Studio::initialize(&ctx, false, None);
+        let one = a.doc.active_page;
+        let two = a
+            .doc
+            .add_page(a.doc.active_job, "Second", [250., 300.], [700., 30.])
+            .unwrap();
+        a.saved = a.doc.clone();
+        a.view_zoom_rect = Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(700., 500.)));
+        a.zoom = 3.;
+        a.fit = false;
+        a.offset = Vec2::new(-100., -125.);
+        (a, one, two)
+    }
+    #[test]
+    fn menu_restores_page_relative_center_across_resizes_and_repositions() {
+        let (mut a, one, two) = two();
+        let history = a.history.undo.len();
+        a.switch_page(two);
+        assert!(a.fit);
+        a.fit = false;
+        a.zoom = 2.;
+        a.offset = Vec2::new(-1300., -50.);
+        a.view_zoom_rect = Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(800., 600.)));
+        a.doc.pages[0].origin = [10., 20.];
+        a.switch_page(one);
+        assert_eq!((a.zoom, a.offset), (3., Vec2::new(-80., -135.)));
+        assert!(!a.fit);
+        a.switch_page(two);
+        assert_eq!((a.zoom, a.offset), (2., Vec2::new(-1300., -50.)));
+        assert_eq!(a.history.undo.len(), history);
+    }
+    #[test]
+    fn pointer_never_jumps_and_replacing_or_undoing_forgets_reused_ids() {
+        let (mut a, one, two) = two();
+        a.switch_page(two);
+        a.fit = false;
+        a.zoom = 4.;
+        a.offset = Vec2::new(-2750., -100.);
+        a.activate_page_from_canvas(one).unwrap();
+        assert_eq!((a.zoom, a.offset), (4., Vec2::new(-2750., -100.)));
+        a.switch_page(two);
+        assert_eq!(a.zoom, 4.);
+        a.switch_page(one);
+        let before = a.doc.clone();
+        a.doc.delete_page(two).unwrap();
+        assert!(a.commit_change(before));
+        a.undo_action();
+        a.switch_page(two);
+        assert!(a.fit);
+        a.adopt_project(a.doc.clone(), None);
+        a.switch_page(one);
+        assert!(a.fit);
     }
 }

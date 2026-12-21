@@ -350,3 +350,67 @@ mod tests {
         assert_eq!(camera.0, 20.);
     }
 }
+
+/// Captured in Page millimetres and UI-scale-independent screen units.
+#[derive(Clone, Copy)]
+pub(super) struct PageView {
+    center: kurbo::Point,
+    scale: f32,
+}
+
+impl super::Studio {
+    pub(super) fn remember_page_view(&mut self, frame: crate::workspace_canvas::PageFrame) {
+        let Some(rect) = self.view_zoom_rect else {
+            return;
+        };
+        if self.fit || self.editing_pool.is_some() || !rect.is_positive() || self.zoom <= 0. {
+            return;
+        }
+        let scale = self.zoom * self.canvas_interface_zoom;
+        let half = rect.size() * 0.5;
+        let world = (half - self.offset) / self.zoom;
+        let center = frame.workspace_to_page(kurbo::Point::new(world.x as f64, world.y as f64));
+        // A gesture across the free workspace must not replace the previous
+        // view with one in which this Page is no longer visible.
+        if scale.is_finite() && scale > 0. && self.intersects_view(frame, rect) {
+            self.page_views.insert(frame.id, PageView { center, scale });
+        }
+    }
+
+    fn intersects_view(&self, frame: crate::workspace_canvas::PageFrame, rect: Rect) -> bool {
+        let r = frame.rect();
+        let bounds = Rect::from_two_pos(
+            self.workspace_screen(r.origin(), rect),
+            self.workspace_screen(kurbo::Point::new(r.x1, r.y1), rect),
+        );
+        bounds.is_finite() && bounds.intersects(rect)
+    }
+
+    pub(super) fn recall_page_view(&mut self) {
+        let Some(rect) = self.view_zoom_rect else {
+            return;
+        };
+        let Some(frame) =
+            crate::workspace_canvas::WorkspaceLayout::from_document(&self.doc).active()
+        else {
+            return;
+        };
+        self.fit_area = None;
+        self.fit_artwork = false;
+        self.fit = true;
+        if let Some(view) = self.page_views.get(&frame.id) {
+            let world = frame.page_to_workspace(view.center);
+            let scale = view.scale / self.canvas_interface_zoom;
+            let offset = rect.size() * 0.5 - egui::vec2(world.x as f32, world.y as f32) * scale;
+            if offset.is_finite() && scale.is_finite() && scale > 0. {
+                let previous = (self.zoom, self.offset);
+                (self.zoom, self.offset) = (scale, offset);
+                if self.intersects_view(frame, rect) {
+                    self.fit = false;
+                } else {
+                    (self.zoom, self.offset) = previous;
+                }
+            }
+        }
+    }
+}

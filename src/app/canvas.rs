@@ -1062,6 +1062,7 @@ impl Studio {
                     }
                     self.fit = false;
                 }
+                if let Some(frame)=workspace.active(){self.remember_page_view(frame);}
                 let workspace_frames: Vec<_> = workspace.frames().iter().map(|f| (f.id, screen_rect(f.rect(), rect, self.offset, self.zoom))).collect();
                 let mut page_control_rects = self.canvas_job_controls(ui, ctx, rect, &workspace_frames);
                 let page_actions_available = !self.menu_modal_open();

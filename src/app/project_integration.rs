@@ -307,6 +307,7 @@ impl Studio {
         }
         self.snap = document.snapping.enabled;
         self.doc = document;
+        self.page_views.clear();
         self.geometry_reads.borrow_mut().clear();
         self.saved = self.doc.clone();
         self.path = source.as_ref().map(|source| source.path.clone());

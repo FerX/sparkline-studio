@@ -109,6 +109,7 @@ fn known_command(command: &str) -> bool {
                 | "verify"
                 | "verify_show"
                 | "objects"
+                | "page_view"
                 | "close_preview"
                 | "fit"
                 | "cancel_capture"
@@ -186,6 +187,33 @@ impl Studio {
             Some("Unknown native capture condition")
         } else if !known_command(command) {
             Some("Unknown diagnostic command")
+        } else if command == "page_view" {
+            use crate::native_menu::{Action, Intent};
+            let snapshot = self.menu_snapshot(ctx);
+            let target = request["page"].as_u64();
+            let action = if target.is_some() {
+                Action::SelectPage
+            } else {
+                Action::ZoomIn
+            };
+            let item = snapshot
+                .actions()
+                .into_iter()
+                .find(|i| i.action == Some(action) && i.enabled && i.target == target);
+            if item.is_some_and(|i| {
+                self.dispatch_menu_intent(
+                    ctx,
+                    Intent {
+                        action,
+                        target,
+                        revision: i.revision,
+                    },
+                )
+            }) {
+                None
+            } else {
+                Some("Page navigation unavailable")
+            }
         } else if command == "open_dialog" {
             self.open_diagnostic_dialog(ctx, &request).err()
         } else if command == "preview_view" {
@@ -1027,6 +1055,7 @@ impl Studio {
             "verification_open":self.verification.open,
             "verification_rows":self.current_report().map(|r|r.rows.len()),
             "daily_preview_key":self.daily.accepted.as_ref().map(|context|context.key.fingerprint()),
+            "camera_view":[self.doc.active_page as f64,self.zoom as f64,self.offset.x as f64,self.offset.y as f64],
             "objects":self.doc.objects.len(),"selected":self.selected,"selection":self.selected_ids(),"tool":format!("{:?}",self.tool),
             "dirty":self.dirty(),"undo":self.history.undo.len(),"redo":self.history.redo.len(),"revision":self.revision,
             "preview_preparation":preview_preparation,"effects":self.effect_observation_snapshot(),

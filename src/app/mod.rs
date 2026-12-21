@@ -285,6 +285,7 @@ pub(crate) struct Studio {
     conic: Option<conic_tools::Session>,
     live_shapes: live_shapes::State,
     zoom: f32,
+    page_views: HashMap<crate::document::PageId, navigation::PageView>,
     canvas_interface_zoom: f32,
     view_zoom_rect: Option<egui::Rect>,
     // Full layout size and the fit reference, excluding secondary-rail transitions.
@@ -551,6 +552,7 @@ impl Studio {
             live_shapes: Default::default(),
             drawing_edit_pose: None,
             zoom: 1.,
+            page_views: Default::default(),
             canvas_interface_zoom: ctx.zoom_factor(),
             view_zoom_rect: None,
             view_zoom_reference: None,
@@ -823,6 +825,13 @@ impl Studio {
         if before == self.doc {
             return false;
         }
+        if self.doc.active_page != before.active_page {
+            if let Some(frame) =
+                crate::workspace_canvas::WorkspaceLayout::from_document(&before).active()
+            {
+                self.remember_page_view(frame);
+            }
+        }
         self.history.record(before, &self.doc);
         self.changed();
         self.queue_link_resolution();
@@ -939,6 +948,10 @@ impl Studio {
             .bounds(self.revision, object)
     }
     fn changed(&mut self) {
+        if !self.page_views.is_empty() {
+            let pages: BTreeSet<_> = self.doc.pages.iter().map(|p| p.id).collect();
+            self.page_views.retain(|id, _| pages.contains(id));
+        }
         self.cad.cancel();
         self.cancel_primitive_drag();
         self.cancel_artwork_drag();
