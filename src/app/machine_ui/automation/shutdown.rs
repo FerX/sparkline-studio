@@ -134,7 +134,7 @@ impl Studio {
                 .machine_ui
                 .runtime
                 .as_ref()
-                .is_none_or(|r| r.profile().serial_port != "virtual://grbl")
+                .is_none_or(|r| !r.profile().is_simulator())
             || !self
                 .machine_ui
                 .automation

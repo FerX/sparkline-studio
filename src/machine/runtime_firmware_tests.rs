@@ -414,7 +414,7 @@ fn grblhal_simulator_streams_exact_program_across_gap_and_hold() {
     let wire = transport.wire.clone();
     let released = transport.released.clone();
     let mut profile = firmware_profile("grblhal-laser", "grblHAL simulator");
-    profile.version_prefix = crate::machine::firmware::GRBLHAL_XYZ_PROFILE.into();
+    profile.version_prefix = crate::machine::ControllerDialect::GrblHalXyz.key().into();
     profile.serial_port = "virtual://grblhal-oracle".into();
     let mut runtime = RuntimeHandle::connect(profile.clone(), transport).unwrap();
     wait_for(&mut runtime, |status| {

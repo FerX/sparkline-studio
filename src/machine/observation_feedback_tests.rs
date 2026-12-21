@@ -33,6 +33,40 @@ fn inject(f: &mut Fixture, query: &str, before: &str, text: &str) {
 }
 
 #[test]
+fn ctrl824_unknown_vendor_records_cannot_complete_a_required_query() {
+    let mut cases = 0;
+    for fw in REFERENCE_FIRMWARES {
+        for (request, before, kind) in [
+            ("$I\n", "ok\r\n", ObservationKind::Build),
+            ("$$\n", "$22=", ObservationKind::Settings),
+        ] {
+            for record in ["FF AL 1", "FF LD 1", "FF ER 0", "FF F1 TEST"] {
+                let mut f = initial_fixture(fw);
+                inject(&mut f, request, before, &format!("{NOTICE}{record}\r\n"));
+                for key in ["auto", reference_key(fw)] {
+                    for (r, w) in REFERENCE_FRAGMENTS {
+                        let mut start = ObservationSession::for_profile(&profile(key));
+                        start.enable_initial_retry();
+                        let (s, tx) = drive_reference!(start, &f.stages, r, w);
+                        assert!(
+                            matches!(s.failure(), Some(ReadinessBlocker::MalformedResponse {
+                            query, ..
+                        }) if *query == kind),
+                            "{fw} {key} {record}: {:?}",
+                            s.failure()
+                        );
+                        assert_eq!(tx.last().map(String::as_str), Some(request));
+                        assert!(s.finish(7, 42).is_err());
+                        cases += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(cases, 240);
+}
+
+#[test]
 fn feedback804_notices_preserve_every_fact_and_query_in_all_dialects() {
     let mut cases = 0;
     for fw in REFERENCE_FIRMWARES {

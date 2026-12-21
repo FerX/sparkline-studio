@@ -234,6 +234,111 @@ fn recorded_disconnect_and_io_failures_are_reproduced_in_order() {
 }
 
 #[test]
+fn ctrl824_partial_reads_truncation_and_driver_events_invalidate_a_replay() {
+    for mode in [ReplayMode::Exact, ReplayMode::Responder] {
+        let trace = session(vec![
+            event(0, WireEvent::Tx, b"$I\n"),
+            event(0, WireEvent::Rx, b"ok\n"),
+        ]);
+        let (transport, log) = ReplayTransport::new(&trace, mode).unwrap();
+        let mut transport = transport.with_max_read(1);
+        transport.write(b"$I\n").unwrap();
+        read_until(&mut transport, b"o");
+        assert!(!log.lock().unwrap().complete());
+        read_until(&mut transport, b"k\n");
+        assert!(log.lock().unwrap().complete());
+        for interrupted in [
+            event(0, WireEvent::Rx, b"ALA"),
+            event(0, WireEvent::Tx, b"$"),
+            event(0, WireEvent::DriverStalled, b""),
+            event(0, WireEvent::InvalidReadCount, b""),
+        ] {
+            let input = session(vec![interrupted]);
+            let (mut link, log) = ReplayTransport::new(&input, mode).unwrap();
+            let _ = read_now(&mut link);
+            assert!(!log.lock().unwrap().complete());
+        }
+    }
+}
+
+#[test]
+fn ctrl824_an_unattributed_alarm_cannot_vanish_when_reconstructing_replies() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/firmware/grbl-1.1h.json"
+    ))
+    .unwrap();
+    for late in [false, true] {
+        let mut events = Vec::new();
+        for stage in fixture["stages"].as_array().unwrap() {
+            let query = stage["query"].as_str().unwrap();
+            if !query.is_empty() {
+                events.push(event(0, WireEvent::Tx, query.as_bytes()));
+            }
+            let mut answer = stage["reply"].as_str().unwrap().as_bytes().to_vec();
+            if query == "?" && !late {
+                answer.extend_from_slice(b"ALARM:1\r\n");
+            }
+            events.push(event(0, WireEvent::Rx, &answer));
+        }
+        if late {
+            events.push(event(75, WireEvent::Rx, b"ALA"));
+            events.push(event(80, WireEvent::Rx, b"RM:1\r\n"));
+        }
+        let input = session(events);
+        for mode in [ReplayMode::Exact, ReplayMode::Responder] {
+            if late {
+                let mut delayed = input.clone();
+                delayed.events.last_mut().unwrap().elapsed_ms = 3000;
+                let v = replay(
+                    &delayed,
+                    default_profile(&delayed),
+                    mode,
+                    Duration::from_millis(5),
+                )
+                .unwrap();
+                let ready = Expectation {
+                    session: input.id,
+                    mode,
+                    state: "Ready".into(),
+                    final_state: None,
+                };
+                assert_eq!(v.final_state, "Ready", "{v:?}");
+                assert!(!ready.matches(&v), "unread alarm: {v:?}");
+            }
+            let v = replay(
+                &input,
+                default_profile(&input),
+                mode,
+                Duration::from_millis(220),
+            )
+            .unwrap();
+            assert_eq!(v.final_state, if late { "Alarm" } else { "Error" }, "{v:?}");
+            assert!(v.message.contains("ALARM:1"), "{v:?}");
+            assert!(!v.has_coordinates, "{v:?}");
+            assert_eq!(v.log.written_bytes, b"$I\n$$\n$G\n$#\n?".len());
+            assert!(v.log.divergence.is_none() && v.log.beyond_recording.is_none());
+            assert_eq!(v.log.exact_fallback, mode == ReplayMode::Responder);
+            assert_eq!(
+                v.log.unattributed_lines,
+                usize::from(mode == ReplayMode::Responder)
+            );
+            let expected = Expectation {
+                session: input.id,
+                mode,
+                state: v.state.clone().unwrap(),
+                final_state: None,
+            };
+            assert_eq!(expected.matches(&v), !late);
+            assert!(Expectation {
+                final_state: Some(v.final_state.clone()),
+                ..expected
+            }
+            .matches(&v));
+        }
+    }
+}
+
+#[test]
 fn responder_attributes_replies_by_protocol_and_never_answers_unrecorded_commands() {
     let idle = b"<Idle|MPos:0,0,0>\r\n";
     let offset = b"<Idle|MPos:0,0,0|WCO:0,0,0>\r\n";
@@ -373,6 +478,17 @@ struct Expectation {
     session: u64,
     mode: ReplayMode,
     state: String,
+    final_state: Option<String>,
+}
+
+impl Expectation {
+    fn matches(&self, verdict: &Verdict) -> bool {
+        self.session == verdict.session
+            && self.mode == verdict.mode
+            && verdict.state.as_deref() == Some(&self.state)
+            && verdict.final_state == self.final_state.as_ref().unwrap_or(&self.state).as_str()
+            && verdict.log.complete()
+    }
 }
 
 /// Replays every local feedback report in `SPARKLINE_WIRE_REPLAY_DIR` and writes one
@@ -404,9 +520,11 @@ fn local_reports() {
         // Report names may contain dots, so derived names are built from the stem text.
         let stem = report.file_stem().unwrap().to_string_lossy().into_owned();
         let sidecar: Option<Sidecar> =
-            std::fs::read_to_string(directory.join(format!("{stem}.replay.json")))
-                .ok()
-                .map(|text| serde_json::from_str(&text).expect("valid .replay.json"));
+            match std::fs::read_to_string(directory.join(format!("{stem}.replay.json"))) {
+                Ok(text) => Some(serde_json::from_str(&text).expect("valid .replay.json")),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+                Err(error) => panic!("cannot read expectations for {stem}: {error}"),
+            };
         let mut results = Vec::new();
         match load_recording(&report) {
             Err(error) => {
@@ -415,6 +533,17 @@ fn local_reports() {
                 results.push(serde_json::json!({"error": format!("{error:?}")}));
             }
             Ok(sessions) => {
+                if sessions.is_empty() {
+                    failures.push(format!("{name}: empty recording"));
+                }
+                for expected in sidecar.iter().flat_map(|s| &s.expect) {
+                    if !sessions
+                        .iter()
+                        .any(|session| session.id == expected.session)
+                    {
+                        failures.push(format!("{name}: missing session {}", expected.session));
+                    }
+                }
                 for session in &sessions {
                     for mode in [ReplayMode::Exact, ReplayMode::Responder] {
                         let profile = sidecar
@@ -424,6 +553,16 @@ fn local_reports() {
                         match replay(session, profile, mode, Duration::from_millis(2500)) {
                             Err(error) => {
                                 println!("{name} session {} {mode:?}: {error:?}", session.id);
+                                if sidecar
+                                    .iter()
+                                    .flat_map(|s| &s.expect)
+                                    .any(|e| e.session == session.id && e.mode == mode)
+                                {
+                                    failures.push(format!(
+                                        "{name} session {} {mode:?}: {error:?}",
+                                        session.id
+                                    ));
+                                }
                                 results.push(serde_json::json!({
                                     "session": session.id,
                                     "mode": mode,
@@ -443,16 +582,19 @@ fn local_reports() {
                                     verdict.log.unrecorded,
                                     verdict.message,
                                 );
-                                let expected =
-                                    sidecar.iter().flat_map(|s| &s.expect).find(|expectation| {
-                                        expectation.session == session.id
-                                            && expectation.mode == mode
-                                    });
-                                if let Some(expected) = expected {
-                                    if verdict.state.as_deref() != Some(expected.state.as_str()) {
+                                for expected in
+                                    sidecar
+                                        .iter()
+                                        .flat_map(|s| &s.expect)
+                                        .filter(|expectation| {
+                                            expectation.session == session.id
+                                                && expectation.mode == mode
+                                        })
+                                {
+                                    if !expected.matches(&verdict) {
                                         failures.push(format!(
-                                            "{name} session {} {mode:?}: expected {}, settled {:?}",
-                                            session.id, expected.state, verdict.state
+                                            "{name} session {} {mode:?}: expected {} -> {}, got {:?} -> {} ({:?})",
+                                            session.id, expected.state, expected.final_state.as_ref().unwrap_or(&expected.state), verdict.state, verdict.final_state, verdict.log
                                         ));
                                     }
                                 }

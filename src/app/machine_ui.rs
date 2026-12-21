@@ -819,7 +819,7 @@ impl Studio {
         self.machine_ui.draft = Some(MachineProfile {
             id: format!("grbl-{serial}"),
             name: localization::text(ctx, "devices.new_default_name"),
-            serial_port: "virtual://grbl".into(),
+            serial_port: MachineProfile::SIMULATOR_PORT.into(),
             baud: 115200,
             workspace_mm: [400., 400.],
             s_max: 1000,
@@ -1447,7 +1447,7 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
                                                             }
                                                             ui.selectable_value(
                                                                 &mut draft.serial_port,
-                                                                "virtual://grbl".into(),
+                                                                MachineProfile::SIMULATOR_PORT.into(),
                                                                 localization::text(
                                                                     ctx,
                                                                     "devices.virtual_grbl",
@@ -3983,7 +3983,7 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
                     .as_nanos()
             ),
             name: localization::text(ctx, "machine.builtin_simulator"),
-            serial_port: "virtual://grbl".into(),
+            serial_port: MachineProfile::SIMULATOR_PORT.into(),
             baud: 115_200,
             workspace_mm: self
                 .machine_ui
@@ -4082,21 +4082,12 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
         let capture = std::mem::take(&mut self.machine_ui.capture_next_connection);
         let trace = capture.then(crate::machine::ConnectionCapture::new);
         self.machine_ui.connection_capture = trace.clone();
-        let result = if profile.serial_port == "virtual://grbl" {
-            RuntimeHandle::connect_virtual_with_capture(
-                profile,
-                trace,
-                Some(&self.machine_ui.wire_journal),
-            )
-            .map_err(crate::machine::Cause::from)
-        } else {
-            RuntimeHandle::connect_serial(
-                profile,
-                trace,
-                &self.machine_ui.wire_journal,
-                &self.machine_ui.preferences_store,
-            )
-        };
+        let result = RuntimeHandle::connect_profile(
+            profile,
+            trace,
+            &self.machine_ui.wire_journal,
+            &self.machine_ui.preferences_store,
+        );
         match result {
             Ok(runtime) => {
                 self.machine_ui.runtime = Some(runtime);

@@ -1,4 +1,4 @@
-use super::{ControllerDialect, FirmwareExpectation};
+use super::FirmwareExpectation;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -137,7 +137,45 @@ pub struct MachineProfile {
     pub control_lines: ControlLines,
 }
 
+/// Resolved only for an explicit connection. These values never change the
+/// stored profile or its identity in a reviewed job.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum LocalConnection {
+    Simulator,
+    Serial(SerialConnection),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct SerialConnection {
+    pub(super) port: String,
+    pub(super) baud: u32,
+    pub(super) control_lines: ControlLines,
+}
+
 impl MachineProfile {
+    pub(crate) const SIMULATOR_PORT: &'static str = "virtual://grbl";
+
+    pub(crate) fn is_simulator(&self) -> bool {
+        self.serial_port == Self::SIMULATOR_PORT
+    }
+
+    pub(super) fn local_connection(&self) -> Result<LocalConnection, String> {
+        self.validate()?;
+        if self.is_simulator() {
+            return Ok(LocalConnection::Simulator);
+        }
+        // Never reinterpret another protocol or a mistyped simulator as a
+        // physical port. A rejected destination remains editable in catalog v1.
+        if self.serial_port.contains("://") {
+            return Err("Machine serial port is invalid".into());
+        }
+        Ok(LocalConnection::Serial(SerialConnection {
+            port: self.serial_port.clone(),
+            baud: self.baud,
+            control_lines: self.control_lines,
+        }))
+    }
+
     pub const AUTOMATIC_FIRMWARE: &'static str = FirmwareExpectation::AUTOMATIC_KEY;
 
     /// Typed reading of the saved `version_prefix`; the stored string is unchanged.
@@ -178,9 +216,8 @@ impl MachineProfile {
             return Err("Controller power maximum must be between 1 and 1,000,000".into());
         }
         match self.firmware_expectation() {
-            FirmwareExpectation::Fixed(
-                ControllerDialect::GrblHalXyz | ControllerDialect::FluidNcLaser,
-            ) if self.homing != HomingAssumption::Manual => Err(
+            FirmwareExpectation::Fixed(dialect)
+                if dialect.spec().manual_only.is_some() && self.homing != HomingAssumption::Manual => Err(
                 "This extended firmware profile requires manual positioning without homing".into(),
             ),
             FirmwareExpectation::Unknown(_) => Err(
@@ -254,6 +291,31 @@ mod tests {
             homing: HomingAssumption::Manual,
             control_lines: Default::default(),
         }
+    }
+
+    #[test]
+    fn ctrl824_local_connection_preserves_v1_serial_settings_and_simulator_identity() {
+        let mut p = profile("bench");
+        p.control_lines = ControlLines::Released;
+        p.baud = 250_000;
+        for path in ["COM6", r"\\.\COM12", "/dev/cu.usbmodem01", "/dev/ttyUSB0"] {
+            p.serial_port = path.into();
+            let original = serde_json::to_vec(&p).unwrap();
+            let restored: MachineProfile = serde_json::from_slice(&original).unwrap();
+            assert_eq!(
+                restored.local_connection().unwrap(),
+                LocalConnection::Serial(SerialConnection {
+                    port: path.into(),
+                    baud: 250_000,
+                    control_lines: ControlLines::Released
+                })
+            );
+            assert_eq!(original, serde_json::to_vec(&restored).unwrap());
+        }
+        p.serial_port = "virtual://grbl".into();
+        assert_eq!(p.local_connection().unwrap(), LocalConnection::Simulator);
+        p.baud = 0;
+        assert!(p.local_connection().is_err());
     }
 
     #[test]

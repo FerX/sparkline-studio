@@ -23,6 +23,10 @@ pub enum FirmwareExpectation<'a> {
 impl<'a> FirmwareExpectation<'a> {
     pub const AUTOMATIC_KEY: &'static str = "auto";
 
+    pub(super) fn accepts(self, dialect: ControllerDialect) -> bool {
+        matches!(self, Self::Automatic) || self == Self::Fixed(dialect)
+    }
+
     pub fn from_key(key: &'a str) -> Self {
         if key == Self::AUTOMATIC_KEY {
             Self::Automatic
@@ -38,6 +42,10 @@ pub(crate) struct DialectSpec {
     /// Wait for each line's acknowledgement before sending the next line. The
     /// shared receive-credit limit applies in addition, never instead.
     pub(crate) one_line_per_ack: bool,
+    /// Static limits only. Fresh observations still govern each operation.
+    pub(super) parameter_writes: bool,
+    pub(super) extended_rx_credit: bool,
+    pub(super) manual_only: Option<super::firmware::ExtendedFamily>,
 }
 
 impl ControllerDialect {
@@ -54,22 +62,37 @@ impl ControllerDialect {
         match self {
             Self::Grbl11f => &DialectSpec {
                 key: "1.1f",
+                parameter_writes: true,
+                extended_rx_credit: true,
+                manual_only: None,
                 one_line_per_ack: false,
             },
             Self::Grbl11h => &DialectSpec {
                 key: "1.1h",
+                parameter_writes: true,
+                extended_rx_credit: true,
+                manual_only: None,
                 one_line_per_ack: false,
             },
             Self::Falcon2Pro => &DialectSpec {
                 key: "creality-falcon2-pro",
+                parameter_writes: false,
+                extended_rx_credit: false,
+                manual_only: None,
                 one_line_per_ack: false,
             },
             Self::GrblHalXyz => &DialectSpec {
                 key: "grblhal-xyz",
+                parameter_writes: false,
+                extended_rx_credit: false,
+                manual_only: Some(super::firmware::ExtendedFamily::GrblHal),
                 one_line_per_ack: false,
             },
             Self::FluidNcLaser => &DialectSpec {
                 key: "fluidnc-laser",
+                parameter_writes: false,
+                extended_rx_credit: false,
+                manual_only: Some(super::firmware::ExtendedFamily::FluidNc),
                 one_line_per_ack: true,
             },
         }

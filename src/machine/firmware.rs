@@ -45,13 +45,32 @@ pub(crate) fn creality_falcon2_pro_build(line: &str) -> Option<&str> {
     (suffix.is_empty() || suffix.starts_with(' ')).then_some(build)
 }
 
-pub(crate) const FALCON2_PRO_PROFILE: &str = ControllerDialect::Falcon2Pro.key();
+/// Only completed observations reach this boundary. Vendor signatures must
+/// agree with one another and, for upstream-compatible builds, the banner.
+pub(super) fn identify(banner: &str, build: &super::BuildObservation) -> Option<ControllerDialect> {
+    let falcon = build.creality_build.is_some();
+    match (falcon, build.grblhal_xyz, build.fluidnc_laser) {
+        (false, false, true) => return Some(ControllerDialect::FluidNcLaser),
+        (true, true, _) | (true, _, true) | (_, true, true) => return None,
+        _ => {}
+    }
+    let release = GrblRelease::from_report(banner)?;
+    if GrblRelease::from_report(&build.version) != Some(release) {
+        return None;
+    }
+    if falcon {
+        return (release == GrblRelease::V11f).then_some(ControllerDialect::Falcon2Pro);
+    }
+    if build.grblhal_xyz {
+        return Some(ControllerDialect::GrblHalXyz);
+    }
+    Some(match release {
+        GrblRelease::V11f => ControllerDialect::Grbl11f,
+        GrblRelease::V11h => ControllerDialect::Grbl11h,
+    })
+}
 
 pub(crate) const CV50_PRO_DAMAGED_G54_BUILD: &str = "CV50-Pro-MASTER-Release V1.0.0 20231204-1353";
-
-pub(crate) const FLUIDNC_LASER_PROFILE: &str = ControllerDialect::FluidNcLaser.key();
-
-pub(crate) const GRBLHAL_XYZ_PROFILE: &str = ControllerDialect::GrblHalXyz.key();
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ExtendedFamily {

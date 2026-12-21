@@ -1,8 +1,5 @@
 //! GRBL 1.1 settings files are data, never controller programs.
-use super::{
-    ControllerDialect, ControllerObservation, MachineProfile, ObservedControllerState,
-    ReadinessBlocker,
-};
+use super::{ControllerObservation, MachineProfile, ObservedControllerState, ReadinessBlocker};
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
@@ -52,16 +49,21 @@ pub(crate) struct Snapshot {
     pub values: Values,
     pub writable: bool,
 }
+impl ControllerObservation {
+    pub(super) fn supports_parameter_writes(&self, profile: &MachineProfile) -> bool {
+        self.detected_firmware()
+            .is_some_and(|d| d.spec().parameter_writes && profile.firmware_expectation().accepts(d))
+    }
+}
+
 impl Snapshot {
     pub(super) fn from_read(
         profile: &MachineProfile,
         obs: &ControllerObservation,
         values: Values,
     ) -> Self {
-        let writable = matches!(
-            obs.detected_firmware(),
-            Some(ControllerDialect::Grbl11f | ControllerDialect::Grbl11h)
-        ) && obs.controller_state == ObservedControllerState::Idle
+        let writable = obs.supports_parameter_writes(profile)
+            && obs.controller_state == ObservedControllerState::Idle
             && ["M5", "M9", "S0"]
                 .iter()
                 .all(|word| obs.parser.modes.iter().any(|m| m == word))
@@ -156,6 +158,16 @@ pub(crate) struct Prepared {
     pub path: PathBuf,
 }
 impl Prepared {
+    /// Reject a stale edit before even requesting its verification reads.
+    /// The worker must still re-read and compare the entire snapshot.
+    pub(super) fn applies_to(&self, profile: &MachineProfile, obs: &ControllerObservation) -> bool {
+        self.original.writable
+            && &self.original.profile == profile
+            && self.original.epoch == obs.connection_epoch
+            && self.original.build == obs.build.version
+            && obs.supports_parameter_writes(profile)
+    }
+
     pub(super) fn checked(&self, current: &Snapshot) -> Result<(&Values, &[u32]), String> {
         if &self.original != current || !current.writable {
             return Err("grbl.stale".into());

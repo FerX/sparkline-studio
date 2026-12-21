@@ -1259,6 +1259,33 @@ fn reference_observation(firmware: &str) -> ControllerObservation {
 }
 
 #[test]
+fn ctrl824_even_a_fixed_profile_refuses_conflicting_family_evidence() {
+    for (first, second) in [
+        ("falcon", "grblhal"),
+        ("grblhal", "fluidnc"),
+        ("falcon", "fluidnc"),
+    ] {
+        let mut observed = reference_observation(first);
+        if second == "fluidnc" {
+            observed.build.fluidnc_laser = true;
+        } else {
+            observed.build.grblhal_xyz = true;
+        }
+        assert_eq!(observed.detected_firmware(), None);
+        for key in ["auto", reference_key(first), reference_key(second)] {
+            let blockers = observed.blockers(&profile(key), 7);
+            assert!(
+                matches!(
+                    blockers.first(),
+                    Some(ReadinessBlocker::UnsupportedBuild { .. })
+                ),
+                "{first} + {second}, {key}: {blockers:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn reference_a_first_observation_queries_and_refusal_point_for_every_profile() {
     // Columns follow REFERENCE_PROFILES.
     // R: complete and ready. L: complete, then refused by the readiness check.

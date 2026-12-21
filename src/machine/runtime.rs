@@ -458,7 +458,7 @@ impl RuntimeHandle {
         let status = initial_connection_status(ConnectionPhase::Opening);
         events.send(status.clone()).ok();
         let clock = Instant::now();
-        let virtual_link = lease.is_none() && profile.serial_port == "virtual://grbl";
+        let virtual_link = lease.is_none() && profile.is_simulator();
         let retained_profile = profile.clone();
         let worker = thread::spawn(move || {
             // This first local outlives factory/actor/transport destruction. A
@@ -577,23 +577,29 @@ impl RuntimeHandle {
         Self::connect_factory_with_capture(profile, move || Ok(controller), capture, wire)
     }
 
-    pub(crate) fn connect_serial(
+    /// The only dispatch for a saved destination. Injected test transports
+    /// and the built-in simulator never fall through to a physical open.
+    pub(crate) fn connect_profile(
         profile: MachineProfile,
         capture: Option<super::ConnectionCapture>,
         journal: &WireJournal,
         store: &super::MachinePreferencesStore,
     ) -> Result<Self, Cause> {
+        use super::profile::LocalConnection;
+        let serial = match profile.local_connection()? {
+            LocalConnection::Simulator => {
+                return Self::connect_virtual_with_capture(profile, capture, Some(journal))
+                    .map_err(Cause::from);
+            }
+            LocalConnection::Serial(serial) => serial,
+        };
         let wire = journal.start("serial");
-        let lease = profile
-            .validate()
-            .map_err(Cause::from)
-            .and_then(|()| communication::SerialLease::acquire(&profile.serial_port))
+        let lease = communication::SerialLease::acquire(&serial.port)
             .inspect_err(|_| wire.record(WireEvent::OpenFailed, &[]))?;
-        let open_profile = profile.clone();
         let path = store.bed_path(&profile);
         Self::connect_with_bed(
             profile,
-            move || super::SerialTransport::open(&open_profile),
+            move || super::SerialTransport::open(&serial),
             capture,
             Some(lease),
             Some(wire),

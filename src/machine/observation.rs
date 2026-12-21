@@ -6,8 +6,8 @@
 
 use super::controller_text::Residue;
 use super::{
-    firmware::{ExtendedFamily, FALCON2_PRO_PROFILE, FLUIDNC_LASER_PROFILE, GRBLHAL_XYZ_PROFILE},
-    ControllerDialect, HomingAssumption, MachineProfile,
+    firmware::ExtendedFamily, ControllerDialect, FirmwareExpectation, HomingAssumption,
+    MachineProfile,
 };
 use std::collections::BTreeMap;
 
@@ -403,30 +403,31 @@ impl ReadinessBlocker {
 impl ControllerObservation {
     /// Recognized protocol identity only; all readiness guards remain separate.
     pub fn detected_firmware(&self) -> Option<ControllerDialect> {
-        if usize::from(self.build.creality_build.is_some())
-            + usize::from(self.build.grblhal_xyz)
-            + usize::from(self.build.fluidnc_laser)
-            > 1
-        {
+        super::firmware::identify(&self.banner_version, &self.build)
+    }
+
+    fn firmware_blocker(&self, profile: &MachineProfile) -> Option<ReadinessBlocker> {
+        let expected = profile.firmware_expectation();
+        let unsupported = || ReadinessBlocker::UnsupportedBuild {
+            observed: self
+                .build
+                .creality_build
+                .clone()
+                .unwrap_or_else(|| self.build.version.clone()),
+        };
+        let Some(dialect) = self.detected_firmware().filter(|&d| expected.accepts(d)) else {
+            return Some(unsupported());
+        };
+        let family = dialect.spec().manual_only?;
+        if profile.homing == HomingAssumption::Manual && !self.settings.homing_enabled {
             return None;
         }
-        if self.build.fluidnc_laser {
-            return Some(ControllerDialect::FluidNcLaser);
-        }
-        let banner = super::firmware::GrblRelease::from_report(&self.banner_version)?;
-        if super::firmware::GrblRelease::from_report(&self.build.version) != Some(banner) {
-            return None;
-        }
-        if self.build.creality_build.is_some() {
-            return (banner == super::firmware::GrblRelease::V11f)
-                .then_some(ControllerDialect::Falcon2Pro);
-        }
-        if self.build.grblhal_xyz {
-            return Some(ControllerDialect::GrblHalXyz);
-        }
-        Some(match banner {
-            super::firmware::GrblRelease::V11f => ControllerDialect::Grbl11f,
-            super::firmware::GrblRelease::V11h => ControllerDialect::Grbl11h,
+        Some(if expected == FirmwareExpectation::Automatic {
+            ReadinessBlocker::ManualPositioningRequired {
+                controller: family.name().into(),
+            }
+        } else {
+            unsupported()
         })
     }
 
@@ -439,57 +440,8 @@ impl ControllerObservation {
         if self.connection_epoch != connection_epoch {
             blockers.push(ReadinessBlocker::StaleConnection);
         }
-        let automatic = profile.version_prefix == MachineProfile::AUTOMATIC_FIRMWARE;
-        let expected_profile = if automatic {
-            self.detected_firmware().map_or("", ControllerDialect::key)
-        } else {
-            profile.version_prefix.as_str()
-        };
-        let expected_release = super::firmware::GrblRelease::from_profile(expected_profile);
-        let matching_build = if self.build.creality_build.is_some() {
-            expected_profile == FALCON2_PRO_PROFILE
-                && super::firmware::GrblRelease::from_report(&self.banner_version)
-                    == Some(super::firmware::GrblRelease::V11f)
-                && super::firmware::GrblRelease::from_report(&self.build.version)
-                    == Some(super::firmware::GrblRelease::V11f)
-        } else if self.build.grblhal_xyz {
-            expected_profile == GRBLHAL_XYZ_PROFILE
-                && (automatic
-                    || (profile.homing == HomingAssumption::Manual
-                        && !self.settings.homing_enabled))
-        } else if self.build.fluidnc_laser {
-            expected_profile == FLUIDNC_LASER_PROFILE
-                && (automatic
-                    || (profile.homing == HomingAssumption::Manual
-                        && !self.settings.homing_enabled))
-        } else {
-            expected_release.is_some()
-                && super::firmware::GrblRelease::from_report(&self.banner_version)
-                    == expected_release
-                && super::firmware::GrblRelease::from_report(&self.build.version)
-                    == expected_release
-        };
-        if !matching_build {
-            blockers.push(ReadinessBlocker::UnsupportedBuild {
-                observed: self
-                    .build
-                    .creality_build
-                    .clone()
-                    .unwrap_or_else(|| self.build.version.clone()),
-            });
-        }
-        if automatic
-            && (self.build.grblhal_xyz || self.build.fluidnc_laser)
-            && (profile.homing != HomingAssumption::Manual || self.settings.homing_enabled)
-        {
-            blockers.push(ReadinessBlocker::ManualPositioningRequired {
-                controller: if self.build.fluidnc_laser {
-                    "FluidNC"
-                } else {
-                    "grblHAL"
-                }
-                .into(),
-            });
+        if let Some(blocker) = self.firmware_blocker(profile) {
+            blockers.push(blocker);
         }
         if self.settings.spindle_max != profile.s_max {
             blockers.push(ReadinessBlocker::SpindleMaxMismatch {
@@ -791,9 +743,9 @@ impl ObservationSession {
 
     pub(crate) fn for_profile(profile: &MachineProfile) -> Self {
         let mut session = Self::initial();
-        let automatic = profile.version_prefix == MachineProfile::AUTOMATIC_FIRMWARE;
-        session.allow_fluidnc_laser = automatic || profile.version_prefix == FLUIDNC_LASER_PROFILE;
-        session.allow_grblhal_xyz = automatic || profile.version_prefix == GRBLHAL_XYZ_PROFILE;
+        let expected = profile.firmware_expectation();
+        session.allow_fluidnc_laser = expected.accepts(ControllerDialect::FluidNcLaser);
+        session.allow_grblhal_xyz = expected.accepts(ControllerDialect::GrblHalXyz);
         session
     }
 

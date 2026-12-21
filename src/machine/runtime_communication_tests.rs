@@ -515,6 +515,50 @@ fn communication_idle_late_read_invalidates_old_ready_and_has_no_reset() {
 }
 
 #[test]
+fn ctrl824_saved_simulator_profile_needs_neither_a_serial_lease_nor_a_bed_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = crate::machine::MachinePreferencesStore::new(dir.path().join("machines.json"));
+    let mut target = profile();
+    target.serial_port = MachineProfile::SIMULATOR_PORT.into();
+    target.version_prefix = "auto".into();
+    let _owned = communication::SerialLease::acquire(&target.serial_port).unwrap();
+    let journal = WireJournal::default();
+    let mut runtime = RuntimeHandle::connect_profile(target, None, &journal, &store).unwrap();
+    wait_state(&mut runtime, |s| {
+        s.state == RuntimeState::Ready && s.coordinates.is_some()
+    });
+    runtime.disconnect().unwrap();
+    let raw = serde_json::to_value(journal.snapshot().unwrap()).unwrap();
+    assert_eq!(raw["records"][0]["transport"], "virtual");
+    assert_eq!(dir.path().read_dir().unwrap().count(), 0);
+}
+
+#[test]
+fn ctrl824_an_unrecognized_uri_never_acquires_a_serial_lease() {
+    for port in [
+        "other://example",
+        "virtual://grbl-extra",
+        "tcp://example.invalid:123",
+    ] {
+        let mut target = profile();
+        target.serial_port = port.into();
+        // Even a regression cannot reach the OS through this path.
+        let _owned = communication::SerialLease::acquire(port).unwrap();
+        let journal = WireJournal::default();
+        let cause = RuntimeHandle::connect_profile(
+            target,
+            None,
+            &journal,
+            &crate::machine::MachinePreferencesStore::new(std::env::temp_dir().join("unused.json")),
+        )
+        .err()
+        .expect("invalid destination");
+        assert_eq!(cause.text, "Machine serial port is invalid");
+        assert!(journal.snapshot().is_none());
+    }
+}
+
+#[test]
 fn communication_open_stall_keeps_serial_lease_after_handle_drop_and_rejects_late_factory() {
     let gate = Arc::new(Gate::default());
     let dropped = Arc::new(AtomicBool::new(false));
@@ -555,7 +599,7 @@ fn communication_open_stall_keeps_serial_lease_after_handle_drop_and_rejects_lat
     let before = Instant::now();
     drop(fixture.runtime.take());
     assert!(before.elapsed() < Duration::from_millis(100));
-    let refusal = RuntimeHandle::connect_serial(
+    let refusal = RuntimeHandle::connect_profile(
         target.clone(),
         None,
         &WireJournal::default(),

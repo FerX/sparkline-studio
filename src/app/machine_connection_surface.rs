@@ -102,7 +102,7 @@ impl Studio {
             .map(|profile| {
                 (
                     profile.name.clone(),
-                    if profile.serial_port == "virtual://grbl" {
+                    if profile.is_simulator() {
                         localization::text(ctx, "devices.virtual_grbl")
                     } else {
                         profile.serial_port.clone()

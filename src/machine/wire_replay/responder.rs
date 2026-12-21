@@ -18,7 +18,7 @@ const STATUS: &[u8] = b"?";
 
 type Timed = (Duration, Vec<u8>);
 
-fn is_realtime(byte: u8) -> bool {
+pub(super) fn is_realtime(byte: u8) -> bool {
     matches!(byte, b'!' | b'~' | 0x18) || byte >= 0x80
 }
 
@@ -129,9 +129,16 @@ impl Responder {
                         }
                     }
                 }
+                WireEvent::Disconnected | WireEvent::ReadFailed | WireEvent::WriteFailed => {
+                    log.exact_fallback = true;
+                }
                 _ => {}
             }
         }
+        // A delayed alarm or a split record has no safe command to attach
+        // it to. Cycling it with status would also repeat it indefinitely.
+        log.partial_record |= !rx_line.is_empty() || !tx_line.is_empty();
+        log.exact_fallback |= log.unattributed_lines != 0 || log.partial_record;
         preamble.sort_by_key(|(at_ms, _)| *at_ms);
         let mut replies = BTreeMap::<Vec<u8>, Vec<Vec<Timed>>>::new();
         for command in sent.into_iter().flatten() {
@@ -159,6 +166,15 @@ impl Responder {
             due: Vec::new(),
             sequence: 0,
         }
+    }
+
+    pub(super) fn pending_input(&self) -> bool {
+        !self.preamble.is_empty()
+            || !self.due.is_empty()
+            || self
+                .replies
+                .iter()
+                .any(|(key, replies)| self.cursors.get(key).copied().unwrap_or(0) < replies.len())
     }
 
     pub(super) fn accept(

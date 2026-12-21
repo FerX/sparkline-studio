@@ -214,6 +214,13 @@ pub(super) struct ReplayLog {
     pub unrecorded: Vec<String>,
     /// Responder mode: recorded lines that belong to no read-only command.
     pub unattributed_lines: usize,
+    /// Reply attribution would discard part of the recording. The exact
+    /// transport is used for the entire exchange, never just for its tail.
+    pub exact_fallback: bool,
+    pub partial_record: bool,
+    /// An expectation cannot pass while a delayed reply or failure is pending.
+    pub pending_input: bool,
+    pub unsupported_event: bool,
     /// Responder mode: host commands sent before the recorded boot banner.
     pub lost_before_boot: usize,
 }
@@ -221,6 +228,15 @@ pub(super) struct ReplayLog {
 impl ReplayLog {
     fn stopped(&self) -> bool {
         self.divergence.is_some() || self.beyond_recording.is_some()
+    }
+
+    fn complete(&self) -> bool {
+        !self.stopped()
+            && !self.pending_input
+            && !self.partial_record
+            && !self.unsupported_event
+            && self.unrecorded.is_empty()
+            && self.matched_tx_bytes == self.expected_tx_bytes
     }
 }
 
@@ -352,15 +368,44 @@ impl ReplayTransport {
         mode: ReplayMode,
     ) -> Result<(Self, Arc<Mutex<ReplayLog>>), ReplayError> {
         let (opened_ms, events) = session.exchange()?;
-        let mut log = ReplayLog::default();
-        let mode = match mode {
-            ReplayMode::Exact => {
-                let exact = Exact::new(opened_ms, events);
-                log.expected_tx_bytes = exact.expected.len();
-                Mode::Exact(exact)
-            }
-            ReplayMode::Responder => Mode::Responder(Responder::new(opened_ms, events, &mut log)),
+        let last_rx = events
+            .iter()
+            .rev()
+            .filter(|e| e.kind == WireEvent::Rx)
+            .find_map(|e| e.bytes.last());
+        let last_tx = events
+            .iter()
+            .rev()
+            .filter(|e| e.kind == WireEvent::Tx)
+            .flat_map(|e| e.bytes.iter().rev().copied())
+            .find(|&b| b != b'?' && !responder::is_realtime(b));
+        let mut log = ReplayLog {
+            partial_record: [last_rx.copied(), last_tx]
+                .into_iter()
+                .flatten()
+                .any(|b| !matches!(b, b'\r' | b'\n')),
+            unsupported_event: events.iter().any(|e| {
+                !matches!(
+                    e.kind,
+                    WireEvent::Tx
+                        | WireEvent::Rx
+                        | WireEvent::Disconnected
+                        | WireEvent::ReadFailed
+                        | WireEvent::WriteFailed
+                )
+            }),
+            ..ReplayLog::default()
         };
+        let responder =
+            (mode == ReplayMode::Responder).then(|| Responder::new(opened_ms, events, &mut log));
+        let mode = if let Some(responder) = responder.filter(|_| !log.exact_fallback) {
+            Mode::Responder(responder)
+        } else {
+            let exact = Exact::new(opened_ms, events);
+            log.expected_tx_bytes = exact.expected.len();
+            Mode::Exact(exact)
+        };
+        log.pending_input = mode.pending_input();
         let log = Arc::new(Mutex::new(log));
         Ok((
             Self {
@@ -382,6 +427,16 @@ impl ReplayTransport {
     }
 }
 
+impl Mode {
+    fn pending_input(&self) -> bool {
+        match self {
+            Self::Exact(exact) => !exact.steps.is_empty(),
+            Self::Responder(responder) => responder.pending_input(),
+            Self::Silent => false,
+        }
+    }
+}
+
 impl MachineTransport for ReplayTransport {
     fn write(&mut self, bytes: &[u8]) -> Result<usize, String> {
         let now = Instant::now();
@@ -395,6 +450,7 @@ impl MachineTransport for ReplayTransport {
             Mode::Exact(exact) => {
                 if exact.write_failure_due(opened, now) {
                     exact.steps.pop_front();
+                    log.pending_input = !self.pending.is_empty() || self.mode.pending_input();
                     return Err("Replayed write failure".into());
                 }
                 for (index, &byte) in bytes.iter().enumerate() {
@@ -422,6 +478,7 @@ impl MachineTransport for ReplayTransport {
             Mode::Silent => {}
         }
         log.written_bytes += bytes.len();
+        log.pending_input = !self.pending.is_empty() || self.mode.pending_input();
         if silence {
             self.mode = Mode::Silent;
         }
@@ -436,15 +493,25 @@ impl MachineTransport for ReplayTransport {
                 return Ok(TransportPoll::Disconnected);
             }
             match &mut self.mode {
-                Mode::Exact(exact) => match exact.take_due(opened, now) {
-                    Some(Action::Rx(bytes)) => self.pending.extend(bytes),
-                    Some(Action::Disconnected) => {
-                        self.disconnected = true;
-                        return Ok(TransportPoll::Disconnected);
+                Mode::Exact(exact) => {
+                    if let Some(action) = exact.take_due(opened, now) {
+                        match action {
+                            Action::Rx(bytes) => self.pending.extend(bytes),
+                            Action::Disconnected | Action::ReadFailed => {
+                                self.log
+                                    .lock()
+                                    .unwrap_or_else(|e| e.into_inner())
+                                    .pending_input = !exact.steps.is_empty();
+                                if matches!(action, Action::ReadFailed) {
+                                    return Err("Replayed read failure".into());
+                                }
+                                self.disconnected = true;
+                                return Ok(TransportPoll::Disconnected);
+                            }
+                            Action::WriteFailed => unreachable!("handled on write"),
+                        }
                     }
-                    Some(Action::ReadFailed) => return Err("Replayed read failure".into()),
-                    Some(Action::WriteFailed) | None => {}
-                },
+                }
                 Mode::Responder(responder) => {
                     if let Some(bytes) = responder.take_due(opened, now) {
                         self.pending.extend(bytes);
@@ -460,6 +527,10 @@ impl MachineTransport for ReplayTransport {
         Ok(if count == 0 {
             TransportPoll::NoData
         } else {
+            self.log
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .pending_input = !self.pending.is_empty() || self.mode.pending_input();
             TransportPoll::Read(count)
         })
     }

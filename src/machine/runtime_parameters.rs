@@ -23,12 +23,11 @@ impl RuntimeHandle {
         ) {
             return Err("grbl.busy".into());
         }
-        let epoch = self
-            .status
-            .observation
-            .as_ref()
-            .ok_or("grbl.offline")?
-            .connection_epoch;
+        let observation = self.status.observation.as_ref().ok_or("grbl.offline")?;
+        if change.is_some() && !observation.supports_parameter_writes(&self.profile) {
+            return Err("grbl.stale".into());
+        }
+        let epoch = observation.connection_epoch;
         let (reply, rx) = mpsc::channel();
         let transfer = Arc::new(Transfer::default());
         let request = Request {
@@ -65,6 +64,14 @@ impl Request {
     ) -> bool {
         if old.connection_epoch != self.epoch || self.transfer.cancelled() {
             self.refuse();
+            return false;
+        }
+        if self
+            .change
+            .as_ref()
+            .is_some_and(|edit| !edit.applies_to(profile, old))
+        {
+            let _ = self.reply.send(Err("grbl.stale".into()));
             return false;
         }
         let read = |port: &mut T| -> Result<Snapshot, String> {

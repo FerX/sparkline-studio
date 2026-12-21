@@ -2865,6 +2865,35 @@ fn low_power_runtime_stop_after_m4_resets_once_and_never_replays() {
 }
 
 #[test]
+fn ctrl824_settings_write_is_refused_before_queueing_if_the_observed_family_changed() {
+    let mut runtime = RuntimeHandle::connect_virtual(profile()).unwrap();
+    wait_coordinates(&mut runtime);
+    let snapshot = runtime
+        .parameters(None)
+        .unwrap()
+        .rx
+        .recv_timeout(Duration::from_secs(5))
+        .unwrap()
+        .unwrap();
+    let mut draft = snapshot.values.clone();
+    draft.insert(3, "2".into());
+    let dir = tempfile::tempdir().unwrap();
+    let change = snapshot.backup(draft, dir.path()).unwrap();
+    // A prepared edit must not grant a different controller write access.
+    runtime
+        .status
+        .observation
+        .as_mut()
+        .unwrap()
+        .build
+        .fluidnc_laser = true;
+    assert_eq!(
+        runtime.parameters(Some(change)).err().as_deref(),
+        Some("grbl.stale")
+    );
+}
+
+#[test]
 fn grbl799_verified_backup_and_long_writes_close_the_old_session() {
     let mut runtime = RuntimeHandle::connect_virtual(profile()).unwrap();
     wait_coordinates(&mut runtime);

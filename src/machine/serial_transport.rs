@@ -1,6 +1,8 @@
 //! Explicitly opened blocking serial adapter. Construction is the only open point.
 
-use super::{MachineProfile, MachineTransport, TransportPoll};
+#[cfg(test)]
+use super::MachineProfile;
+use super::{profile::SerialConnection, MachineTransport, TransportPoll};
 use std::{
     io::{Read, Write},
     time::Duration,
@@ -78,11 +80,10 @@ pub fn available_serial_ports() -> Result<Vec<SerialPortChoice>, String> {
 
 impl SerialTransport {
     /// Opens a physical port. Call only from the user's explicit Connect action.
-    pub(crate) fn open(profile: &MachineProfile) -> Result<Self, super::cause::Cause> {
-        profile.validate()?;
-        let asserted = profile.control_lines == super::ControlLines::Asserted;
+    pub(super) fn open(serial: &SerialConnection) -> Result<Self, super::cause::Cause> {
+        let asserted = serial.control_lines == super::ControlLines::Asserted;
         // Without this Windows opens with DTR off while POSIX systems raise it.
-        let mut port = serialport::new(&profile.serial_port, profile.baud)
+        let mut port = serialport::new(&serial.port, serial.baud)
             .data_bits(serialport::DataBits::Eight)
             .parity(serialport::Parity::None)
             .stop_bits(serialport::StopBits::One)
@@ -90,7 +91,7 @@ impl SerialTransport {
             .timeout(Duration::from_millis(5))
             .dtr_on_open(asserted)
             .open()
-            .map_err(|e| super::port_error::open_error(&profile.serial_port, &e))?;
+            .map_err(|e| super::port_error::open_error(&serial.port, &e))?;
         // Some adapters lack these lines; the controller's answer decides.
         let _ = port.write_data_terminal_ready(asserted);
         let _ = port.write_request_to_send(asserted);
