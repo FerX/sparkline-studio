@@ -2165,6 +2165,7 @@ impl Studio {
                 };
                 self.paint_marquee(ctx, &painter);
                 self.paint_snap_feedback(&painter, rect);
+                self.paint_finding(&painter,rect);
                 if self.editing_pool.is_some() {
                     painter.text(rect.min + Vec2::new(14., 34.), Align2::LEFT_TOP,
                         super::localization::text(ctx, "unplaced.context"), FontId::proportional(12.), BLUE);

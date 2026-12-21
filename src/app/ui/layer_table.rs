@@ -10,6 +10,7 @@ use eframe::egui::{self, Align, Color32, Context, Layout, Response, Sense, Ui, V
 
 pub(super) struct Row {
     pub id: LayerId,
+    pub findings: Option<usize>,
     identity: String,
     color: [u8; 3],
     badge: String,
@@ -38,6 +39,7 @@ pub(super) struct Columns {
 pub(super) struct RowControls {
     pub interaction: Response,
     pub edit: bool,
+    pub inspect: bool,
     pub mode: Option<LayerMode>,
     pub output: Option<bool>,
     pub air: Option<bool>,
@@ -74,6 +76,7 @@ impl Row {
         };
         Self {
             id: layer.id,
+            findings: None,
             identity,
             color: layer.color,
             badge,
@@ -109,6 +112,35 @@ impl Row {
 
     fn controls(&self, ui: &mut Ui, columns: Columns, active: bool) -> RowControls {
         ui.spacing_mut().button_padding = Vec2::new(4., 3.);
+        let inspect = if let Some(count) = self.findings {
+            let size = Vec2::new(23., 22.);
+            if count == 0 {
+                ui.allocate_exact_size(size, Sense::hover());
+                false
+            } else {
+                let title = format!("{} · {count}", text(ui.ctx(), "verify.details"));
+                let label = if count > 99 {
+                    "99+".to_string()
+                } else {
+                    count.to_string()
+                };
+                let response = ui
+                    .add_sized(
+                        size,
+                        egui::Button::new(
+                            egui::RichText::new(label).strong().color(Color32::BLACK),
+                        )
+                        .fill(Color32::from_rgb(255, 191, 80)),
+                    )
+                    .on_hover_text(&title);
+                response
+                    .ctx
+                    .accesskit_node_builder(response.id, |node| node.set_label(title));
+                response.clicked()
+            }
+        } else {
+            false
+        };
         let badge = layers::palette_badge(
             ui,
             &self.badge,
@@ -170,6 +202,7 @@ impl Row {
             )
         });
         RowControls {
+            inspect,
             interaction: badge.union(mode).union(speed).union(power),
             edit,
             air: change_air,

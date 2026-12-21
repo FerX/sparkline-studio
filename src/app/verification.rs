@@ -7,10 +7,14 @@ use crate::processing::{
     Plan,
 };
 use std::sync::OnceLock;
+mod follow;
+use follow::{affects, Focus, Follow};
 
 #[derive(Default)]
 pub(super) struct Review {
     pub open: bool,
+    focus: Option<Focus>,
+    layer: Option<u64>,
     failed: Option<Failed>,
     start: Option<(Arc<Plan>, Option<u64>)>,
 }
@@ -62,6 +66,8 @@ impl Studio {
         self.verification = Review {
             open: true,
             start: None,
+            layer: None,
+            focus: None,
             failed: Some(Failed {
                 revision: self.revision,
                 job: self.doc.active_job,
@@ -110,6 +116,8 @@ impl Studio {
             open: true,
             start: Some((preview.plan.clone(), self.machine_action_epoch())),
             failed: None,
+            layer: None,
+            focus: None,
         };
         true
     }
@@ -245,6 +253,7 @@ impl Studio {
         };
         let title = text(ctx, "verify.title");
         let (mut close, mut confirm) = (false, false);
+        let mut navigation = None;
         let response =
             super::form_controls::named_dialog(ctx, egui::Id::new("check-job"), &title, |ui| {
                 ui.set_width((ctx.screen_rect().width() - 60.).clamp(280., 640.));
@@ -306,8 +315,55 @@ impl Studio {
                             ui.label(text(ctx, "verify.busy"));
                             return;
                         };
-                        for item in &r.rows {
+                        if self.daily.options.selected_only && !starting {
+                            ui.label(text(ctx, "verify.scope_change"));
+                        }
+                        for (index, item) in r.rows.iter().enumerate().filter(|(_, r)| {
+                            self.verification.layer.is_none_or(|id| affects(r, id))
+                        }) {
                             self.show_finding(ui, item);
+                            if starting {
+                                continue;
+                            }
+                            ui.push_id(index, |ui| {
+                                ui.horizontal_wrapped(|ui| {
+                                    if ui
+                                        .add_enabled(
+                                            self.editing_pool.is_none(),
+                                            egui::Button::new(text(
+                                                ctx,
+                                                if item.kind == Kind::Open {
+                                                    "verify.ends"
+                                                } else {
+                                                    "verify.show"
+                                                },
+                                            )),
+                                        )
+                                        .clicked()
+                                    {
+                                        navigation = Some((*item, Follow::Show));
+                                    }
+                                    if ui
+                                        .add_enabled(
+                                            self.can_select_finding(item),
+                                            egui::Button::new(text(ctx, "verify.select")),
+                                        )
+                                        .clicked()
+                                    {
+                                        navigation = Some((*item, Follow::Select));
+                                    }
+                                    if item.kind != Kind::Unassigned
+                                        && ui.button(text(ctx, "verify.layer")).clicked()
+                                    {
+                                        navigation = Some((
+                                            *item,
+                                            Follow::Layer(
+                                                self.verification.layer.unwrap_or(item.layer),
+                                            ),
+                                        ));
+                                    }
+                                })
+                            });
                         }
                         if r.truncated {
                             ui.label(text(ctx, "verify.limit"));
@@ -342,11 +398,14 @@ impl Studio {
                 });
             });
         if close || response.should_close() {
+            self.verification.layer = None;
             self.verification.open = false;
             self.verification.start = None;
             if pending {
                 self.verification = Default::default();
             }
+        } else if let Some((item, action)) = navigation {
+            self.follow_finding(ctx, item, action);
         } else if confirm && self.can_confirm_verified_start() {
             self.verification = Default::default();
             if !self.node_workbench_blocks_preparation(ctx) && !self.live_shape_blocks_output() {
@@ -354,4 +413,39 @@ impl Studio {
             }
         }
     }
+}
+
+#[test]
+fn verify807_show_is_navigation_only_and_select_is_explicit() {
+    let ctx = egui::Context::default();
+    let mut app = Studio::initialize(&ctx, false, None);
+    let a = app
+        .doc
+        .add("Same", Geometry::Rectangle, [10., 10.], [20., 20.]);
+    let b = app
+        .doc
+        .add("Same", Geometry::Rectangle, [10., 10.], [20., 20.]);
+    let c = app
+        .doc
+        .add("Same", Geometry::Rectangle, [70., 40.], [10., 10.]);
+    app.select_single(Some(c));
+    let before = app.doc.clone();
+    let proof = preview::calculate(app.doc.clone(), Arc::new(AtomicBool::new(false))).unwrap();
+    app.install_daily_preview(&ctx, proof, app.revision, None)
+        .unwrap();
+    let f = app.current_report().unwrap().rows[0];
+    assert_eq!(app.layer_findings(f.layer), 1);
+    app.follow_finding(&ctx, f, Follow::Show);
+    assert_eq!(app.selected_ids(), vec![c]);
+    assert!(app.fit_area.unwrap().contains(kurbo::Point::new(20., 20.)));
+    assert!(app.verification.focus.is_some());
+    app.follow_finding(&ctx, f, Follow::Select);
+    assert_eq!(app.selected_ids(), vec![a, b]);
+    assert_eq!(app.doc, before);
+    assert!(app.history.undo.is_empty());
+    app.revision += 1;
+    assert_eq!(app.layer_findings(f.layer), 0);
+    app.select_single(Some(c));
+    app.follow_finding(&ctx, f, Follow::Select);
+    assert_eq!(app.selected_ids(), vec![c]);
 }

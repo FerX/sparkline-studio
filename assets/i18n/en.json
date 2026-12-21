@@ -1,4 +1,10 @@
 {
+  "verify.show": "Show",
+  "verify.ends": "Show endpoints",
+  "verify.select": "Select",
+  "verify.layer": "Open layer",
+  "verify.details": "Show findings for this layer",
+  "verify.scope_change": "Selecting objects changes the output. Show keeps the current selection.",
   "verify.button": "Check",
   "verify.title": "Check job",
   "verify.busy": "Checking…",

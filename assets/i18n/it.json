@@ -1,4 +1,10 @@
 {
+  "verify.show": "Mostra",
+  "verify.ends": "Mostra estremi",
+  "verify.select": "Seleziona",
+  "verify.layer": "Apri livello",
+  "verify.details": "Mostra segnalazioni del livello",
+  "verify.scope_change": "Seleziona cambia gli oggetti da lavorare. Mostra conserva la selezione.",
   "verify.button": "Verifica",
   "verify.title": "Verifica lavorazione",
   "verify.busy": "Verifica…",

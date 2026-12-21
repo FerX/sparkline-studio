@@ -299,7 +299,7 @@ const FOCUS_MINIMUM_MM: f64 = 10.;
 impl Studio {
     /// Brings the view onto an area of the active Page, with a margin and a
     /// minimum size so that one point does not zoom without limit.
-    pub(super) fn frame_page_area(&mut self, area: kurbo::Rect) {
+    pub(in crate::app) fn frame_page_area(&mut self, area: kurbo::Rect) {
         let side = |length: f64| (length * 1.3).max(FOCUS_MINIMUM_MM);
         let (centre, width, height) = (area.center(), side(area.width()), side(area.height()));
         self.fit_area = Some(kurbo::Rect::from_center_size(centre, (width, height)));

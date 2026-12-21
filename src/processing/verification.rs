@@ -18,7 +18,7 @@ pub(crate) enum Kind {
     HiddenOutput,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Finding {
     pub layer: u64,
     pub object: u64,

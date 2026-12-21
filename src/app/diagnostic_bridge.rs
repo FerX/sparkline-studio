@@ -107,6 +107,7 @@ fn known_command(command: &str) -> bool {
             "resize"
                 | "preview"
                 | "verify"
+                | "verify_show"
                 | "close_preview"
                 | "fit"
                 | "cancel_capture"
@@ -260,6 +261,7 @@ impl Studio {
                 "status" | "document" => {}
                 "verify" => self
                     .prepare_daily_action(ctx, super::daily_processing::PreparationAction::Verify),
+                "verify_show" => self.inspect_first_finding(ctx),
                 "preview" => self.start_preview(ctx),
                 "close_preview" => self.close_preview(ctx),
                 "fit" => self.fit = true,

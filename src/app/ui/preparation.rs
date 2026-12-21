@@ -182,11 +182,18 @@ impl Studio {
         layer_table_height: f32,
         preparation_blocked: bool,
     ) {
-        let layers: Vec<_> = self
+        let mut layers: Vec<_> = self
             .doc
             .active_job_layers()
             .map(|layer| layer_table::Row::new(ctx, layer, self.displayed_layer_recipe(layer)))
             .collect();
+        let issues = self.current_report().is_some_and(|r| !r.rows.is_empty());
+        if issues {
+            for row in &mut layers {
+                row.findings = Some(self.layer_findings(row.id));
+            }
+        }
+        let mut inspect = None;
         let mut activate_layer = None;
         let mut edit_layer = None;
         let active_index = self
@@ -280,10 +287,12 @@ impl Studio {
                     // Reserve the same two-decimal readout for every row and zoom.
                     let power_width = column_width("99.99%".into(), egui::TextStyle::Body).max(40.);
                     let output_width = ui.spacing().interact_size.y.max(22.0);
-                    let gap = 5.;
+                    let gap = if issues { 2. } else { 5. };
+                    let extra = if issues { 23. + gap } else { 0. };
                     ui.spacing_mut().item_spacing.x = gap;
                     let gap_width = 5. * gap + if air { gap + output_width } else { 0. };
                     let mode_width = (content_width
+                        - extra
                         - palette_width
                         - speed_width
                         - power_width
@@ -292,7 +301,7 @@ impl Studio {
                         .max(50.0);
                     let header = ui.horizontal(|ui| {
                         ui.add_sized(
-                            [palette_width, 26.],
+                            [palette_width + extra, 26.],
                             egui::Label::new(layer_heading).truncate(),
                         );
                         ui.add_sized(
@@ -374,6 +383,9 @@ impl Studio {
                             for layer in layers {
                                 let id = layer.id;
                                 let row = layer.show(ui, columns, active == id);
+                                if row.inner.inspect {
+                                    inspect = Some(id);
+                                }
                                 if let Some(value) = row.inner.mode {
                                     change_mode = Some((id, value));
                                 }
@@ -490,6 +502,10 @@ impl Studio {
         }
         if delete_layer {
             self.request_layer_removal(ctx);
+        }
+        if let Some(id) = inspect {
+            self.review_layer(id);
+            return;
         }
         if let Some(id) = activate_layer {
             self.finish_edit();
