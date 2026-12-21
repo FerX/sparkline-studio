@@ -106,6 +106,7 @@ fn page_header_button(
     icon: &str,
     label: &str,
     enabled: bool,
+    ink: Color32,
 ) -> egui::Response {
     let mut child = ui.new_child(
         egui::UiBuilder::new()
@@ -113,7 +114,28 @@ fn page_header_button(
             .max_rect(rect),
     );
     child.set_clip_rect(child.clip_rect().intersect(clip));
-    super::icons::canvas_button(&mut child, icon, label, enabled, false, BLUE, rect.size())
+    super::icons::canvas_button(&mut child, icon, label, enabled, false, ink, rect.size())
+}
+
+pub(super) fn workspace_color(
+    visuals: &egui::Visuals,
+    choice: crate::preferences::WorkspaceBackground,
+) -> Color32 {
+    use crate::preferences::WorkspaceBackground::*;
+    match choice {
+        Theme if visuals.dark_mode => visuals.extreme_bg_color,
+        Theme | Light => WORKSPACE_BACKGROUND,
+        Graphite => Color32::from_rgb(40, 45, 52),
+    }
+}
+
+pub(super) fn page_ink(background: Color32, active: bool) -> Color32 {
+    match (background.g() < 128, active) {
+        (true, true) => super::ui::TOOL_BLUE,
+        (true, false) => Color32::from_gray(224),
+        (false, true) => Color32::from_rgb(0, 86, 125),
+        (false, false) => Color32::from_gray(76),
+    }
 }
 
 fn page_background(white_page: bool, visible: bool, workspace: Color32) -> Color32 {
@@ -929,11 +951,9 @@ impl Studio {
     }
 
     pub(super) fn canvas(&mut self, ctx: &egui::Context) {
-        let workspace_background = if ctx.style().visuals.dark_mode {
-            ctx.style().visuals.extreme_bg_color
-        } else {
-            WORKSPACE_BACKGROUND
-        };
+        let workspace_background =
+            workspace_color(&ctx.style().visuals, self.preferences.display.background);
+        let page_accent = page_ink(workspace_background, true);
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(workspace_background))
             .show(ctx, |ui| {
@@ -1080,13 +1100,13 @@ impl Studio {
                     let settings_label = super::localization::text_with(ctx, "canvas.page_settings",
                         &[("name", page_name.to_owned())]);
                     let fit = page_header_button(
-                        ui, frame.id, rect, fit, "fit-page", &fit_label, page_actions_available,
+                        ui, frame.id, rect, fit, "fit-page", &fit_label, page_actions_available,page_accent,
                     );
                     if fit.clicked() {
                         page_action = Some((frame.id, true));
                     }
                     let gear = page_header_button(
-                        ui, frame.id, rect, settings, "settings", &settings_label, page_actions_available,
+                        ui, frame.id, rect, settings, "settings", &settings_label, page_actions_available,page_accent,
                     );
                     if gear.clicked() { let _ = self.activate_page_from_canvas(frame.id); }
                     self.workspace_access_popup(ui, ctx, &gear, ("page-menu", frame.id), Some("workspace.active_page"));
@@ -1780,7 +1800,7 @@ impl Studio {
                         page_background(self.preferences.display.white_page, frame.visible, workspace_background),
                     );
                     let border = if frame.active {
-                        Stroke::new(1.6, BLUE)
+                        Stroke::new(1.6, page_accent)
                     } else if frame.visible {
                         Stroke::new(1.0, Color32::from_gray(168))
                     } else {
@@ -1793,7 +1813,7 @@ impl Studio {
                         .iter()
                         .find(|page| page.id == frame.id)
                         .map_or("Page", |page| page.name.as_str());
-                    let title_color = if frame.active { BLUE } else if ui.visuals().dark_mode { ui.visuals().text_color() } else { Color32::from_gray(100) };
+                    let title_color = page_ink(workspace_background,frame.active);
                     if let Some(band) = page_header_band(page_rect, &painted_frames, self.zoom) {
                         let reserved = if page_header_has_actions(band) { 2. * (band.height() + 2.) } else { 0. };
                         let mut title = egui::text::LayoutJob::simple_singleline(

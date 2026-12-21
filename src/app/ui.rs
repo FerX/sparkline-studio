@@ -133,6 +133,9 @@ pub(super) fn toolbar_action_tooltip(
 }
 
 pub(super) fn panel_fill(ctx: &egui::Context) -> Color32 {
+    if high_contrast(ctx) {
+        return ctx.style().visuals.panel_fill;
+    }
     if ctx.style().visuals.dark_mode {
         Color32::from_rgb(43, 47, 52)
     } else {
@@ -220,14 +223,27 @@ pub(super) fn apply_visual_preferences(ctx: &egui::Context, p: &crate::preferenc
             ThemePreference::Dark => egui::ThemePreference::Dark,
         };
     });
-    let dark = match p.display.theme {
-        ThemePreference::Dark => true,
-        ThemePreference::Light => false,
-        ThemePreference::System => ctx.system_theme().is_some_and(|t| t == egui::Theme::Dark),
-    };
-    set_theme(ctx, dark);
+    let strong = p.display.high_contrast;
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new("sparkline-high-contrast"), strong));
+    // Keep the custom palette when the operating system changes appearance.
+    for theme in [egui::Theme::Dark, egui::Theme::Light] {
+        ctx.set_visuals_of(theme, theme_visuals(theme == egui::Theme::Dark, strong));
+    }
 }
+
+pub(super) fn high_contrast(ctx: &egui::Context) -> bool {
+    ctx.data(|d| {
+        d.get_temp::<bool>(egui::Id::new("sparkline-high-contrast"))
+            .unwrap_or_default()
+    })
+}
+
+#[cfg(test)]
 fn set_theme(ctx: &egui::Context, dark: bool) {
+    ctx.set_visuals(theme_visuals(dark, false));
+}
+
+fn theme_visuals(dark: bool, strong: bool) -> egui::Visuals {
     let mut visuals = if dark {
         egui::Visuals::dark()
     } else {
@@ -250,9 +266,9 @@ fn set_theme(ctx: &egui::Context, dark: bool) {
         Color32::WHITE
     };
     let edge = if dark {
-        Color32::from_rgb(108, 114, 121)
+        Color32::from_rgb(139, 149, 160)
     } else {
-        Color32::from_rgb(196, 203, 208)
+        Color32::from_rgb(115, 123, 133)
     };
     // Solid widget parts (slider rails/check boxes) need their own contrast;
     // the weak fill below remains the neutral numeric/button field surface.
@@ -268,7 +284,6 @@ fn set_theme(ctx: &egui::Context, dark: bool) {
     };
     visuals.widgets.inactive.bg_stroke = Stroke::new(1., edge);
     visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(4);
-    visuals.widgets.hovered.bg_stroke = Stroke::new(1., BLUE);
     visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(4);
     visuals.widgets.active.corner_radius = egui::CornerRadius::same(4);
     if dark {
@@ -279,7 +294,58 @@ fn set_theme(ctx: &egui::Context, dark: bool) {
         visuals.widgets.open.fg_stroke.color = Color32::from_rgb(235, 237, 240);
     }
     visuals.extreme_bg_color = field;
-    ctx.set_visuals(visuals);
+    let focus = if dark {
+        TOOL_BLUE
+    } else {
+        super::form_controls::LIGHT_CONTROL_BLUE
+    };
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1., focus);
+    visuals.widgets.active.bg_stroke = Stroke::new(1.5, focus);
+    visuals.widgets.open.bg_stroke = visuals.widgets.active.bg_stroke;
+    if strong {
+        let (paper, ink, outline, tint, selection) = if dark {
+            (
+                Color32::from_gray(15),
+                Color32::WHITE,
+                Color32::from_gray(201),
+                Color32::from_rgb(16, 54, 76),
+                Color32::from_rgb(0, 81, 111),
+            )
+        } else {
+            (
+                Color32::WHITE,
+                Color32::BLACK,
+                Color32::from_gray(60),
+                Color32::from_rgb(205, 234, 244),
+                Color32::from_rgb(162, 219, 239),
+            )
+        };
+        visuals.panel_fill = paper;
+        visuals.window_fill = paper;
+        visuals.window_stroke = Stroke::new(1., outline);
+        visuals.extreme_bg_color = paper;
+        visuals.faint_bg_color = if dark {
+            Color32::from_gray(33)
+        } else {
+            Color32::from_gray(238)
+        };
+        visuals.selection.bg_fill = selection;
+        visuals.selection.stroke = Stroke::new(2., ink);
+        visuals.widgets.noninteractive.fg_stroke.color = ink;
+        visuals.widgets.noninteractive.bg_stroke = Stroke::new(1., outline);
+        let w = &mut visuals.widgets;
+        for state in [&mut w.active, &mut w.hovered, &mut w.open] {
+            state.fg_stroke.color = ink;
+            state.weak_bg_fill = tint;
+            state.bg_fill = tint;
+            state.bg_stroke = Stroke::new(2., focus);
+        }
+        w.inactive.fg_stroke.color = ink;
+        w.inactive.bg_stroke = Stroke::new(1.25, outline);
+        w.inactive.weak_bg_fill = visuals.faint_bg_color;
+        w.inactive.bg_fill = paper;
+    }
+    visuals
 }
 
 pub(super) fn header(ui: &mut egui::Ui, title: &str) {
@@ -1620,6 +1686,57 @@ mod tests {
         let first = luminance(first) + 0.05;
         let second = luminance(second) + 0.05;
         first.max(second) / first.min(second)
+    }
+
+    #[test]
+    fn contrast811_legacy_load_and_parallel_background_choice() {
+        use crate::preferences::{DisplayPreferences, WorkspaceBackground};
+        let old: DisplayPreferences = serde_json::from_str(r#"{"white_page":false}"#).unwrap();
+        assert_eq!(old.background, WorkspaceBackground::Theme);
+        assert!(!old.high_contrast && !old.white_page);
+        let mut p = crate::preferences::Preferences::default();
+        p.display.high_contrast = true;
+        for theme in [
+            crate::preferences::ThemePreference::Dark,
+            crate::preferences::ThemePreference::Light,
+        ] {
+            let ctx = egui::Context::default();
+            p.display.theme = theme;
+            for backdrop in [
+                WorkspaceBackground::Theme,
+                WorkspaceBackground::Light,
+                WorkspaceBackground::Graphite,
+            ] {
+                p.display.background = backdrop;
+                let b = serde_json::to_string(&p.display).unwrap();
+                assert_eq!(
+                    serde_json::from_str::<DisplayPreferences>(&b).unwrap(),
+                    p.display
+                );
+                apply_visual_preferences(&ctx, &p);
+                let v = ctx.style().visuals.clone();
+                assert_eq!(
+                    v.dark_mode,
+                    theme == crate::preferences::ThemePreference::Dark
+                );
+                assert!(contrast(v.text_color(), panel_fill(&ctx)) >= 7.);
+                for widget in [
+                    v.widgets.inactive,
+                    v.widgets.active,
+                    v.widgets.hovered,
+                    v.widgets.open,
+                ] {
+                    assert!(contrast(widget.text_color(), widget.weak_bg_fill) >= 7.);
+                    assert!(contrast(widget.bg_stroke.color, widget.weak_bg_fill) >= 3.);
+                }
+                let bg = super::super::canvas::workspace_color(&v, backdrop);
+                if backdrop != WorkspaceBackground::Theme {
+                    assert_eq!(luminance(bg) > 0.5, backdrop == WorkspaceBackground::Light);
+                }
+                assert!(contrast(bg, super::super::canvas::page_ink(bg, true)) >= 4.5);
+                assert!(contrast(bg, super::super::canvas::page_ink(bg, false)) >= 4.5);
+            }
+        }
     }
 
     #[test]

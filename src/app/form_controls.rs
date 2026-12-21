@@ -265,11 +265,21 @@ pub(super) fn focus_stroke(ui: &Ui) -> egui::Stroke {
     } else {
         LIGHT_CONTROL_BLUE
     };
-    egui::Stroke::new(1., color)
+    egui::Stroke::new(
+        if super::ui::high_contrast(ui.ctx()) {
+            2.
+        } else {
+            1.
+        },
+        color,
+    )
 }
 
 /// Apply inside groups of editable values. The parent owns structural borders.
 pub(super) fn outline_editable_controls(ui: &mut Ui) {
+    if super::ui::high_contrast(ui.ctx()) {
+        return;
+    }
     let focus = focus_stroke(ui);
     let visuals = ui.visuals_mut();
     let (resting, hovered) = if visuals.dark_mode {
@@ -287,6 +297,9 @@ pub(super) fn outline_editable_controls(ui: &mut Ui) {
 }
 
 pub(super) fn field_fill(ui: &Ui) -> Color32 {
+    if super::ui::high_contrast(ui.ctx()) {
+        return ui.visuals().extreme_bg_color;
+    }
     if ui.visuals().dark_mode {
         Color32::from_rgb(29, 32, 36)
     } else {

@@ -52,6 +52,7 @@ fn catalog() -> &'static [(Hit, String, String)] {
                     let info = match caption {
                         "settings_lbrn_page" => "lbrn lbrn2",
                         "settings_major_grid" => "griglia grid",
+                        "settings.background" => "graphite grafite sfondo piano",
                         "settings_appearance" => "theme tema dark light scuro chiaro",
                         "settings_navigation" => "scroll pan trackpad mouse",
                         "duplicate.settings" => "duplica duplicate offset",
@@ -74,7 +75,12 @@ fn catalog() -> &'static [(Hit, String, String)] {
             General,
             "settings_general",
             "top",
-            &["settings_language", "settings_appearance"],
+            &[
+                "settings_language",
+                "settings_appearance",
+                "settings.high_contrast",
+                "feedback.debug",
+            ],
         );
         group(
             General,
@@ -123,6 +129,7 @@ fn catalog() -> &'static [(Hit, String, String)] {
             &[
                 "settings_show_rulers",
                 "settings_show_grid",
+                "settings.background",
                 "settings_white_page",
                 "settings_image_colors",
                 "settings_file_fills",

@@ -17,6 +17,15 @@ pub const PREFERENCES_SCHEMA_VERSION: u32 = 1;
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
+pub enum WorkspaceBackground {
+    #[default]
+    Theme,
+    Light,
+    Graphite,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ThemePreference {
     #[default]
     System,
@@ -72,6 +81,8 @@ pub struct DisplayPreferences {
     pub grid_major_every: u8,
     /// Display-only Page fill. Geometry, export, Preview and machine output are unchanged.
     pub white_page: bool,
+    pub background: WorkspaceBackground,
+    pub high_contrast: bool,
     pub image_colors: bool,
     /// Display-only fills read from imported files. Off shows outlines only and
     /// clicks select on the outline; geometry, export, Preview and output are unchanged.
@@ -99,6 +110,8 @@ impl Default for DisplayPreferences {
             grid_contrast: 30,
             grid_major_every: 5,
             white_page: true,
+            background: WorkspaceBackground::Theme,
+            high_contrast: false,
             image_colors: true,
             file_fills: true,
             engraving_areas: false,

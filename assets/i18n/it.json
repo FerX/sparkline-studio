@@ -1,4 +1,9 @@
 {
+  "settings.high_contrast": "Controlli ad alto contrasto",
+  "settings.background": "Sfondo del piano",
+  "settings.background.theme": "Segui tema",
+  "settings.background.light": "Chiaro",
+  "settings.background.graphite": "Grafite",
   "settings.search": "Cerca nelle impostazioni",
   "settings.search.clear": "Cancella ricerca",
   "settings.search.empty": "Nessuna impostazione trovata",

@@ -416,6 +416,10 @@ fn general_settings(ui: &mut egui::Ui, preferences: &mut Preferences, target: Op
             });
         super::form_controls::finish_combo_choice(selector, caption, &value);
     });
+    ui.checkbox(
+        &mut preferences.display.high_contrast,
+        tr(language, "settings.high_contrast"),
+    );
     ui.checkbox(&mut preferences.debug_mode, tr(language, "feedback.debug"));
     note(ui, tr(language, "feedback.debug_help"));
     ui.separator();
@@ -747,6 +751,7 @@ fn display_settings(ui: &mut egui::Ui, preferences: &mut Preferences, target: Op
         "settings_interface_zoom",
         "settings_grid_contrast",
         "settings_major_grid",
+        "settings.background",
     ]
     .map(|key| tr(language, key));
     let label_width =
@@ -798,6 +803,44 @@ fn display_settings(ui: &mut egui::Ui, preferences: &mut Preferences, target: Op
         tr(language, "settings_show_grid"),
     );
     note(ui, tr(language, "settings_show_grid_help"));
+    use crate::preferences::WorkspaceBackground;
+    let backgrounds = [
+        (WorkspaceBackground::Theme, "settings.background.theme"),
+        (WorkspaceBackground::Light, "settings.background.light"),
+        (
+            WorkspaceBackground::Graphite,
+            "settings.background.graphite",
+        ),
+    ];
+    field_row(
+        ui,
+        label_width,
+        &tr(language, "settings.background"),
+        |ui, caption| {
+            let current = backgrounds
+                .iter()
+                .find(|(k, _)| *k == preferences.display.background)
+                .unwrap();
+            let value = tr(language, current.1);
+            let selector = egui::ComboBox::from_id_salt("drawing-background")
+                .width(CHOICE_WIDTH)
+                .selected_text(&value)
+                .show_ui(ui, |ui| {
+                    let mut changed = false;
+                    for (background, label) in backgrounds {
+                        changed |= ui
+                            .selectable_value(
+                                &mut preferences.display.background,
+                                background,
+                                tr(language, label),
+                            )
+                            .clicked();
+                    }
+                    changed
+                });
+            super::form_controls::finish_combo_choice(selector, caption, &value);
+        },
+    );
     ui.checkbox(
         &mut preferences.display.white_page,
         tr(language, "settings_white_page"),
