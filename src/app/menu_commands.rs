@@ -51,6 +51,9 @@ pub(super) struct NativeMenuKey {
 }
 
 impl Studio {
+    pub(super) fn page_navigation_allowed(&self, ctx: &egui::Context) -> bool {
+        self.document_actions_admitted(self.command_input(ctx))
+    }
     pub(super) fn menu_modal_open(&self) -> bool {
         self.pdf_export.active()
             || self.chat_owns_project_input()

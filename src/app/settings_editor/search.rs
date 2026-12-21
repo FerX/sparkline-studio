@@ -127,6 +127,12 @@ fn catalog() -> &'static [(Hit, String, String)] {
             "settings_display",
             "ui_review.canvas",
             &[
+                "focus.single",
+                "focus.save",
+                "focus.compat",
+                "focus.position",
+                "focus.top",
+                "focus.bottom",
                 "settings_show_rulers",
                 "settings_show_grid",
                 "settings.background",

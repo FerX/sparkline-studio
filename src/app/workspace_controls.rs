@@ -36,6 +36,21 @@ impl Studio {
         let Some(section) = snapshot.sections.iter().find(|s| s.key == "workspace") else {
             return;
         };
+        if section_key.is_none() {
+            let mut active = self.preferences.display.single_page;
+            let enabled = self.page_navigation_allowed(ctx);
+            if ui
+                .add_enabled(
+                    enabled,
+                    egui::Checkbox::new(&mut active, localization::text(ctx, "focus.single")),
+                )
+                .changed()
+            {
+                self.set_single_page(ctx, active);
+                ui.close_menu();
+            }
+            ui.separator();
+        }
         let items = match section_key {
             Some(key) => section
                 .items

@@ -97,6 +97,7 @@ mod numeric_transforms;
 mod object_tree;
 mod optimization;
 mod optimization_editor;
+mod page_focus;
 mod pages;
 mod panel_tabs;
 mod path_editing_editor;
@@ -287,6 +288,7 @@ pub(crate) struct Studio {
     conic: Option<conic_tools::Session>,
     live_shapes: live_shapes::State,
     zoom: f32,
+    page_focus: page_focus::Focus,
     page_views: HashMap<crate::document::PageId, navigation::PageView>,
     canvas_interface_zoom: f32,
     view_zoom_rect: Option<egui::Rect>,
@@ -555,6 +557,7 @@ impl Studio {
             live_shapes: Default::default(),
             drawing_edit_pose: None,
             zoom: 1.,
+            page_focus: Default::default(),
             page_views: Default::default(),
             canvas_interface_zoom: ctx.zoom_factor(),
             view_zoom_rect: None,
@@ -952,8 +955,9 @@ impl Studio {
             .bounds(self.revision, object)
     }
     fn changed(&mut self) {
-        if !self.page_views.is_empty() {
+        if !self.page_views.is_empty() || !self.page_focus.other.is_empty() {
             let pages: BTreeSet<_> = self.doc.pages.iter().map(|p| p.id).collect();
+            self.page_focus.other.retain(|id, _| pages.contains(id));
             self.page_views.retain(|id, _| pages.contains(id));
         }
         self.cad.cancel();

@@ -7,7 +7,7 @@
 use crate::{
     document::Document,
     lbrn_import::PageFormat,
-    project_storage::{self, LoadedProject, ProjectSource, SaveReceipt},
+    project_storage::{self, LoadedProject, SaveReceipt},
 };
 use eframe::egui;
 use std::{
@@ -112,7 +112,7 @@ enum Request {
         snapshot: Box<Document>,
         revision: u64,
         target: PathBuf,
-        source: Option<ProjectSource>,
+        metadata: project_storage::Metadata,
         continuation: Option<Continuation>,
     },
 }
@@ -238,19 +238,36 @@ impl ProjectIoController {
         });
     }
 
+    #[cfg(test)]
     pub(super) fn request_save(
         &mut self,
         snapshot: Document,
         revision: u64,
         target: PathBuf,
-        source: Option<ProjectSource>,
+        source: Option<crate::project_storage::ProjectSource>,
+        continuation: Option<Continuation>,
+    ) {
+        self.request_save_with_metadata(
+            snapshot,
+            revision,
+            target,
+            source.map(|s| s.metadata).unwrap_or_default(),
+            continuation,
+        );
+    }
+    pub(super) fn request_save_with_metadata(
+        &mut self,
+        snapshot: Document,
+        revision: u64,
+        target: PathBuf,
+        metadata: project_storage::Metadata,
         continuation: Option<Continuation>,
     ) {
         self.submit(Request::Save {
             snapshot: Box::new(snapshot),
             revision,
             target,
-            source,
+            metadata,
             continuation,
         });
     }
@@ -452,11 +469,15 @@ impl ProjectIoController {
                     snapshot,
                     revision,
                     target,
-                    source,
+                    metadata,
                     continuation,
                 } => {
-                    let result =
-                        project_storage::save(&snapshot, &target, source.as_ref(), &worker_cancel);
+                    let result = project_storage::save_with_metadata(
+                        &snapshot,
+                        &target,
+                        metadata,
+                        &worker_cancel,
+                    );
                     WorkerResult::Save {
                         revision,
                         continuation,
@@ -797,7 +818,8 @@ mod tests {
             Document::demo(),
             2,
             target.clone(),
-            Some(ProjectSource {
+            Some(crate::project_storage::ProjectSource {
+                metadata: Default::default(),
                 path: target.clone(),
                 format: ProjectFormat::LegacyJson(1),
             }),
@@ -866,7 +888,8 @@ mod tests {
     fn cancelling_finished_but_unpolled_open_never_adopts_it() {
         let loaded = LoadedProject {
             document: Document::demo(),
-            source: ProjectSource {
+            source: crate::project_storage::ProjectSource {
+                metadata: Default::default(),
                 path: PathBuf::from("finished.spark"),
                 format: ProjectFormat::Container5,
             },

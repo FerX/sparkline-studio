@@ -795,6 +795,28 @@ fn display_settings(ui: &mut egui::Ui, preferences: &mut Preferences, target: Op
     search::anchor(ui, target, "ui_review.canvas");
     section_title(ui, tr(language, "ui_review.canvas"));
     ui.checkbox(
+        &mut preferences.display.single_page,
+        tr(language, "focus.single"),
+    );
+    ui.checkbox(
+        &mut preferences.display.save_page_views,
+        tr(language, "focus.save"),
+    );
+    note(ui, tr(language, "focus.compat"));
+    ui.horizontal_wrapped(|ui| {
+        ui.label(tr(language, "focus.position"));
+        ui.selectable_value(
+            &mut preferences.display.page_bar_bottom,
+            false,
+            tr(language, "focus.top"),
+        );
+        ui.selectable_value(
+            &mut preferences.display.page_bar_bottom,
+            true,
+            tr(language, "focus.bottom"),
+        );
+    });
+    ui.checkbox(
         &mut preferences.display.rulers_visible,
         tr(language, "settings_show_rulers"),
     );

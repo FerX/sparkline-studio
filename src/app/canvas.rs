@@ -958,7 +958,8 @@ impl Studio {
             .show(ctx, |ui| {
                 let input_owned = self.chat_owns_project_input();
                 if input_owned { ui.disable(); }
-                let outer = ui.available_rect_before_wrap();
+                let changed_view = self.sync_page_focus();
+                let outer = self.page_strip(ui, ui.available_rect_before_wrap());
                 let rect = super::canvas_rulers::content_rect(outer, self.preferences.display.rulers_visible);
                 if self.view_zoom_rect.map(|previous| previous.size()) != Some(rect.size()) {
                     ctx.request_repaint();
@@ -978,6 +979,7 @@ impl Studio {
                 }
                 self.canvas_interface_zoom = interface_zoom;
                 self.view_zoom_rect = Some(rect);
+                if changed_view || self.page_focus.restore { self.page_focus.restore = false; self.recall_page_view(); }
                 // Keep the last Fit reference stable when only the secondary rail changes.
                 // Genuine window/panel resizing still updates it; an explicit Fit uses the
                 // actual available canvas, so Fit continues to mean 100%.
@@ -994,7 +996,7 @@ impl Studio {
                 ctx.data_mut(|data| data.insert_temp(egui::Id::new("artwork-canvas-focus"), response.id));
                 let painter = ui.painter_at(rect);
                 ctx.data_mut(|data| data.insert_temp(egui::Id::new(DISPLAY_WARNING), 0_u8));
-                let mut workspace = crate::workspace_canvas::WorkspaceLayout::from_document(&self.doc);
+                let mut workspace = self.visible_workspace();
                 // Discarded layout passes receive no new events even though response
                 // click state can still describe the preceding pass. Mutations are
                 // therefore tied to events delivered to this exact pass.
@@ -1023,6 +1025,7 @@ impl Studio {
                         &mut self.pan_last, &mut camera.1);
                     if (self.zoom, self.offset) != camera {
                         (self.zoom, self.offset) = camera;
+                        self.constrain_page(workspace.active(), rect);
                         ctx.request_repaint();
                     }
                 }
@@ -1081,12 +1084,14 @@ impl Studio {
                     }
                     self.fit = false;
                 }
+                self.constrain_page(workspace.active(), rect);
                 if let Some(frame)=workspace.active(){self.remember_page_view(frame);}
                 let workspace_frames: Vec<_> = workspace.frames().iter().map(|f| (f.id, screen_rect(f.rect(), rect, self.offset, self.zoom))).collect();
-                let mut page_control_rects = self.canvas_job_controls(ui, ctx, rect, &workspace_frames);
+                let mut page_control_rects = if self.page_focus.active { Vec::new() } else { self.canvas_job_controls(ui, ctx, rect, &workspace_frames) };
                 let page_actions_available = !self.menu_modal_open();
                 let mut page_action = None;
                 for frame in workspace.frames() {
+                    if self.page_focus.active { break; }
                     let page_rect = screen_rect(frame.rect(), rect, self.offset, self.zoom);
                     let Some(band) = page_header_band(page_rect, &workspace_frames, self.zoom)
                         .filter(|band| band.intersects(rect) && page_header_has_actions(*band)) else { continue; };
@@ -1118,7 +1123,7 @@ impl Studio {
                     } else {
                         self.open_page_settings_from_canvas(page_id);
                     }
-                    workspace = crate::workspace_canvas::WorkspaceLayout::from_document(&self.doc);
+                    workspace = self.visible_workspace();
                 }
                 if response.hovered() {
                     if let Some(pointer) = ctx.pointer_hover_pos().filter(|p|
@@ -1129,6 +1134,7 @@ impl Studio {
                             self.preferences.display.scroll_navigation, pointer, rect,
                             &mut camera, [0.05, 50.]) {
                             (self.zoom, self.offset) = camera;
+                            self.constrain_page(workspace.active(), rect);
                             ctx.request_repaint();
                             self.snap_feedback = None;
                         }
@@ -1204,7 +1210,7 @@ impl Studio {
                                             continue;
                                         }
                                         self.content_placement = kind;
-                                        workspace = crate::workspace_canvas::WorkspaceLayout::from_document(&self.doc);
+                                        workspace = self.visible_workspace();
                                         let local = self.world(*pos, rect);
                                         let anchor = self.snap_result_with_control(local, super::snap_modifier::held(*modifiers))
                                             .map_or(local, |snap| [snap.point.x, snap.point.y]);
@@ -1282,7 +1288,7 @@ impl Studio {
                                     && !self.laser_targeting_active()
                                 {
                                     let workspace_point = self.workspace_point(pos, rect);
-                                    let pool_hit = if self.tool == Tool::Select
+                                    let pool_hit = if !self.page_focus.active && self.tool == Tool::Select
                                         && (self.editing_pool.is_some_and(|job|
                                             self.hit_at_location(crate::document::ArtworkLocation::Unplaced { unplaced_job: job },
                                                 [workspace_point.x, workspace_point.y]).is_some())
@@ -1310,7 +1316,7 @@ impl Studio {
                                             if matches!(drawing_tool, Tool::Cad | Tool::Rectangle | Tool::Circle | Tool::Ellipse) {
                                                 self.tool = drawing_tool;
                                             }
-                                            workspace = crate::workspace_canvas::WorkspaceLayout::from_document(&self.doc);
+                                            workspace = self.visible_workspace();
                                         }
                                     }
                                 }
@@ -1479,6 +1485,7 @@ impl Studio {
                                     self.move_symbol_preview(point);
                                 } else if let Some(last) = self.pan_last {
                                     self.offset += pos - last;
+                                    self.constrain_page(workspace.active(), rect);
                                     self.pan_last = Some(pos);
                                 } else if let Some(mut marquee) = marquee_state(ctx) {
                                     if !marquee_context_is_current(
@@ -1589,7 +1596,7 @@ impl Studio {
                                             .then(|| workspace.page_at(self.workspace_point(pos, rect)))
                                             .flatten().filter(|frame| frame.visible).map(|frame| frame.id);
                                         self.finish_artwork_drag(ctx, drop_page);
-                                        if workspace.active().map(|frame| frame.id) != Some(self.doc.active_page) {
+                                        if !self.page_focus.active && workspace.active().map(|frame| frame.id) != Some(self.doc.active_page) {
                                             workspace = crate::workspace_canvas::WorkspaceLayout::from_document(&self.doc);
                                         }
                                         self.finish_primitive_drag();
@@ -1778,6 +1785,7 @@ impl Studio {
                     self.advance_selector_click(ctx);
                 }
                 let active_frame = workspace.active();
+                self.constrain_page(active_frame, rect);
                 let page = active_frame.map_or(rect, |frame| {
                     screen_rect(frame.rect(), rect, self.offset, self.zoom)
                 });
@@ -1806,6 +1814,7 @@ impl Studio {
                         Stroke::new(1.0, Color32::from_gray(145))
                     };
                     painter.rect_stroke(page_rect, 0., border, StrokeKind::Outside);
+                    if self.page_focus.active { continue; }
                     let page_name = self
                         .doc
                         .pages
@@ -1963,6 +1972,7 @@ impl Studio {
                     observation::ArtworkLoopSample::begin(self.geometry_reads.borrow().stats())
                 });
                 for source in self.doc.objects.iter().filter(|o| self.doc.artwork_visible(o) || o.is_no_go()) {
+                    if self.page_focus.active && !source.location.is_page(self.doc.active_page) { continue; }
                     let draft = cubic_preview.as_ref().or(live_shape).filter(|object| object.id == source.id);
                     let o = draft.unwrap_or(source);
                     if self.node_workbench_hides_artwork(o.id) || self.text_editor_hides(o.id) { continue; }

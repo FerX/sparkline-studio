@@ -108,11 +108,16 @@ impl Studio {
                 .save_file()
         };
         if let Some(target) = target {
-            self.project_io.request_save(
+            if self.preferences.display.save_page_views {
+                if let Some(frame) = self.visible_workspace().active() {
+                    self.remember_page_view(frame);
+                }
+            }
+            self.project_io.request_save_with_metadata(
                 self.doc.clone(),
                 self.revision,
                 target,
-                self.project_source.clone(),
+                self.project_metadata(),
                 continuation,
             );
             self.notice = self.notice_text("project.notice.saving");
@@ -308,10 +313,12 @@ impl Studio {
         self.snap = document.snapping.enabled;
         self.doc = document;
         self.page_views.clear();
+        self.page_focus = Default::default();
         self.geometry_reads.borrow_mut().clear();
         self.saved = self.doc.clone();
         self.path = source.as_ref().map(|source| source.path.clone());
         self.project_source = source;
+        self.restore_page_metadata();
         self.history = History::default();
         self.select_single(None);
         self.textures.clear();
@@ -540,6 +547,7 @@ mod tests {
         legacy.version = 3;
         let original = path("protected-original");
         let source = crate::project_storage::ProjectSource {
+            metadata: Default::default(),
             path: original.clone(),
             format: crate::project_storage::ProjectFormat::LegacyJson(3),
         };
@@ -578,6 +586,7 @@ mod tests {
         older.version = crate::document::CURRENT_VERSION - 1;
         crate::project_storage::save(&older, &original, None, &AtomicBool::new(false)).unwrap();
         let source = crate::project_storage::ProjectSource {
+            metadata: Default::default(),
             path: original.clone(),
             format: crate::project_storage::ProjectFormat::Container5Legacy(older.version),
         };

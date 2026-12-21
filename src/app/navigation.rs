@@ -354,8 +354,8 @@ mod tests {
 /// Captured in Page millimetres and UI-scale-independent screen units.
 #[derive(Clone, Copy)]
 pub(super) struct PageView {
-    center: kurbo::Point,
-    scale: f32,
+    pub(super) center: kurbo::Point,
+    pub(super) scale: f32,
 }
 
 impl super::Studio {

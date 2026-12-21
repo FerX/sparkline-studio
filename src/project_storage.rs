@@ -41,8 +41,12 @@ pub enum ProjectFormat {
     LegacyJson(u32),
 }
 
+/// Inert, versioned presentation data. Never used to interpret artwork or output.
+pub type Metadata = BTreeMap<String, serde_json::Value>;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProjectSource {
+    pub metadata: Metadata,
     pub path: PathBuf,
     pub format: ProjectFormat,
 }
@@ -127,6 +131,8 @@ struct AssetDescriptor {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Manifest {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    metadata: Metadata,
     container_version: u32,
     document_schema: u32,
     document: Document,
@@ -218,6 +224,7 @@ pub fn load(path: &Path, cancel: &AtomicBool) -> Result<LoadedProject, String> {
         source: ProjectSource {
             path: absolute_path(path),
             format: ProjectFormat::LegacyJson(document.version),
+            metadata: Metadata::new(),
         },
         document,
     })
@@ -274,14 +281,40 @@ pub(crate) fn stage_save(
 pub(crate) fn stage_save_reviewed(
     document: &Document,
     destination: crate::plan_export::DestinationReview,
-    _source: Option<&ProjectSource>,
+    source: Option<&ProjectSource>,
+    cancel: &AtomicBool,
+) -> Result<StagedProjectSave, String> {
+    stage_with_metadata(
+        document,
+        destination,
+        source.map(|s| s.metadata.clone()).unwrap_or_default(),
+        cancel,
+    )
+}
+
+pub(crate) fn save_with_metadata(
+    document: &Document,
+    target: &Path,
+    metadata: Metadata,
+    cancel: &AtomicBool,
+) -> Result<SaveReceipt, String> {
+    checkpoint(cancel)?;
+    let destination = crate::plan_export::DestinationReview::capture(absolute_path(target), true)?;
+    stage_with_metadata(document, destination, metadata, cancel)?.publish(cancel)
+}
+
+fn stage_with_metadata(
+    document: &Document,
+    destination: crate::plan_export::DestinationReview,
+    metadata: Metadata,
     cancel: &AtomicBool,
 ) -> Result<StagedProjectSave, String> {
     checkpoint(cancel)?;
     destination.validate_current()?;
     let target = destination.target();
     let canonical = document.canonical_container_copy()?;
-    let (manifest, assets) = build_manifest(&canonical)?;
+    let (mut manifest, assets) = build_manifest(&canonical)?;
+    manifest.metadata = metadata;
     let manifest_bytes = serde_json::to_vec(&manifest).map_err(|error| error.to_string())?;
     if manifest_bytes.len() as u64 > MAX_MANIFEST_BYTES {
         return Err("Project manifest exceeds 64 MiB".into());
@@ -291,7 +324,7 @@ pub(crate) fn stage_save_reviewed(
     let result = write_container(&temp, &manifest_bytes, &assets, cancel).and_then(|written| {
         checkpoint(cancel)?;
         let verified = load_container(&temp, cancel)?;
-        if verified.document != canonical {
+        if verified.document != canonical || verified.source.metadata != manifest.metadata {
             return Err(
                 "Written project verification did not reproduce the source document".into(),
             );
@@ -307,6 +340,7 @@ pub(crate) fn stage_save_reviewed(
         source: ProjectSource {
             path: absolute_path(target),
             format: ProjectFormat::Container5,
+            metadata: verified.source.metadata,
         },
         document: verified.document,
         manifest_bytes: manifest_bytes.len() as u64,
@@ -365,6 +399,7 @@ fn build_manifest(document: &Document) -> Result<(Manifest, Vec<PendingAsset>), 
         .collect();
     Ok((
         Manifest {
+            metadata: Metadata::new(),
             container_version: CONTAINER_VERSION,
             document_schema: document.version,
             document: stripped,
@@ -748,6 +783,7 @@ fn load_container(path: &Path, cancel: &AtomicBool) -> Result<LoadedProject, Str
         document: manifest.document,
         source: ProjectSource {
             path: absolute_path(path),
+            metadata: manifest.metadata,
             format: if document_schema == CURRENT_VERSION {
                 ProjectFormat::Container5
             } else {

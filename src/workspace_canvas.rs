@@ -56,6 +56,14 @@ pub struct WorkspaceLayout {
 }
 
 impl WorkspaceLayout {
+    pub fn for_view(document: &Document, single: bool) -> Self {
+        let mut layout = Self::from_document(document);
+        if single {
+            layout.frames.retain(|frame| frame.active);
+        }
+        layout
+    }
+
     pub fn from_document(document: &Document) -> Self {
         Self {
             frames: document
