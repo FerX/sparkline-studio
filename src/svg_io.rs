@@ -7,6 +7,7 @@ mod export;
 mod export_tests;
 mod generated;
 pub use content::{FontLookup, SvgFont};
+pub(crate) use generated::tile_ops;
 mod groups;
 mod own_page;
 pub use own_page::{adopt_on_active_page, adopt_on_own_page};

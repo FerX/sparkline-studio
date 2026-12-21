@@ -3076,3 +3076,63 @@ fn motifs812_limits_cancellation_topology_and_legacy_serialization() {
     s.cross_hatch = true;
     assert!(s.validate().is_err());
 }
+
+#[test]
+fn svg813_loads_normalized_curves_and_reopens_without_the_file() {
+    use crate::fill::{pattern::SvgTile, FillMethod};
+    let temp = tempfile::tempdir().unwrap();
+    let file = temp.path().join("private-path.svg");
+    let project = temp.path().join("embedded.spark");
+    let bytes=br#"<svg viewBox="-10 0 20 10"><g transform="translate(-8 0)" stroke="blue" fill="none"><path d="M0 5 C5 0 10 10 16 5"/><line x1="6" y1="0" x2="6" y2="10"/></g></svg>"#;
+    std::fs::write(&file, bytes).unwrap();
+    let cancel = AtomicBool::new(false);
+    let source = SvgTile::read(&file, &cancel).unwrap();
+    let mut doc = filled(LayerMode::Fill, 1, true);
+    update_layer(&mut doc, 0, |s| {
+        s.fill.method = FillMethod::Pattern;
+        s.fill.pattern.svg = Some(source);
+    });
+    let plan = prepare(&doc, &cancel, |_, _| {}).unwrap();
+    assert_export_matches_plan(&plan);
+    crate::project_storage::save(&doc, &project, None, &cancel).unwrap();
+    std::fs::remove_file(file).unwrap();
+    let saved = std::fs::read(&project).unwrap();
+    for word in ["<svg", "private-path"] {
+        assert!(!saved.windows(word.len()).any(|x| x == word.as_bytes()));
+    }
+    let copy = crate::project_storage::load(&project, &cancel).unwrap();
+    assert_eq!(copy.document, doc);
+    assert_same_plan(&plan, &prepare(&copy.document, &cancel, |_, _| {}).unwrap());
+}
+
+#[test]
+fn svg813_fails_closed_for_ambiguous_disabled_and_remote_content() {
+    use crate::fill::pattern::SvgTile;
+    let cancel = AtomicBool::new(false);
+    for body in [
+        "",
+        "<image href='file:///missing'/>",
+        "<script/>",
+        "<path d='M1 1L11 7'/>",
+        "<path d='M1 1L5 5' display='none'/>",
+        "<rect width='2' height='2' onclick='x'/>",
+        "<g><use href='#x'/></g>",
+        "<path d='M1 2L5 9' fill='url(http://example.invalid)'/>",
+        "<line x1='0' x2='5'/>",
+        "<path d='M1 0L1 0'/>",
+    ] {
+        let text = format!("<svg viewBox='0 0 10 10'>{body}</svg>");
+        assert!(SvgTile::parse(text.as_bytes(), &cancel).is_err(), "{body}");
+    }
+    for text in [
+        "<svg/>",
+        "<!DOCTYPE svg [<!ENTITY x 'test'>]><svg viewBox='0 0 10 10'><path d='M1 1L2 2'/></svg>",
+    ] {
+        assert!(SvgTile::parse(text.as_bytes(), &cancel).is_err());
+    }
+    let text = "<svg viewBox='0 0 10 10'><path d='M1 1L5 5'/></svg>";
+    assert!(SvgTile::parse(text.as_bytes(), &AtomicBool::new(true)).is_err());
+    assert!(SvgTile::parse(&vec![0; 262145], &cancel).is_err());
+    assert!(serde_json::from_str::<SvgTile>(r#"[{"M":[0,0]},{"L":[30,1]}]"#).is_err());
+    assert!(serde_json::from_str::<SvgTile>(r#"[{"L":[0,0]},{"M":[1,1]}]"#).is_err());
+}

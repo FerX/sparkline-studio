@@ -1,4 +1,10 @@
 {
+  "motif.import": "Carica SVG…",
+  "motif.changed": "La fase è cambiata.",
+  "motif.embedded": "SVG incorporato · comandi",
+  "motif.reading": "Lettura SVG…",
+  "motif.refused": "Tessera non utilizzabile. Il motivo precedente è rimasto invariato.",
+  "motif.requirements": "SVG vettoriale con viewBox, massimo 256 KiB e 4096 comandi. La tessera mantiene le proporzioni del viewBox. Si usano solo i contorni. Sono esclusi testo, immagini, script e collegamenti esterni.",
   "motif.method": "Motivo",
   "motif.size": "Lato tessera",
   "motif.help": "Ripetizione dall’origine della pagina. Controlla i tratti ritagliati in Anteprima.",

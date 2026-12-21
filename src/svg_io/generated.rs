@@ -226,6 +226,33 @@ pub(super) fn parse(
     tolerance: f64,
     cancel: &AtomicBool,
 ) -> Result<ParsedImport, String> {
+    parse_inner(bytes, tolerance, cancel, false)
+}
+
+/// Dedicated tiles ignore the physical viewport: the phase controls its size.
+/// The existing strict walker never resolves links, CSS files or external images.
+pub(crate) fn tile_ops(bytes: &[u8], cancel: &AtomicBool) -> Result<Vec<Op>, String> {
+    let parsed = parse_inner(bytes, 1e-7, cancel, true)?;
+    let mut ops = Vec::new();
+    for p in parsed.paths {
+        stop(cancel)?;
+        if !p.visible {
+            return Err("Hidden or unpainted SVG strokes are not supported".into());
+        }
+        if ops.len() + p.ops.len() > 4096 {
+            return Err("SVG tile exceeds 4096 path operations".into());
+        }
+        ops.extend(p.ops);
+    }
+    Ok(ops)
+}
+
+fn parse_inner(
+    bytes: &[u8],
+    tolerance: f64,
+    cancel: &AtomicBool,
+    tile: bool,
+) -> Result<ParsedImport, String> {
     stop(cancel)?;
     if bytes.len() > MAX_SVG_BYTES {
         return Err("SVG exceeds native source resources".into());
@@ -234,6 +261,9 @@ pub(super) fn parse(
         return Err("SVG curve tolerance must be 0.00000001..=0.1 mm".into());
     }
     let text = std::str::from_utf8(bytes).map_err(|_| "SVG source must be UTF-8")?;
+    if tile && text.contains("<!DOCTYPE") {
+        return Err("SVG tile document types are not supported".into());
+    }
     let xml = roxmltree::Document::parse(text).map_err(|e| e.to_string())?;
     let root = xml.root_element();
     if root.tag_name().name() != "svg" {
@@ -257,16 +287,33 @@ pub(super) fn parse(
             }
         }
     }
-    let size = [
-        millimetres(
-            root.attribute("width")
-                .ok_or("SVG physical width required")?,
-        )?,
-        millimetres(
-            root.attribute("height")
-                .ok_or("SVG physical height required")?,
-        )?,
-    ];
+    if tile
+        && xml.descendants().any(|n| {
+            n.is_pi()
+                || n.attributes().any(|a| a.namespace().is_some())
+                || n.is_text()
+                    && n.text().is_some_and(|s| !s.trim().is_empty())
+                    && !n
+                        .parent_element()
+                        .is_some_and(|p| matches!(p.tag_name().name(), "title" | "desc"))
+        })
+    {
+        return Err("SVG tile contains unsupported content".into());
+    }
+    let size = if tile {
+        [1., 1.]
+    } else {
+        [
+            millimetres(
+                root.attribute("width")
+                    .ok_or("SVG physical width required")?,
+            )?,
+            millimetres(
+                root.attribute("height")
+                    .ok_or("SVG physical height required")?,
+            )?,
+        ]
+    };
     let view =
         svgtypes::ViewBox::from_str(root.attribute("viewBox").ok_or("SVG viewBox required")?)
             .map_err(|e| e.to_string())?;
@@ -277,6 +324,9 @@ pub(super) fn parse(
         || view.h <= 0.
     {
         return Err("Invalid SVG viewBox".into());
+    }
+    if tile && root.attribute("preserveAspectRatio") == Some("none") && view.w != view.h {
+        return Err("Non-uniform SVG tile scaling is unsupported".into());
     }
     let sx = size[0] / view.w;
     let sy = size[1] / view.h;
@@ -307,22 +357,29 @@ pub(super) fn parse(
     };
     walk(root, viewport, &Style::default(), 0, &mut state)?;
     let paths = state.paths;
-    if root.attribute("overflow") != Some("visible") {
+    if tile || root.attribute("overflow") != Some("visible") {
         for path in &paths {
             let b = crate::document::Geometry::Path {
                 ops: path.ops.clone(),
             }
             .path([0., 0.], [1., 1.])
             .bounding_box();
-            let margin = if path.stroke.is_some() {
+            let margin = if tile {
+                (1. - view.w / view.w.max(view.h)) / 2.
+            } else if path.stroke.is_some() {
                 path.stroke_width_mm / 2.
             } else {
                 0.
             };
+            let margin_y = if tile {
+                (1. - view.h / view.w.max(view.h)) / 2.
+            } else {
+                margin
+            };
             if b.x0 - margin < -1e-9
-                || b.y0 - margin < -1e-9
+                || b.y0 - margin_y < -1e-9
                 || b.x1 + margin > size[0] + 1e-9
-                || b.y1 + margin > size[1] + 1e-9
+                || b.y1 + margin_y > size[1] + 1e-9
             {
                 return Err("SVG content exceeds its viewport; enlarge the viewport or explicitly use overflow=visible".into());
             }

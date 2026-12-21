@@ -30,12 +30,25 @@ fn swatch(ui: &mut egui::Ui, motif: Motif, selected: bool, width: f32) -> egui::
     form_controls::describe_button(response, label)
 }
 
-pub(super) fn palette(ui: &mut egui::Ui, tile: &mut Tile) {
+pub(super) fn palette(ui: &mut egui::Ui, tile: &mut Tile) -> bool {
     ui.separator();
-    ui.horizontal(|ui| {
-        ui.strong(tr(ui.ctx(), "motif.method"));
-        ui.label(tr(ui.ctx(), tile.motif.label()));
-    });
+    let pick = ui
+        .horizontal_wrapped(|ui| {
+            ui.strong(tr(ui.ctx(), "motif.method"));
+            if let Some(svg) = &tile.svg {
+                ui.label(format!(
+                    "{} · {}",
+                    tr(ui.ctx(), "motif.embedded"),
+                    svg.len_ops()
+                ));
+            } else {
+                ui.label(tr(ui.ctx(), tile.motif.label()));
+            }
+            ui.button(tr(ui.ctx(), "motif.import"))
+                .on_hover_text(tr(ui.ctx(), "motif.requirements"))
+                .clicked()
+        })
+        .inner;
     let count = if ui.available_width() >= 12. * 54. {
         12
     } else if ui.available_width() >= 6. * 48. {
@@ -49,10 +62,12 @@ pub(super) fn palette(ui: &mut egui::Ui, tile: &mut Tile) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
             for &motif in row {
-                if swatch(ui, motif, motif == tile.motif, width).clicked() {
+                if swatch(ui, motif, tile.svg.is_none() && motif == tile.motif, width).clicked() {
                     tile.motif = motif;
+                    tile.svg = None;
                 }
             }
         });
     }
+    pick
 }

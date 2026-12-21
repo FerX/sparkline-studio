@@ -1,5 +1,7 @@
 //! Square, page-aligned vector tiles. Only the clipped strokes reach Fill packing.
 use super::*;
+mod svg;
+pub use svg::SvgTile;
 
 pub type Stroke = Vec<[f64; 2]>;
 
@@ -150,6 +152,8 @@ impl Motif {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Tile {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub svg: Option<SvgTile>,
     pub motif: Motif,
     pub size_mm: f64,
 }
@@ -158,6 +162,7 @@ impl Default for Tile {
     fn default() -> Self {
         Self {
             motif: Motif::default(),
+            svg: None,
             size_mm: 10.,
         }
     }
@@ -175,8 +180,11 @@ impl Tile {
         }
         Ok(())
     }
-    pub fn strokes(&self) -> Vec<Stroke> {
-        self.motif.strokes()
+    fn strokes(&self, cancel: &AtomicBool) -> Result<Vec<Stroke>, FillError> {
+        match &self.svg {
+            None => Ok(self.motif.strokes()),
+            Some(svg) => svg.strokes(self.size_mm, cancel),
+        }
     }
 }
 
@@ -275,7 +283,7 @@ pub(super) fn generate(
     )?;
     let angle = settings.angle_degrees.rem_euclid(360.);
     let (sin, cos) = angle.to_radians().sin_cos();
-    let tile = settings.pattern.strokes();
+    let tile = settings.pattern.strokes(cancel)?;
     let side = settings.pattern.size_mm;
     let edge_count: usize = tile.iter().map(|line| line.len() - 1).sum();
     let (mut remaining, mut checks, mut output) = (MAX_STROKES, MAX_CHECKS, MAX_STROKES);

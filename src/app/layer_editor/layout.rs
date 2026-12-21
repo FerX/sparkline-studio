@@ -844,7 +844,7 @@ pub(super) fn stage_parameters(
     field: Option<&FocusRequest>,
     header_top: f32,
     axis: FieldAxis,
-) {
+) -> bool {
     let height = ui.available_height();
     let minimum = 3. * ui.spacing().interact_size.y.max(28.) + 2. * ui.spacing().item_spacing.y;
     if height < minimum {
@@ -859,8 +859,7 @@ pub(super) fn stage_parameters(
             );
             ui.scroll_to_rect(header, Some(Align::TOP));
         }
-        parameters::show(ui, &mut stage.recipe, field, axis);
-        return;
+        return parameters::show(ui, &mut stage.recipe, field, axis);
     }
 
     let mut scroll = egui::ScrollArea::vertical()
@@ -884,4 +883,5 @@ pub(super) fn stage_parameters(
             ),
         )
     });
+    _parameters.inner
 }

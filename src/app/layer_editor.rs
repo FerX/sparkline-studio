@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 
 mod layout;
 mod parameters;
+mod svg_import;
 mod validation;
 use validation::{FocusRequest, ValidationIssue};
 
@@ -256,6 +257,8 @@ pub(super) struct LayerEditor {
     body_layer: Option<LayerId>,
     pending_stage_focus: Option<egui::Id>,
     repair_focus: Option<FocusRequest>,
+    tile_import: Option<svg_import::Import>,
+    tile_problem: Option<String>,
     error: Option<String>,
 }
 
@@ -290,6 +293,8 @@ impl LayerEditor {
             body_layer: None,
             pending_stage_focus: None,
             repair_focus: None,
+            tile_import: None,
+            tile_problem: None,
             error: None,
         })
     }
@@ -322,6 +327,9 @@ impl LayerEditor {
     }
 
     pub(super) fn show(&mut self, ctx: &egui::Context) -> LayerEditorAction {
+        if self.importing_tile(ctx) {
+            return LayerEditorAction::None;
+        }
         let mut action = LayerEditorAction::None;
         let mut apply_preset = None;
         let modal = egui::Id::new(("sparkline-layer-editor", self.recipe_only));
@@ -341,7 +349,7 @@ impl LayerEditor {
             if controls.cancel {
                 action = LayerEditorAction::Cancel;
             }
-            if controls.apply {
+            if controls.apply && self.tile_import.is_none() {
                 match self.materialize() {
                     Ok(layers) => {
                         action = LayerEditorAction::Apply {
@@ -413,6 +421,7 @@ impl LayerEditor {
         focus: Option<&FocusRequest>,
         axis: layout::FieldAxis,
     ) {
+        let mut pick = false;
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.y = 0.;
             let draft = &self.drafts[self.selected];
@@ -450,11 +459,14 @@ impl LayerEditor {
                         // field width, grown to fill this frame.
                         let axis = axis.fitted(ui.available_width());
                         layout::stage_header(ui, stage, focus, axis);
-                        layout::stage_parameters(ui, stage, jump, focus, header_top, axis);
+                        pick = layout::stage_parameters(ui, stage, jump, focus, header_top, axis);
                     });
                 },
             );
         });
+        if pick {
+            self.pick_tile(ui.ctx());
+        }
     }
 
     fn apply_stage_action(&mut self, action: StageAction) {

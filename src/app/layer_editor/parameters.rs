@@ -18,7 +18,7 @@ pub(super) fn show(
     recipe: &mut StageRecipe,
     reveal: Option<&FocusRequest>,
     axis: FieldAxis,
-) {
+) -> bool {
     form_controls::outline_editable_controls(ui);
     ui.spacing_mut().item_spacing.x = layout::FIELD_GAP;
     // Fields every mode has on the left, the mode's own fields on the right.
@@ -46,8 +46,9 @@ pub(super) fn show(
     } else if matches!(recipe.mode, LayerMode::Fill | LayerMode::FillLine)
         && recipe.fill.method == FillMethod::Pattern
     {
-        pattern::palette(ui, &mut recipe.fill.pattern);
+        return pattern::palette(ui, &mut recipe.fill.pattern);
     }
+    false
 }
 
 fn mode_controls(
