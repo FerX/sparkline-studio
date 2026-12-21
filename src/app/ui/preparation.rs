@@ -129,7 +129,9 @@ impl Studio {
             }
             ui.spacing_mut().item_spacing = Vec2::new(6., 6.);
             ui.add_space(0.);
-            if self.materials_tab {
+            if self.preparation_tab == 2 {
+                self.object_panel(ui, preparation_height);
+            } else if self.preparation_tab == 1 {
                 egui::ScrollArea::vertical()
                     .id_salt("materials-scroll")
                     .max_height(preparation_height)
@@ -157,8 +159,12 @@ impl Studio {
             ui,
             "preparation-sections",
             &mut section,
-            &[(0, text(ctx, "layers_tab")), (1, text(ctx, "materials"))],
-            &["tab-layers", "tab-materials"],
+            &[
+                (0, text(ctx, "layers_tab")),
+                (2, text(ctx, "objects")),
+                (1, text(ctx, "materials")),
+            ],
+            &["tab-layers", "group", "tab-materials"],
         ) {
             self.set_preparation_section(section);
         }
@@ -466,21 +472,7 @@ impl Studio {
             self.edit_layer_table(id, Some(mode), None);
         }
         if let Some((id, value)) = change_air {
-            self.finish_edit();
-            let before = self.doc.clone();
-            let result = self
-                .doc
-                .layers
-                .iter_mut()
-                .find(|l| {
-                    l.id == id
-                        && !l
-                            .palette_key
-                            .is_some_and(crate::palette::PaletteKey::is_tool)
-                })
-                .ok_or_else(|| "Processing layer missing".to_owned())
-                .map(|layer| layer.air_assist = value);
-            self.finish_document_action(before, result);
+            self.edit_layer_air(id, value);
         }
         if let Some((id, enabled)) = change_output {
             self.edit_layer_table(id, None, Some(enabled));
@@ -519,7 +511,12 @@ impl Studio {
         self.quick_recipe_fields(ui);
     }
 
-    fn edit_layer_table(&mut self, id: u64, mode: Option<LayerMode>, enabled: Option<bool>) {
+    pub(in crate::app) fn edit_layer_table(
+        &mut self,
+        id: u64,
+        mode: Option<LayerMode>,
+        enabled: Option<bool>,
+    ) {
         self.finish_edit();
         let before = self.doc.clone();
         let result = (|| -> Result<(), String> {
@@ -548,6 +545,26 @@ impl Studio {
             }
             Ok(())
         })();
+        self.finish_document_action(before, result);
+    }
+}
+
+impl Studio {
+    pub(in crate::app) fn edit_layer_air(&mut self, id: u64, value: bool) {
+        self.finish_edit();
+        let before = self.doc.clone();
+        let result = self
+            .doc
+            .layers
+            .iter_mut()
+            .find(|l| {
+                l.id == id
+                    && !l
+                        .palette_key
+                        .is_some_and(crate::palette::PaletteKey::is_tool)
+            })
+            .ok_or_else(|| "Processing layer missing".to_owned())
+            .map(|layer| layer.air_assist = value);
         self.finish_document_action(before, result);
     }
 }

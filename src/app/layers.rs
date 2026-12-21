@@ -51,12 +51,12 @@ impl Studio {
     }
 
     pub(super) fn preparation_section(&self) -> u8 {
-        u8::from(self.materials_tab)
+        self.preparation_tab
     }
 
     pub(super) fn set_preparation_section(&mut self, section: u8) {
         self.finish_edit();
-        self.materials_tab = section == 1;
+        self.preparation_tab = if section <= 2 { section } else { 0 };
     }
 
     pub(super) fn layer_context_menu(
@@ -386,7 +386,7 @@ mod tests {
         ctx.enable_accesskit();
         let mut app = Studio::initialize(&ctx, false, None);
         let before = app.doc.clone();
-        for section in [1, 0, 1, 0] {
+        for section in [1, 2, 0, 1, 0] {
             app.set_preparation_section(section);
             assert_eq!(app.preparation_section(), section);
             for _ in 0..3 {
@@ -406,7 +406,7 @@ mod tests {
                     )))
                 })
                 .unwrap();
-            assert_eq!(tabs.len(), 2);
+            assert_eq!(tabs.len(), 3);
             let (machine, clip) = ctx
                 .data_mut(|data| {
                     data.get_temp::<(Rect, Rect)>(egui::Id::new("machine-essential-test-rect"))

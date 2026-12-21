@@ -1,4 +1,12 @@
 {
+  "tree.filter": "Find an object, group or layer",
+  "tree.none": "No objects found.",
+  "tree.hidden": "Hidden or outside the editing scope",
+  "tree.unassigned": "Unassigned",
+  "tree.clear": "Clear filter",
+  "tree.unavailable": "Could not build the page list.",
+  "tree.fit": "Double-click to frame the object",
+  "tree.toggle": "Expand or collapse",
   "verify.show": "Show",
   "verify.ends": "Show endpoints",
   "verify.select": "Select",

@@ -108,6 +108,7 @@ fn known_command(command: &str) -> bool {
                 | "preview"
                 | "verify"
                 | "verify_show"
+                | "objects"
                 | "close_preview"
                 | "fit"
                 | "cancel_capture"
@@ -261,6 +262,7 @@ impl Studio {
                 "status" | "document" => {}
                 "verify" => self
                     .prepare_daily_action(ctx, super::daily_processing::PreparationAction::Verify),
+                "objects" => self.reveal_tree(ctx, request["query"].as_str().unwrap_or_default()),
                 "verify_show" => self.inspect_first_finding(ctx),
                 "preview" => self.start_preview(ctx),
                 "close_preview" => self.close_preview(ctx),

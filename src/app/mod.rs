@@ -93,6 +93,7 @@ mod node_editor;
 mod notice_feedback;
 mod numeric_stepper;
 mod numeric_transforms;
+mod object_tree;
 mod optimization;
 mod optimization_editor;
 mod pages;
@@ -369,7 +370,8 @@ pub(crate) struct Studio {
     layer_removal: Option<layer_removal::Editor>,
     materials_store: materials_store::MaterialsStore,
     materials_panel: materials_panel::MaterialsPanel,
-    materials_tab: bool,
+    preparation_tab: u8,
+    tree: object_tree::Tree,
     materials_program_editor: Option<materials::MaterialProgramEditor>,
     material_file_job: Option<materials::MaterialFileJob>,
     material_import_review: Option<materials::MaterialImportReviewState>,
@@ -655,7 +657,8 @@ impl Studio {
                 preferences_path.with_file_name("materials.json"),
             ),
             materials_panel: materials_panel::MaterialsPanel::new(),
-            materials_tab: false,
+            preparation_tab: 0,
+            tree: Default::default(),
             materials_program_editor: None,
             material_file_job: None,
             material_import_review: None,

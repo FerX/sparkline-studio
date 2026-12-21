@@ -1,4 +1,12 @@
 {
+  "tree.filter": "Cerca oggetto, gruppo o livello",
+  "tree.none": "Nessun oggetto trovato.",
+  "tree.hidden": "Nascosto o fuori ambito",
+  "tree.unassigned": "Non assegnato",
+  "tree.clear": "Cancella filtro",
+  "tree.unavailable": "Impossibile creare l’elenco della pagina.",
+  "tree.fit": "Doppio clic per inquadrare l’oggetto",
+  "tree.toggle": "Espandi o comprimi",
   "verify.show": "Mostra",
   "verify.ends": "Mostra estremi",
   "verify.select": "Seleziona",
