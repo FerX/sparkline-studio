@@ -221,6 +221,28 @@ pub(crate) fn preparation_failure_feedback(
     if let Some((summary, guidance)) = preparation_boundary_feedback(ctx, detail) {
         return (summary, Some(guidance));
     }
+    for (prefix, key) in [
+        (
+            crate::processing::IMAGE_STAGE_REQUIRED,
+            "preview_ui.image_stage_required",
+        ),
+        (
+            crate::processing::VECTOR_STAGE_REQUIRED,
+            "preview_ui.vector_stage_required",
+        ),
+    ] {
+        if let Some((layer, object)) = detail.strip_prefix(prefix).and_then(|s| s.split_once(": "))
+        {
+            return (
+                text_with(
+                    ctx,
+                    key,
+                    &[("object", object.to_owned()), ("layer", layer.to_owned())],
+                ),
+                None,
+            );
+        }
+    }
     match crate::processing::fill_contact(detail) {
         Some(FillContact::Between(first, second)) => {
             return (

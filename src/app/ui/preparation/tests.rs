@@ -34,6 +34,89 @@ fn named_node<'a>(
 }
 
 #[test]
+fn preparation805_layer_readout_distinguishes_fractional_power_from_zero() {
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let mut app = Studio::initialize(&ctx, false, None);
+    set_locale(&ctx, UiLocale::English);
+    for (power, expected) in [
+        (0.4, "0.4%"),
+        (0., "0%"),
+        (0.1, "0.1%"),
+        (37.25, "37.25%"),
+        (100., "100%"),
+    ] {
+        app.doc.layers[0]
+            .update_primary_stage(|recipe| recipe.power_percent = power)
+            .unwrap();
+        let before = app.doc.clone();
+        let tree = preparation_tree(&ctx, &mut app, vec![]);
+        let prefix = format!("Power · {expected} · ");
+        assert!(
+            tree.nodes
+                .iter()
+                .any(|(_, node)| node.value().is_some_and(|s| s.starts_with(&prefix))),
+            "{prefix}"
+        );
+        assert_eq!(app.doc, before);
+    }
+}
+
+#[test]
+fn preparation805_two_decimal_power_fits_on_one_line() {
+    let ctx = egui::Context::default();
+    let mut app = Studio::initialize(&ctx, false, None);
+    crate::app::typography::configure(&ctx);
+    set_locale(&ctx, UiLocale::Italian);
+    app.edit_layer_table(app.doc.active_layer_id(), Some(LayerMode::Fill), None);
+    app.doc.layers[0]
+        .update_primary_stage(|recipe| recipe.power_percent = 37.25)
+        .unwrap();
+    for scale in [1.8, 1., 1.25, 2.] {
+        ctx.set_pixels_per_point(scale);
+        let frame = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1366., 768.))),
+                ..Default::default()
+            },
+            |ctx| app.inspector(ctx),
+        );
+        for label in ["37.25%", "Riempimento"] {
+            assert!(
+                frame.shapes.iter().any(|shape| matches!(
+                    &shape.shape, egui::Shape::Text(t) if t.galley.text() == label
+                        && !t.galley.elided && t.galley.rows.len() == 1
+                )),
+                "{label} truncated at {scale} pixels per point"
+            );
+        }
+    }
+}
+
+#[test]
+fn preparation805_quick_power_remains_visible_with_zero_display_decimals() {
+    let ctx = egui::Context::default();
+    let mut app = Studio::initialize(&ctx, false, None);
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new("sparkline-decimal-places"), 0_usize));
+    app.doc.layers[0]
+        .update_primary_stage(|recipe| recipe.power_percent = 0.4)
+        .unwrap();
+    let before = app.doc.clone();
+    let frame = ctx.run(
+        egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280., 820.))),
+            ..Default::default()
+        },
+        |ctx| app.inspector(ctx),
+    );
+    assert!(frame
+        .shapes
+        .iter()
+        .any(|shape| matches!(&shape.shape, egui::Shape::Text(t) if t.galley.text() == "0.4 %")));
+    assert_eq!(app.doc, before);
+}
+
+#[test]
 fn layer_editor_blocks_preparation_clicks_until_closed() {
     use egui::accesskit::{Action, ActionRequest};
 

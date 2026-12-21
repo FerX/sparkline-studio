@@ -5,6 +5,7 @@ use crate::document::{
 };
 use crate::fill::{self, FillMethod, FillRegion};
 use crate::geometry_services::{self, LineJoin, PlanarOptions};
+use crate::material_contract::ProcessingFamily;
 use crate::path_optimization::{
     self, AtomicClass, AtomicRoute, AtomicRun, AtomicRunKind, ExecutionBucket, GridPoint, LineRun,
     RunOrientation,
@@ -34,6 +35,8 @@ pub mod scope;
 const RECORD: usize = 36;
 pub(crate) const UNASSIGNED_ARTWORK_ERROR: &str =
     "Assign a processing layer to all visible unassigned artwork before preparing Preview";
+pub(crate) const IMAGE_STAGE_REQUIRED: &str = "Enabled Image stage required on layer ";
+pub(crate) const VECTOR_STAGE_REQUIRED: &str = "Enabled Line or Fill stage required on layer ";
 const STRIDE: usize = 1024;
 const MAX_SAMPLES: usize = 40_000_000;
 
@@ -2283,6 +2286,29 @@ pub(crate) enum PreparationProgress {
     Finalizing,
 }
 
+fn artwork_family(geometry: &Geometry) -> ProcessingFamily {
+    match geometry {
+        Geometry::Image { .. } => ProcessingFamily::Image,
+        _ => ProcessingFamily::Vector,
+    }
+}
+
+/// None means no matching enabled stage. Some(0) means explicitly zero power.
+fn powered_stage_count(layer: &Layer, family: ProcessingFamily) -> Option<usize> {
+    let mut matching = layer
+        .program
+        .stages()
+        .iter()
+        .filter(|stage| stage.enabled && family.contains(stage.recipe.mode))
+        .peekable();
+    matching.peek()?;
+    Some(
+        matching
+            .filter(|stage| stage.recipe.power_percent > 0.)
+            .count(),
+    )
+}
+
 fn prepare_optimized_reported(
     doc: &Document,
     settings: path_optimization::OptimizationSettings,
@@ -2316,31 +2342,44 @@ fn prepare_optimized_reported(
         })?;
     let doc = expanded.as_ref();
     let page = doc.page_size();
-    let total = doc
-        .active_job_layers()
-        .filter(|layer| layer.is_processing_output())
-        .map(|layer| {
-            let objects = doc
-                .active_objects()
-                .filter(|object| {
-                    scope.emits(object.id)
-                        && object.visible
-                        && object.processing_assigned
-                        && object.processing_policy != ArtworkProcessingPolicy::ReferenceOnly
-                        && object.layer_id == layer.id
-                })
-                .count();
-            objects
-                * layer.program.global_passes() as usize
-                * layer
-                    .program
-                    .stages()
-                    .iter()
-                    .filter(|stage| stage.enabled && stage.recipe.power_percent > 0.0)
-                    .count()
+    let scope = &scope;
+    let objects_for = |layer_id| {
+        doc.active_objects().filter(move |object| {
+            object.layer_id == layer_id
+                && scope.emits(object.id)
+                && object.visible
+                && object.processing_assigned
+                && object.processing_policy != ArtworkProcessingPolicy::ReferenceOnly
         })
-        .sum::<usize>()
-        .max(1);
+    };
+    // Validate coverage after calibration expansion, before filtering by stage.
+    // An unused stage is fine, an eligible object with no matching stage is not.
+    let mut total = 0;
+    for layer in doc.active_job_layers().filter(|l| l.is_processing_output()) {
+        let vectors = powered_stage_count(layer, ProcessingFamily::Vector);
+        let images = powered_stage_count(layer, ProcessingFamily::Image);
+        if vectors.unwrap_or(0) + images.unwrap_or(0) == 0 {
+            continue;
+        }
+        for object in objects_for(layer.id) {
+            if cancel.load(Ordering::Relaxed) {
+                return Err("Cancelled".into());
+            }
+            let (count, reason) = match artwork_family(&object.geometry) {
+                ProcessingFamily::Image => (images, IMAGE_STAGE_REQUIRED),
+                ProcessingFamily::Vector => (vectors, VECTOR_STAGE_REQUIRED),
+            };
+            let Some(count) = count else {
+                return Err(format!(
+                    "{reason}{}: {}",
+                    layer.palette_label(),
+                    object.name
+                ));
+            };
+            total += count * layer.program.global_passes() as usize;
+        }
+    }
+    let total = total.max(1);
     let (mut units, mut stable, mut done) = (Vec::new(), 1_u64, 0usize);
     let mut prepared_memory = PreparedMemory::default();
     let mut raster_thumbnail = Builder::new(page)?;
@@ -2357,17 +2396,8 @@ fn prepare_optimized_reported(
                 let l = &stage.recipe;
                 let feed = u32_scaled(l.speed_mm_min, 1000., "stage speed", 1_000_000_000)?;
                 let power = u32_scaled(l.power_percent, 10., "stage power", 1000)?;
-                let objects: Vec<_> = doc
-                    .active_objects()
-                    .filter(|object| {
-                        scope.emits(object.id)
-                            && object.visible
-                            && object.processing_assigned
-                            && object.processing_policy != ArtworkProcessingPolicy::ReferenceOnly
-                            && object.layer_id == layer.id
-                            && (matches!(object.geometry, Geometry::Image { .. })
-                                == (l.mode == LayerMode::Image))
-                    })
+                let objects: Vec<_> = objects_for(layer.id)
+                    .filter(|object| artwork_family(&object.geometry).contains(l.mode))
                     .collect();
                 if objects.is_empty() {
                     continue;

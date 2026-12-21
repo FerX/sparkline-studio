@@ -2517,6 +2517,76 @@ fn reference_only_artwork_is_visible_but_never_changes_the_plan() {
 }
 
 #[test]
+fn preparation805_no_partial_plan_for_mixed_objects_in_a_single_family() {
+    let cancel = AtomicBool::new(false);
+    for (layer, incompatible, required) in [(0, 1, "Image"), (1, 0, "Line")] {
+        let mut doc = mixed(1);
+        let id = doc.objects[incompatible].id;
+        doc.objects[incompatible].name = "Logo / part: 2".into();
+        doc.assign_layer(&[id], doc.layers[layer].id).unwrap();
+        let before = doc.clone();
+        let error = prepare(&doc, &cancel, |_, _| {}).expect_err("unmatched object was skipped");
+        assert!(
+            error.contains("Logo / part: 2") && error.contains(required),
+            "{error}"
+        );
+        assert_eq!(doc, before);
+        let selected = |roots| scope::PreparationScope::Selected { roots };
+        let valid = doc.objects[layer].id;
+        let good =
+            prepare_scoped_reported(&doc, &selected([valid].into()), &cancel, |_| {}).unwrap();
+        assert!(
+            prepare_scoped_reported(&doc, &selected([valid, id].into()), &cancel, |_| {}).is_err()
+        );
+        doc.objects[incompatible].visible = false;
+        assert_same_plan(&prepare(&doc, &cancel, |_, _| {}).unwrap(), &good);
+    }
+}
+
+#[test]
+fn preparation805_disabled_stage_cannot_cover_an_incompatible_assignment() {
+    let cancel = AtomicBool::new(false);
+    let mut doc = mixed(1);
+    let layer = doc.layers[1].id;
+    doc.assign_layer(&[doc.objects[0].id], layer).unwrap();
+    doc.add_processing_stage(
+        layer,
+        1,
+        "Outline",
+        crate::document::StageRecipe::line(1000., 20.),
+    )
+    .unwrap();
+    let both = prepare(&doc, &cancel, |_, _| {}).unwrap();
+    let mut stage = doc.layers[1].program.stages()[1].clone();
+    stage.enabled = false;
+    doc.layers[1].replace_stage(stage.clone()).unwrap();
+    assert!(prepare(&doc, &cancel, |_, _| {}).is_err());
+    stage.enabled = true;
+    stage.recipe.power_percent = 0.;
+    doc.layers[1].replace_stage(stage).unwrap();
+    let image = prepare(&doc, &cancel, |_, _| {}).unwrap();
+    assert!(image.count < both.count);
+    doc.objects.remove(0);
+    assert_same_plan(&prepare(&doc, &cancel, |_, _| {}).unwrap(), &image);
+}
+
+#[test]
+fn preparation805_unmatched_artwork_on_disabled_output_cannot_block_other_layers() {
+    let mut doc = line_square();
+    let cancel = AtomicBool::new(false);
+    let before = prepare(&doc, &cancel, |_, _| {}).unwrap();
+    let layer = doc
+        .add_layer("Photo", [30, 60, 90], LayerMode::Image, 800., 10.)
+        .unwrap();
+    let id = doc.add("Extra", Geometry::Rectangle, [70., 30.], [2., 2.]);
+    doc.assign_layer(&[id], layer).unwrap();
+    doc.set_layer_visibility(layer, false).unwrap();
+    assert!(prepare(&doc, &cancel, |_, _| {}).is_err());
+    doc.layers[1].enabled = false;
+    assert_same_plan(&prepare(&doc, &cancel, |_, _| {}).unwrap(), &before);
+}
+
+#[test]
 fn plan_admission_independently_rejects_an_assigned_reference() {
     let mut document = Document::default();
     let reference = document.add("Reference", Geometry::Ellipse, [10., 10.], [5., 5.]);

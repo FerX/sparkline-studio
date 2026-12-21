@@ -3313,6 +3313,8 @@
   "preview_ui.preparation_failed": "Preview could not be prepared. Review the artwork and processing settings.",
   "preview_ui.preparation_failed_stage": "Preview could not be prepared: the problem is in layer “{layer}”, stage “{stage}”. Review its artwork and settings.",
   "preview_ui.preparation_failed_object": "Preview could not be prepared: review the object “{object}”.",
+  "preview_ui.image_stage_required": "Layer {layer} · Enable Image for “{object}”",
+  "preview_ui.vector_stage_required": "Layer {layer} · Enable Line or Fill for “{object}”",
   "preview_ui.fill_contact": "“{first}” and “{second}” touch or overlap on the same Fill layer",
   "preview_ui.fill_contact_guidance": "Fill works on the objects of a layer together and does not decide by itself what to do with their common part. Move them apart, assign them to different layers, or merge them into one shape with Union.",
   "preview_ui.contour_fill_contact": "The outlines of “{object}” touch or overlap: Offset Fill cannot work on them",

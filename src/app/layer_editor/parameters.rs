@@ -566,14 +566,20 @@ pub(super) fn numeric(
     axis: Option<FieldAxis>,
 ) -> egui::Response {
     let caption = field_label(ui, label, axis);
+    let input = DragValue::new(value)
+        .range(range)
+        .suffix(suffix)
+        .fixed_decimals(ui::decimal_places(ui.ctx()))
+        .clamp_existing_to_range(false)
+        .preserve_unedited_value();
+    let input = if matches!(label, "layer_editor.power" | "layer_editor.bridge_power") {
+        input.custom_formatter(ui::format_power)
+    } else {
+        input
+    };
     let field = form_controls::numeric_field(
         ui,
-        DragValue::new(value)
-            .range(range)
-            .suffix(suffix)
-            .fixed_decimals(ui::decimal_places(ui.ctx()))
-            .clamp_existing_to_range(false)
-            .preserve_unedited_value(),
+        input,
         axis.map_or(layout::FIELD_MIN_WIDTH, FieldAxis::field),
     )
     .labelled_by(caption.id);
@@ -592,6 +598,24 @@ fn remember_field(key: &str, response: &egui::Response) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preparation805_editor_never_paints_positive_power_as_zero() {
+        let ctx = egui::Context::default();
+        ctx.data_mut(|d| d.insert_temp(egui::Id::new("sparkline-decimal-places"), 0_usize));
+        let mut recipe = StageRecipe::line(1000., 0.4);
+        let before = recipe.clone();
+        let frame = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let axis = FieldAxis::measure(ui);
+                show(ui, &mut recipe, None, axis);
+            });
+        });
+        assert!(frame.shapes.iter().any(
+            |shape| matches!(&shape.shape, egui::Shape::Text(t) if t.galley.text() == "0.4 %")
+        ));
+        assert_eq!(recipe, before);
+    }
 
     #[test]
     fn scan_order_is_selectable_and_hidden_for_concentric_fill() {

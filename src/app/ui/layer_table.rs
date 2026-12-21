@@ -61,7 +61,7 @@ impl Row {
         let (speed, power) = if processing_layer {
             (
                 format!("{:.0}", recipe.speed_mm_min),
-                format!("{:.0}%", recipe.power_percent),
+                format!("{}%", super::format_power(recipe.power_percent, 0..=2)),
             )
         } else {
             ("—".to_owned(), "—".to_owned())
@@ -240,7 +240,10 @@ impl Row {
     }
 
     fn readout(&self, ui: &mut Ui, width: f32, key: &str, value: &str, unit: &str) -> Response {
-        let response = ui.add_sized([width, 22.], egui::Label::new(value).sense(Sense::click()));
+        let response = ui.add_sized(
+            [width, 22.],
+            egui::Label::new(value).truncate().sense(Sense::click()),
+        );
         let language = locale(ui.ctx());
         response.ctx.accesskit_node_builder(response.id, |node| {
             let unit = if self.processing_layer { unit } else { "" };

@@ -3313,6 +3313,8 @@
   "preview_ui.preparation_failed": "Impossibile preparare l’anteprima. Verifica il disegno e le impostazioni di lavorazione.",
   "preview_ui.preparation_failed_stage": "Impossibile preparare l’anteprima: il problema è nel livello «{layer}», fase «{stage}». Verifica i suoi oggetti e le sue impostazioni.",
   "preview_ui.preparation_failed_object": "Impossibile preparare l’anteprima: verifica l’oggetto «{object}».",
+  "preview_ui.image_stage_required": "Livello {layer} · Attiva Immagine per «{object}»",
+  "preview_ui.vector_stage_required": "Livello {layer} · Attiva Linea o Riempimento per «{object}»",
   "preview_ui.fill_contact": "«{first}» e «{second}» si toccano o si sovrappongono nello stesso livello di riempimento",
   "preview_ui.fill_contact_guidance": "Il riempimento lavora insieme gli oggetti del livello e non decide da solo che cosa fare della parte in comune. Allontanali, assegnali a livelli diversi oppure fondili in una sola forma con Unione.",
   "preview_ui.contour_fill_contact": "I contorni di «{object}» si toccano o si sovrappongono: il riempimento a contorni concentrici non può lavorarli",

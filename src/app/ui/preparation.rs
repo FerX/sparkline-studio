@@ -254,21 +254,22 @@ impl Studio {
                     );
                     let content_width = table_width - 12.0;
                     let layer_heading = typography::emphasis(ui, text(ctx, "layer"));
-                    let palette_width = egui::WidgetText::from(layer_heading.clone())
-                        .into_galley(
-                            ui,
-                            Some(egui::TextWrapMode::Extend),
-                            f32::INFINITY,
-                            egui::TextStyle::Button,
-                        )
-                        .size()
-                        .x
-                        .ceil()
-                        .max(36.0);
+                    let column_width = |text: egui::WidgetText, style| {
+                        text.into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, style)
+                            .size()
+                            .x
+                            .ceil()
+                    };
+                    let palette_width =
+                        column_width(layer_heading.clone().into(), egui::TextStyle::Button)
+                            .max(36.);
                     let speed_width = 44.0;
-                    let power_width = 40.0;
+                    // Reserve the same two-decimal readout for every row and zoom.
+                    let power_width = column_width("99.99%".into(), egui::TextStyle::Body).max(40.);
                     let output_width = ui.spacing().interact_size.y.max(22.0);
-                    let gap_width = 30.0 + if air { 6.0 + output_width } else { 0. };
+                    let gap = 5.;
+                    ui.spacing_mut().item_spacing.x = gap;
+                    let gap_width = 5. * gap + if air { gap + output_width } else { 0. };
                     let mode_width = (content_width
                         - palette_width
                         - speed_width

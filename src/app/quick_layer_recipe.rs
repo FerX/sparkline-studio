@@ -234,6 +234,7 @@ impl Studio {
                         .clamp_existing_to_range(false)
                         .preserve_unedited_value()
                         .max_decimals(decimals)
+                        .custom_formatter(super::ui::format_power)
                         .suffix(" %"),
                     92.,
                 );

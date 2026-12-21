@@ -219,10 +219,7 @@ pub(super) fn pointer_card(
         lines.push(text_with(
             ctx,
             "preview_ui.hover_cut",
-            &[
-                ("feed", feed),
-                ("power", format!("{:.0}", hit.power_percent)),
-            ],
+            &[("feed", feed), ("power", hit.power_percent.to_string())],
         ));
         if let Some(name) = layer_name {
             lines.push(text_with(
@@ -732,6 +729,34 @@ pub(super) fn panel(ui: &mut Ui, input: PanelInput<'_>, state: &mut DisplayState
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preparation805_pointer_card_reports_actual_fractional_cut_power() {
+        let ctx = egui::Context::default();
+        let hit = inspect::Hit {
+            index: 1,
+            seconds: 1.,
+            point_mm: [10., 20.],
+            feed_mm_min: 1000.,
+            power_percent: 0.4,
+            pass: 1,
+            layer: Some(0),
+        };
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let map = Map {
+                    center_mm: hit.point_mm,
+                    origin: ui.max_rect().center(),
+                    scale: 1.,
+                };
+                pointer_card(ui, ui.max_rect(), map, map.origin, &hit, Some("C00"));
+            });
+        });
+        let lines: Vec<String> = ctx
+            .data(|d| d.get_temp(egui::Id::new("preview-pointer-card")))
+            .unwrap();
+        assert!(lines.iter().any(|line| line.contains("0.4%")), "{lines:?}");
+    }
 
     #[test]
     fn the_map_is_reversible_and_the_scale_bar_uses_readable_lengths() {

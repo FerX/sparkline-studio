@@ -144,6 +144,17 @@ pub(super) fn decimal_places(ctx: &egui::Context) -> usize {
     ctx.data_mut(|data| data.get_temp::<usize>(egui::Id::new("sparkline-decimal-places")))
         .unwrap_or(2)
 }
+
+/// Keep at least the plan's tenths of a percent, even at zero display decimals.
+/// A smaller positive draft must never look like the explicit off setting.
+pub(super) fn format_power(value: f64, decimals: std::ops::RangeInclusive<usize>) -> String {
+    let max = (*decimals.end()).max(1);
+    if value > 0. && value < 10_f64.powi(-(max as i32)) {
+        return value.to_string();
+    }
+    egui::emath::format_with_decimals_in_range(value, *decimals.start()..=max)
+}
+
 /// Format a presentation value without changing its stored or calculated precision.
 pub(super) fn format_measurement(ctx: &egui::Context, value: f64) -> String {
     let precision = decimal_places(ctx).min(6);

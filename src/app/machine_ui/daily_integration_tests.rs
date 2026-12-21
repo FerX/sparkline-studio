@@ -755,6 +755,59 @@ fn status_bar_preserves_local_refusal_and_metrics_without_sidebar_messages() {
 }
 
 #[test]
+fn preparation805_incompatible_object_blocks_direct_start_and_frame() {
+    use crate::app::daily_processing::PreparationAction;
+    use crate::app::localization::{set_locale, UiLocale};
+    use crate::document::LayerMode;
+    for (action, locale, expected) in [
+        (PreparationAction::Start, UiLocale::Italian, "Linea"),
+        (PreparationAction::Frame, UiLocale::English, "Line"),
+    ] {
+        let (mut app, ctx, _, second) = fixture();
+        set_locale(&ctx, locale);
+        let layer = app
+            .doc
+            .add_layer("Photo", [1, 2, 3], LayerMode::Image, 1000., 20.)
+            .unwrap();
+        app.doc.assign_layer(&[second], layer).unwrap();
+        app.connect_simulator(&ctx).unwrap();
+        wait_idle(&mut app, &ctx);
+        // A first connection records the verified power scale independently of the plan.
+        let setup = app.job_setup_context().unwrap();
+        app.apply_job_setup(&setup).unwrap();
+        let before = app.doc.clone();
+        app.request_daily_action(&ctx, action);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while app.job.is_some() {
+            app.poll(&ctx);
+            app.poll_machine(&ctx);
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert!(app.preview.is_none() && app.daily.accepted.is_none());
+        assert!(app.daily_error_detail().is_some(), "{}", app.notice);
+        assert!(
+            app.notice.contains("Second")
+                && app.notice.contains(expected)
+                && app
+                    .notice
+                    .contains(&app.doc.layer(layer).unwrap().palette_label()),
+            "{}",
+            app.notice
+        );
+        assert!(app
+            .machine_ui
+            .runtime
+            .as_ref()
+            .unwrap()
+            .status()
+            .plan_id
+            .is_none());
+        assert_eq!(app.doc, before);
+    }
+}
+
+#[test]
 fn audit_start_prepares_without_opening_preview_and_reuses_verified_scale() {
     let (mut app, ctx, _, _) = fixture();
     app.connect_simulator(&ctx).unwrap();
