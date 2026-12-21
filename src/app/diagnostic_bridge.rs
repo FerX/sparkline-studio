@@ -106,6 +106,7 @@ fn known_command(command: &str) -> bool {
             command,
             "resize"
                 | "preview"
+                | "verify"
                 | "close_preview"
                 | "fit"
                 | "cancel_capture"
@@ -257,6 +258,8 @@ impl Studio {
                     }
                 }
                 "status" | "document" => {}
+                "verify" => self
+                    .prepare_daily_action(ctx, super::daily_processing::PreparationAction::Verify),
                 "preview" => self.start_preview(ctx),
                 "close_preview" => self.close_preview(ctx),
                 "fit" => self.fit = true,
@@ -1010,6 +1013,8 @@ impl Studio {
                 "zoom":self.camera_motion_frames.zoom.recent,
             },
             "preview_lifecycle":self.preview_lifecycle.snapshot(),
+            "verification_open":self.verification.open,
+            "verification_rows":self.current_report().map(|r|r.rows.len()),
             "daily_preview_key":self.daily.accepted.as_ref().map(|context|context.key.fingerprint()),
             "objects":self.doc.objects.len(),"selected":self.selected,"selection":self.selected_ids(),"tool":format!("{:?}",self.tool),
             "dirty":self.dirty(),"undo":self.history.undo.len(),"redo":self.history.redo.len(),"revision":self.revision,

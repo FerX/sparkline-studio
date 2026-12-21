@@ -136,6 +136,7 @@ mod ui;
 mod ui_metrics;
 mod updates;
 mod variable_text_editor;
+mod verification;
 mod view_preferences;
 #[cfg(test)]
 mod windows476_tests;
@@ -319,6 +320,7 @@ pub(crate) struct Studio {
     preview: Option<preview::ResultData>,
     preview_revision: Option<u64>,
     daily: daily_processing::DailyState,
+    verification: verification::Review,
     preview_focus_requested: bool,
     preview_lifecycle: playback::PreviewLifecycle,
     preview_refinement: preview_refinement::Refiner,
@@ -588,6 +590,7 @@ impl Studio {
             preview: None,
             preview_revision: None,
             daily: Default::default(),
+            verification: Default::default(),
             preview_focus_requested: false,
             preview_lifecycle: playback::PreviewLifecycle::default(),
             preview_refinement: Default::default(),
@@ -1121,10 +1124,12 @@ impl Studio {
             return;
         }
         self.finish_edit();
+        self.verification = Default::default();
         self.preview_progress = None;
         if !self.unassigned_preparation_ids().is_empty() {
             self.notice = localization::text(ctx, "preview_ui.assignment_required");
             self.daily.error = Some(crate::processing::UNASSIGNED_ARTWORK_ERROR.into());
+            self.review_failure(ctx);
             return;
         }
         let daily_context = match self.build_daily_context() {
@@ -1136,6 +1141,7 @@ impl Studio {
                     });
                 self.notice = localization::text(ctx, "preview_ui.preparation_failed");
                 self.daily.error = Some(error);
+                self.review_failure(ctx);
                 return;
             }
         };
@@ -1246,7 +1252,10 @@ impl Studio {
                                     self.daily.error = Some("Connection changed during preparation; request the operation again".into());
                                 }
                             }
-                            Err(error) => self.publish_preview_preparation_error(ctx, error),
+                            Err(error) => {
+                                self.publish_preview_preparation_error(ctx, error);
+                                self.review_failure(ctx);
+                            }
                         }
                     } else {
                         self.notice = localization::text(ctx, "journey.preview.stale")
@@ -2039,6 +2048,7 @@ impl eframe::App for Studio {
         self.live_window(ctx);
         self.poll_job_transfer(ctx);
         self.export_review_modal(ctx);
+        self.verification_modal(ctx);
         self.scissors_confirmation_modal(ctx);
         self.smooth_curve_review_modal(ctx);
         self.recovery_review_modal(ctx);

@@ -268,6 +268,7 @@ impl Studio {
             || self.settings_editor.is_some()
             || self.import_review.is_some()
             || self.export_review.is_some()
+            || self.verification.open
             || self.machine_ui.modal_open())
     }
 

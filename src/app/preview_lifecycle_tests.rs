@@ -1190,3 +1190,34 @@ fn opening_another_document_cancels_and_rejects_late_complete_plan_with_same_obj
         .unwrap();
     assert!(app.daily_preview_current());
 }
+
+#[test]
+fn verify806_offline_review_uses_the_same_plan_and_expires() {
+    let ctx = egui::Context::default();
+    let mut app = Studio::initialize(&ctx, false, None);
+    for _ in 0..2 {
+        app.doc
+            .add("Same", Geometry::Rectangle, [10., 10.], [20., 20.]);
+    }
+    let before = app.doc.clone();
+    app.prepare_daily_action(&ctx, daily_processing::PreparationAction::Verify);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+    while app.job.is_some() {
+        app.poll(&ctx);
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(app.verification.open && !app.preview_open);
+    assert!(app.current_report().unwrap().needs_confirmation());
+    assert_eq!(before, app.doc);
+    let plan = app.preview.as_ref().unwrap().plan.clone();
+    app.verification = Default::default();
+    app.start_preview(&ctx);
+    assert!(app.preview_open && app.job.is_none());
+    assert!(Arc::ptr_eq(&plan, &app.preview.as_ref().unwrap().plan));
+    app.continue_daily_action(&ctx, daily_processing::PreparationAction::Start);
+    assert!(app.verification.open);
+    app.daily.options.selected_only = true;
+    assert!(app.current_report().is_none());
+    assert!(!app.can_confirm_verified_start());
+}

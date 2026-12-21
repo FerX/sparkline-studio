@@ -4031,7 +4031,12 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
                 self.preview_open = true;
                 self.preview_focus_requested = true;
             }
-            super::daily_processing::PreparationAction::Start => self.start_machine_snapshot(ctx),
+            super::daily_processing::PreparationAction::Verify => self.verification.open = true,
+            super::daily_processing::PreparationAction::Start => {
+                if !self.review_start_warning() {
+                    self.start_machine_snapshot(ctx);
+                }
+            }
             super::daily_processing::PreparationAction::Frame => self.open_frame_review(),
         }
     }
@@ -4070,7 +4075,7 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
         self.prepare_daily_action(ctx, action);
     }
 
-    fn start_machine_snapshot(&mut self, ctx: &egui::Context) {
+    pub(super) fn start_machine_snapshot(&mut self, ctx: &egui::Context) {
         if !self.job_device_confirmed() {
             self.machine_ui
                 .set_semantic_status(ctx, "machine.job_setup_required", &[]);

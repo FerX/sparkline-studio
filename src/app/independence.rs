@@ -65,6 +65,7 @@ impl Studio {
             || self.layer_editor.is_some()
             || self.import_review.is_some()
             || self.export_review.is_some()
+            || self.verification.open
             || ctx.input(|i| i.viewport().close_requested())
         {
             self.cancel_independence();

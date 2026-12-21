@@ -31,6 +31,7 @@ mod fill_order;
 pub(crate) mod resources;
 mod route_context;
 pub mod scope;
+pub(crate) mod verification;
 
 const RECORD: usize = 36;
 pub(crate) const UNASSIGNED_ARTWORK_ERROR: &str =
@@ -62,6 +63,7 @@ pub struct Plan {
     /// Artwork with holes has contours that touch or cross, so the cutting
     /// order among them is not guaranteed. A note for review, not a refusal.
     pub contour_contact: bool,
+    pub(crate) verification: verification::Report,
     checkpoints: Vec<(usize, f64)>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -925,6 +927,7 @@ impl Builder {
             thumbnail: self.thumb,
             thumbnail_size: self.size,
             contour_contact: false,
+            verification: Default::default(),
             checkpoints: self.checkpoints,
         };
         plan.validate_structure_with_cancel(c, false)?;
@@ -1719,19 +1722,61 @@ fn route_from_points(points: &[GridPoint]) -> Result<AtomicRoute, String> {
     })
 }
 
+const COLLAPSED_LINE: &str = "Line contour does not survive 0.001 mm output precision";
+
+// Signed area alone would reject a surviving figure eight. Reject only a
+// genuine loss of dimension. Preserve intentional out-and-back paths.
+fn check_closed_dimension(source: &[Point], points: &[GridPoint]) -> Result<(), String> {
+    if source.first() != source.last() || source.len() < 4 {
+        return Ok(());
+    }
+    let Some(&next) = points.iter().find(|p| **p != points[0]) else {
+        return Err(COLLAPSED_LINE.into());
+    };
+    let delta = |p: GridPoint| {
+        [
+            i64::from(p[0]) - i64::from(points[0][0]),
+            i64::from(p[1]) - i64::from(points[0][1]),
+        ]
+    };
+    let [x, y] = delta(next);
+    if points.iter().any(|&p| {
+        let [a, b] = delta(p);
+        x * b != y * a
+    }) {
+        return Ok(());
+    }
+    let start = source[0];
+    let axis = source
+        .iter()
+        .map(|p| *p - start)
+        .max_by(|a, b| a.hypot2().total_cmp(&b.hypot2()))
+        .unwrap();
+    if source
+        .iter()
+        .any(|p| axis.cross(*p - start).abs() > axis.hypot() * PAGE_ROUNDOFF_MM)
+    {
+        return Err(COLLAPSED_LINE.into());
+    }
+    Ok(())
+}
+
 fn finalized_line_points(
     source: &BezPath,
     page_height: f64,
     cancel: &AtomicBool,
 ) -> Result<Arc<Vec<GridPoint>>, String> {
-    let mut points = flatten_contour(source, cancel)?
-        .into_iter()
+    let vertices = flatten_contour(source, cancel)?;
+    let mut points = vertices
+        .iter()
+        .copied()
         .map(|point| output_point(point, page_height))
         .collect::<Result<Vec<_>, _>>()?;
     points.dedup();
     if points.len() < 2 {
-        return Err("Line contour does not survive 0.001 mm output precision".into());
+        return Err(COLLAPSED_LINE.into());
     }
+    check_closed_dimension(&vertices, &points)?;
     Ok(Arc::new(points))
 }
 
@@ -2317,6 +2362,7 @@ fn prepare_optimized_reported(
     cancel: &AtomicBool,
     mut progress: impl FnMut(PreparationProgress),
 ) -> Result<Plan, String> {
+    let requested = scope;
     let scope = scope.resolve(doc)?;
     validate_plan_processing_policies(doc, &scope, cancel)?;
     doc.validate()?;
@@ -2967,6 +3013,20 @@ fn prepare_optimized_reported(
     } else {
         (None, 0)
     };
+    let mut verification = verification::Report::default();
+    verification.compare(
+        doc,
+        &units,
+        shared_fragments.as_deref(),
+        cancel,
+        resources::available(&[
+            retained,
+            shared_bytes,
+            raster_thumbnail.thumb.capacity(),
+            proposal_bytes,
+        ])?,
+    )?;
+    verification.sources(doc, requested, false, cancel)?;
     let old_headers = resources::bytes(units.capacity(), std::mem::size_of::<PreparedUnit>())?;
     resources::admit(&[
         retained,
@@ -3068,6 +3128,7 @@ fn prepare_optimized_reported(
     }
     let mut plan = builder.finish(cancel)?;
     plan.contour_contact = contour_contact;
+    plan.verification = verification;
     if let Some(placement) = resolved_placement {
         plan.finalize(&placement, cancel)
     } else {

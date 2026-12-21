@@ -2897,3 +2897,104 @@ fn air792_layers_follow_final_runs_and_survive_document_roundtrip() {
         1
     );
 }
+
+#[test]
+fn verify806_closed_shape_cannot_turn_into_a_backtrack() {
+    let c = AtomicBool::new(false);
+    let mut doc = line_square();
+    doc.objects[0].size = [0.0004, 10.];
+    let outcome = prepare(&doc, &c, |_, _| {});
+    assert!(
+        matches!(outcome,Err(ref message) if message.contains("0.001 mm")),
+        "expected rejection of a collapsed closed contour"
+    );
+    let mut path = BezPath::new();
+    path.move_to((0., 0.));
+    path.line_to((10., 0.));
+    path.close_path();
+    assert!(finalized_line_points(&path, 100., &c).is_ok());
+    let mut bow = BezPath::new();
+    bow.move_to((0., 0.));
+    bow.line_to((10., 10.));
+    bow.line_to((10., 0.));
+    bow.line_to((0., 10.));
+    bow.close_path();
+    assert!(finalized_line_points(&bow, 100., &c).is_ok());
+}
+
+#[test]
+fn verify806_duplicate_is_not_a_pass_a_disabled_item_or_a_shared_cut() {
+    let c = AtomicBool::new(false);
+    let mut doc = line_square();
+    update_layer(&mut doc, 0, |s| s.passes = 2);
+    let first = doc.objects[0].id;
+    let before = prepare(&doc, &c, |_, _| {}).unwrap();
+    assert!(!before.verification.needs_confirmation());
+    update_layer(&mut doc, 0, |s| s.passes = 1);
+    let copy = doc.add("Cut square", Geometry::Rectangle, [10., 10.], [20., 20.]);
+    let dup = prepare(&doc, &c, |_, _| {}).unwrap();
+    assert!(dup.verification.needs_confirmation());
+    let row = &dup.verification.rows[0];
+    assert_eq!(
+        (row.object, row.other),
+        (first, Some((doc.layers[0].id, copy)))
+    );
+    let selected = scope::PreparationScope::Selected {
+        roots: [first].into(),
+    };
+    assert!(!prepare_scoped_reported(&doc, &selected, &c, |_| {})
+        .unwrap()
+        .verification
+        .needs_confirmation());
+    doc.objects[1].visible = false;
+    assert!(!prepare(&doc, &c, |_, _| {})
+        .unwrap()
+        .verification
+        .needs_confirmation());
+    doc.objects[1].visible = true;
+    let settings = path_optimization::OptimizationSettings {
+        remove_shared_cuts: true,
+        ..Default::default()
+    };
+    let shared = prepare_with_optimization(&doc, settings, &c, |_, _| {}).unwrap();
+    assert!(!shared.verification.needs_confirmation());
+    assert!((shared.powered_length_mm - 80.).abs() < 1e-6);
+}
+
+#[test]
+fn verify806_groups_independent_defects_and_preserves_input() {
+    use verification::Kind;
+    let mut doc = line_square();
+    update_layer(&mut doc, 0, |s| s.mode = LayerMode::Fill);
+    doc.objects[0].origin = [-1., 10.];
+    doc.add(
+        "Open",
+        Geometry::Path {
+            ops: vec![Op::M([0., 0.]), Op::L([9., 2.])],
+        },
+        [10., 10.],
+        [10., 10.],
+    );
+    doc.add("Unassigned", Geometry::Rectangle, [60., 10.], [1., 1.]);
+    doc.objects[2].processing_assigned = false;
+    let before = doc.clone();
+    let mut report = verification::Report::default();
+    report
+        .inspect(
+            &doc,
+            &scope::PreparationScope::ActivePage,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+    for kind in [Kind::Outside, Kind::Open, Kind::Unassigned] {
+        assert!(report.rows.iter().any(|r| r.kind == kind), "{report:?}");
+    }
+    assert!(report
+        .inspect(
+            &doc,
+            &scope::PreparationScope::ActivePage,
+            &AtomicBool::new(true)
+        )
+        .is_err());
+    assert_eq!(doc, before);
+}

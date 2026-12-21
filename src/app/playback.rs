@@ -79,6 +79,7 @@ pub(super) struct ExportJob {
 }
 
 pub(super) struct ExportReviewDialog {
+    checked: bool,
     pub(super) token: crate::plan_export::ExportReviewToken,
     pub(super) chat_owner: Option<(u64, u64)>,
 }
@@ -842,6 +843,7 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
         match self.capture_plan_export_review() {
             Ok(token) => {
                 self.export_review = Some(ExportReviewDialog {
+                    checked: false,
                     token,
                     chat_owner: None,
                 })
@@ -856,6 +858,15 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
         };
         let mut save = false;
         let mut cancel = false;
+        let mut checked = review.checked;
+        let warning = self
+            .current_report()
+            .is_some_and(|r| r.needs_confirmation());
+        let current = self.daily_preview_current()
+            && self
+                .preview
+                .as_ref()
+                .is_some_and(|p| p.plan.id == review.token.plan_id);
         let title = tr(ctx, "preview_ui.review_title");
         let response = super::form_controls::named_dialog(
             ctx,
@@ -909,6 +920,10 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
                     tr(ctx, "ui_review.export_coordinates"),
                 ));
                 ui.label(tr(ctx, "preview_ui.review_help"));
+                if warning {
+                    ui.colored_label(ui.visuals().warn_fg_color, tr(ctx, "verify.export"));
+                    ui.checkbox(&mut checked, tr(ctx, "verify.accept"));
+                }
                 ui.add_space(8.0);
                 ui.collapsing(tr(ctx, "ui_review.export_details"), |ui| {
                     ui.label(text_with(
@@ -923,13 +938,20 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
                 ui.separator();
                 ui.allocate_ui(egui::vec2(ui.available_width(), 44.0), |ui| {
                     let footer = super::editor_footer::EditorFooter::reserve(ui);
-                    let actions = footer.actions_with_label(ui, true, "preview_ui.choose_export");
+                    let actions = footer.actions_with_label(
+                        ui,
+                        current && (!warning || checked),
+                        "preview_ui.choose_export",
+                    );
                     cancel = actions.cancel;
                     save = actions.apply;
                 });
             },
         );
-        cancel |= response.should_close();
+        if let Some(review) = &mut self.export_review {
+            review.checked = checked && current;
+        }
+        cancel |= response.should_close() || !current;
         if cancel {
             self.export_review = None;
         } else if save {

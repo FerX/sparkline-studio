@@ -34,6 +34,7 @@ impl Context {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum PreparationAction {
     Preview,
+    Verify,
     Start,
     Frame,
 }
@@ -162,6 +163,7 @@ impl Studio {
         );
         self.preview_time = 0.;
         self.preview_playing = false;
+        self.verification = Default::default();
         self.daily.accepted = context;
         self.preview = Some(result);
         self.preview_revision = Some(revision);
@@ -177,7 +179,7 @@ impl Studio {
             admission,
         })
     }
-    fn daily_profile_identity(&self) -> Result<Option<(String, String)>, String> {
+    pub(super) fn daily_profile_identity(&self) -> Result<Option<(String, String)>, String> {
         self.active_machine_profile()
             .map(|profile| {
                 profile.validate()?;
@@ -187,7 +189,7 @@ impl Studio {
             })
             .transpose()
     }
-    fn daily_scope(&self) -> PreparationScope {
+    pub(super) fn daily_scope(&self) -> PreparationScope {
         if self.daily.options.selected_only {
             PreparationScope::Selected {
                 roots: self.selected_ids().into_iter().collect(),

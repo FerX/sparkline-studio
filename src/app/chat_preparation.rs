@@ -227,6 +227,11 @@ impl Snapshot {
                     .as_ref()
                     .filter(|result| &result.plan.id == plan_id)
                     .ok_or("Export requires the exact current retained native plan")?;
+                if result.plan.verification.needs_confirmation() {
+                    return Err(
+                        "Confirm the cutting warning in the native Preview export dialog".into(),
+                    );
+                }
                 let review = self
                     .export_review
                     .as_ref()

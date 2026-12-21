@@ -54,8 +54,19 @@ impl Studio {
         if separate {
             let id = egui::Id::new("compact-inspector-machine");
             let mut machine = ctx.data_mut(|d| d.get_temp::<bool>(id)).unwrap_or(true);
+            let header = ui
+                .allocate_exact_size(
+                    Vec2::new(ui.available_width(), panel_tabs::HEIGHT),
+                    egui::Sense::hover(),
+                )
+                .0;
+            let tabs = Rect::from_min_max(
+                header.min,
+                egui::pos2(header.right() - 96., header.bottom()),
+            );
+            let mut tabs_ui = ui.new_child(egui::UiBuilder::new().max_rect(tabs));
             if panel_tabs::on_surface(
-                ui,
+                &mut tabs_ui,
                 "compact-inspector",
                 &mut machine,
                 &[
@@ -68,12 +79,14 @@ impl Studio {
                 self.finish_edit();
                 ctx.data_mut(|d| d.insert_temp(id, machine));
             }
+            self.verify_button(ui, header);
             if machine {
                 self.show_machine_panel(ui, ctx);
                 return;
             }
         } else {
-            static_panel_header(ui, &text(ctx, "preparation"));
+            let header = static_panel_header(ui, &text(ctx, "preparation"));
+            self.verify_button(ui, header);
         }
         let bottom_gutter = if separate { 0. } else { bottom_gutter };
         let remaining = ui.available_height();

@@ -65,6 +65,7 @@ impl Studio {
             || self.recovery_close_error.is_some()
             || self.import_review.is_some()
             || self.export_review.is_some()
+            || self.verification.open
             || self.gcode_editor.is_some()
             || self.layer_editor.is_some()
             || self.materials_program_editor.is_some()
