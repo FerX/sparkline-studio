@@ -2102,6 +2102,7 @@ impl Studio {
                         }
                     }
                 }
+                self.paint_sheet_patterns(ctx, &painter, rect, &workspace, page_background(self.preferences.display.white_page, true, workspace_background));
                 self.paint_cad(&painter, rect);
                 if let Some(observation) = observation {
                     self.canvas_artwork_observation = Some(observation.finish(

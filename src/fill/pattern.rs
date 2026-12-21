@@ -425,6 +425,8 @@ impl Tile {
     }
 }
 
+pub(crate) const MISSED_REGION: &str =
+    "Pattern misses a region. Reduce the tile size or choose another pattern.";
 const MAX_STROKES: usize = 250_000;
 const MAX_CHECKS: usize = 40_000_000;
 fn limit() -> FillError {
@@ -584,9 +586,7 @@ pub(super) fn generate(
             }
         }
         if rows.is_empty() {
-            return Err(FillError::InvalidGeometry(
-                "Pattern misses a region. Reduce the tile size or choose another pattern.".into(),
-            ));
+            return Err(FillError::InvalidGeometry(MISSED_REGION.into()));
         }
         regions.push(FillRegion {
             source_path,

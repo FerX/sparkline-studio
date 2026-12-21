@@ -45,6 +45,7 @@ mod editor_footer;
 mod effect_editor;
 mod feedback;
 mod file_io;
+mod fill_source;
 #[cfg(test)]
 mod flow_tests;
 mod font_browser;
@@ -99,6 +100,7 @@ mod optimization_editor;
 mod pages;
 mod panel_tabs;
 mod path_editing_editor;
+mod pattern_view;
 mod pdf_export;
 mod playback;
 mod polygon_dimensions;
@@ -310,6 +312,7 @@ pub(crate) struct Studio {
     pan_last: Option<Pos2>,
     textures: ArtworkTextures,
     engraving_areas: canvas::EngravingAreas,
+    sheet_patterns: pattern_view::SheetCache,
     group_scope: Option<crate::document::GroupId>,
     revision: u64,
     editor_epoch: u64,
@@ -574,6 +577,7 @@ impl Studio {
             pan_last: None,
             textures: HashMap::new(),
             engraving_areas: Default::default(),
+            sheet_patterns: Default::default(),
             group_scope: None,
             rotation_handles: Default::default(),
             numeric_edit: None,

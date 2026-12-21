@@ -52,7 +52,12 @@ fn thumbnail(ui: &egui::Ui, rect: egui::Rect, tile: &Tile) {
     }
 }
 
-pub(super) fn picker(ui: &mut egui::Ui, tile: &Tile, axis: FieldAxis) -> TileAction {
+pub(super) fn picker(
+    ui: &mut egui::Ui,
+    tile: &Tile,
+    axis: FieldAxis,
+    expanded: bool,
+) -> TileAction {
     ui.separator();
     let mut action = TileAction::None;
     ui.horizontal_wrapped(|ui| {
@@ -118,6 +123,9 @@ pub(super) fn picker(ui: &mut egui::Ui, tile: &Tile, axis: FieldAxis) -> TileAct
             .clicked()
         {
             action = TileAction::File;
+        }
+        if !expanded && ui.button(tr(ui.ctx(), "motif.enlarge")).clicked() {
+            action = TileAction::Preview;
         }
         ui.small(tr(ui.ctx(), "motif.scale_hint"))
             .on_hover_text(tr(ui.ctx(), "motif.help"));

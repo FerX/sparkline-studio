@@ -844,8 +844,21 @@ pub(super) fn stage_parameters(
     field: Option<&FocusRequest>,
     header_top: f32,
     axis: FieldAxis,
+    preview: &mut super::pattern_preview::Preview,
 ) -> parameters::TileAction {
     let height = ui.available_height();
+    let id = stage.id;
+    let mut fields = |ui: &mut Ui| {
+        let start = ui.next_widget_position().y;
+        let action = parameters::show(ui, &mut stage.recipe, field, axis);
+        if crate::app::pattern_view::patterned(&stage.recipe)
+            && preview.inline(ui, stage, height - (ui.next_widget_position().y - start))
+        {
+            parameters::TileAction::Preview
+        } else {
+            action
+        }
+    };
     let minimum = 3. * ui.spacing().interact_size.y.max(28.) + 2. * ui.spacing().item_spacing.y;
     if height < minimum {
         #[cfg(test)]
@@ -859,19 +872,17 @@ pub(super) fn stage_parameters(
             );
             ui.scroll_to_rect(header, Some(Align::TOP));
         }
-        return parameters::show(ui, &mut stage.recipe, field, axis);
+        return fields(ui);
     }
 
     let mut scroll = egui::ScrollArea::vertical()
-        .id_salt(("stage-parameters", stage.id))
+        .id_salt(("stage-parameters", id))
         .max_height(height)
         .auto_shrink([false, true]);
     if jump {
         scroll = scroll.vertical_scroll_offset(0.);
     }
-    let _parameters = scroll.show(ui, |ui| {
-        parameters::show(ui, &mut stage.recipe, field, axis)
-    });
+    let _parameters = scroll.show(ui, fields);
     #[cfg(test)]
     ui.ctx().data_mut(|data| {
         data.insert_temp(

@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 mod layout;
 mod motif_library;
 mod parameters;
+mod pattern_preview;
 mod svg_import;
 mod validation;
 use validation::{FocusRequest, ValidationIssue};
@@ -262,6 +263,7 @@ pub(super) struct LayerEditor {
     tile_library: Option<Box<motif_library::Library>>,
     symbol_directory: Option<std::path::PathBuf>,
     tile_problem: Option<String>,
+    pattern_preview: pattern_preview::Preview,
     error: Option<String>,
 }
 
@@ -300,6 +302,7 @@ impl LayerEditor {
             tile_library: None,
             symbol_directory: None,
             tile_problem: None,
+            pattern_preview: Default::default(),
             error: None,
         })
     }
@@ -332,7 +335,21 @@ impl LayerEditor {
     }
 
     pub(super) fn show(&mut self, ctx: &egui::Context) -> LayerEditorAction {
+        self.show_with_page(ctx, None)
+    }
+
+    pub(super) fn show_with_page(
+        &mut self,
+        ctx: &egui::Context,
+        doc: Option<&crate::document::Document>,
+    ) -> LayerEditorAction {
         if self.choosing_motif(ctx) || self.importing_tile(ctx) {
+            return LayerEditorAction::None;
+        }
+        self.pattern_preview
+            .prepare(ctx, doc, &self.drafts[self.selected]);
+        if self.pattern_preview.expanded {
+            self.show_pattern_preview(ctx);
             return LayerEditorAction::None;
         }
         let mut action = LayerEditorAction::None;
@@ -464,16 +481,32 @@ impl LayerEditor {
                         // field width, grown to fill this frame.
                         let axis = axis.fitted(ui.available_width());
                         layout::stage_header(ui, stage, focus, axis);
-                        pick = layout::stage_parameters(ui, stage, jump, focus, header_top, axis);
+                        pick = layout::stage_parameters(
+                            ui,
+                            stage,
+                            jump,
+                            focus,
+                            header_top,
+                            axis,
+                            &mut self.pattern_preview,
+                        );
                     });
                 },
             );
         });
+        self.tile_action(ui.ctx(), pick);
+    }
+
+    fn tile_action(&mut self, ctx: &egui::Context, pick: parameters::TileAction) {
         match pick {
-            parameters::TileAction::File => self.pick_tile(ui.ctx()),
+            parameters::TileAction::File => self.pick_tile(ctx),
+            parameters::TileAction::Preview => {
+                self.open_pattern_preview();
+                ctx.request_repaint();
+            }
             parameters::TileAction::Library => {
                 self.open_motifs();
-                ui.ctx().request_repaint();
+                ctx.request_repaint();
             }
             parameters::TileAction::None => {}
         }

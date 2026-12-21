@@ -67,6 +67,7 @@ fn motif815_illustrated_button_and_svg_upload_are_independent_in_both_languages(
         for (key, want) in [
             ("motif.stars", TileAction::Library),
             ("motif.import", TileAction::File),
+            ("motif.enlarge", TileAction::Preview),
         ] {
             let target = closed
                 .nodes

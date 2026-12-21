@@ -1023,7 +1023,9 @@ impl Studio {
         }
         if request["section"] == "presets" {
             editor.reveal_presets();
-        } else if request["section"] == "motifs" && !editor.open_motifs() {
+        } else if (request["section"] == "motifs" && !editor.open_motifs())
+            || (request["section"] == "pattern_preview" && !editor.open_pattern_preview())
+        {
             self.layer_editor = None;
             return Err("The draft has no pattern fill");
         }

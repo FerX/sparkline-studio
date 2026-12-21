@@ -2,15 +2,14 @@
 use super::*;
 use crate::{
     app::preview_workers::Latest,
-    document::{ArtworkProcessingPolicy, LayerMode},
+    document::LayerMode,
     fill::{FillRule, FillSettings},
-    placement::AffinePlacement,
 };
 use kurbo::{BezPath, PathEl};
 use resvg::tiny_skia::{self, Paint, PathBuilder, Pixmap, Transform};
 use std::cell::OnceCell;
 
-const MAX_ELEMENTS: usize = 250_000;
+use crate::app::fill_source::{Vector, MAX_ELEMENTS};
 const MAX_EDGE: f64 = 1536.;
 
 #[derive(Default)]
@@ -18,13 +17,6 @@ pub(in crate::app) struct EngravingAreas {
     worker: Latest<(u64, u64, u64), Result<Option<Mask>, ()>>,
 }
 
-struct Vector {
-    id: u64,
-    geometry: Geometry,
-    origin: [f64; 2],
-    size: [f64; 2],
-    placement: AffinePlacement,
-}
 struct Region {
     color: [u8; 3],
     fills: Vec<FillSettings>,
@@ -68,27 +60,9 @@ fn snapshot(doc: &Document) -> Result<Vec<Region>, ()> {
         let Some(&index) = indices.get(&o.layer_id) else {
             continue;
         };
-        if !o.visible
-            || !o.processing_assigned
-            || o.is_no_go()
-            || o.processing_policy == ArtworkProcessingPolicy::ReferenceOnly
-            || matches!(o.geometry, Geometry::Image { .. })
-        {
-            continue;
+        if let Some(vector) = Vector::capture(o, &mut budget)? {
+            regions[index].objects.push(vector);
         }
-        budget = budget
-            .checked_sub(match &o.geometry {
-                Geometry::Path { ops } => ops.len().max(1),
-                _ => 16,
-            })
-            .ok_or(())?;
-        regions[index].objects.push(Vector {
-            id: o.id,
-            geometry: o.geometry.clone(),
-            origin: o.origin,
-            size: o.size,
-            placement: o.placement,
-        });
     }
     regions.retain(|region| !region.objects.is_empty());
     Ok(regions)
@@ -105,11 +79,11 @@ fn render(regions: Vec<Region>, cancel: &AtomicBool) -> Result<Option<Mask>, ()>
             if cancel.load(Ordering::Relaxed) {
                 return Err(());
             }
-            let path = o.placement.map_path(o.geometry.path(o.origin, o.size));
+            objects.insert(o.id);
+            let path = o.path();
             budget = budget.checked_sub(path.elements().len()).ok_or(())?;
             let b = path.bounding_box();
             bounds = Some(bounds.map_or(b, |all| all.union(b)));
-            objects.insert(o.id);
             paths.push(path);
         }
         let mut rules = Vec::new();
