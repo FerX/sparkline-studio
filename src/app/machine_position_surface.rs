@@ -198,15 +198,28 @@ impl Studio {
                 blocker
             };
             if height < 310. {
-                let primary_height = metrics.pad()
-                    + metrics.breathe
-                    + metrics.reference
-                    + metrics.spacing * 3.
-                    + 10.;
+                // Two gaps flank the separator. The gap below the pad is
+                // already included in breathe.
+                let primary_height =
+                    metrics.pad() + metrics.breathe + metrics.reference + metrics.spacing * 2. + 6.;
                 let secondary_height = (height - primary_height).max(0.);
-                egui::ScrollArea::vertical()
+                // Expose whole rows at rest, with a visible way to reach saved positions.
+                let two_rows = metrics.row * 2. + metrics.spacing;
+                let compact = secondary_height < two_rows + metrics.spacing + metrics.row;
+                let mut scroll = egui::ScrollArea::vertical();
+                if compact {
+                    ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
+                    scroll = scroll.scroll_bar_visibility(
+                        egui::scroll_area::ScrollBarVisibility::AlwaysVisible,
+                    );
+                }
+                scroll
                     .id_salt("position-secondary-473")
-                    .max_height(secondary_height)
+                    .max_height(if compact {
+                        secondary_height.min(two_rows)
+                    } else {
+                        secondary_height
+                    })
                     .min_scrolled_height(0.)
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
@@ -217,7 +230,7 @@ impl Studio {
                 self.position_readout(ui, position, ready, &blocker);
                 self.position_target_controls(ui, ready, position, &blocker);
             }
-            ui.separator();
+            ui.add(egui::Separator::default().spacing(6.));
             self.position_manual_controls(ui, ready, position);
             ui.add_space((metrics.breathe - ui.spacing().item_spacing.y).max(0.));
             self.position_origin_controls(ui, ready, &blocker);
@@ -475,6 +488,10 @@ impl Studio {
                 .on_disabled_hover_text(blocker)
             })
             .inner;
+        #[cfg(test)]
+        ctx.data_mut(|data| {
+            data.insert_temp(egui::Id::new("position-go-823"), (go.rect, ui.clip_rect()))
+        });
         if go.clicked() {
             let locale = localization::locale(&ctx);
             let saved = self

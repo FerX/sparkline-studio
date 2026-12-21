@@ -21,6 +21,12 @@ impl Studio {
         ctx.data_mut(|data| data.insert_temp(egui::Id::new(MACHINE_SURFACE_ID), true));
         #[cfg(test)]
         let machine_controls_top = ui.next_widget_position();
+        // Keep both coordinate rows visible above the stationary jog pad.
+        let compact_position = self.machine_ui.sidebar_tab == MachineTab::Position
+            && ui.available_height() < 310. + panel_tabs::HEIGHT;
+        if compact_position {
+            ui.spacing_mut().item_spacing.y = 2.;
+        }
         if self.machine_ui.sidebar_tab == MachineTab::Processing {
             self.processing_machine_strip(ui, ctx);
             self.machine_controls(ui, ctx);
@@ -55,7 +61,7 @@ impl Studio {
             .data_mut(|data| data.get_temp::<bool>(egui::Id::new("processing-compact-473")))
             .unwrap_or(false);
         let footer_height = panel_tabs::HEIGHT;
-        let padding = if processing && compact_processing {
+        let padding = if compact_position || (processing && compact_processing) {
             3.
         } else {
             8.

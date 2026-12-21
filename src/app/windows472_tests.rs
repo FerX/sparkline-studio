@@ -383,3 +383,77 @@ fn manual481_virtual_jog_crosses_zero_then_preview_uses_signed_initial_position(
     assert_eq!(app.doc, before);
     assert!(app.history.undo.is_empty());
 }
+
+#[test]
+fn position_go_row_is_visible_without_scrolling_823() {
+    for locale in [
+        localization::UiLocale::Italian,
+        localization::UiLocale::English,
+    ] {
+        for (width, height) in [(1366., 768.), (1366., 720.), (1100., 650.), (900., 600.)] {
+            let ctx = egui::Context::default();
+            let mut app = Studio::initialize(&ctx, false, None);
+            localization::set_locale(&ctx, locale);
+            app.machine_ui.sidebar_tab = MachineTab::Position;
+            let mut draw = |events| {
+                let _ = ctx.run(
+                    egui::RawInput {
+                        events,
+                        screen_rect: Some(Rect::from_min_size(
+                            Pos2::ZERO,
+                            Vec2::new(width, height),
+                        )),
+                        ..Default::default()
+                    },
+                    |ctx| {
+                        egui::TopBottomPanel::top("toolbar")
+                            .exact_height(80.)
+                            .show(ctx, |_| {});
+                        app.inspector(ctx);
+                    },
+                );
+            };
+            for _ in 0..4 {
+                draw(vec![]);
+            }
+            let (go, clip) = ctx
+                .data_mut(|data| data.get_temp::<(Rect, Rect)>(egui::Id::new("position-go-823")))
+                .unwrap();
+            let remaining = clip.bottom() - go.bottom();
+            assert!(
+                remaining <= 3. || remaining >= go.height(),
+                "Partial saved position row at {width}x{height}"
+            );
+            assert!(
+                clip.contains_rect(go),
+                "{locale:?} {width}x{height}: {go:?} clipped by {clip:?}"
+            );
+            if remaining <= 3. {
+                let arrows = || {
+                    ctx.data_mut(|d| {
+                        d.get_temp::<Vec<Rect>>(egui::Id::new("position-jog-targets-462"))
+                    })
+                    .unwrap()
+                };
+                let fixed = arrows();
+                draw(vec![egui::Event::PointerMoved(clip.center())]);
+                draw(vec![egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: Vec2::new(0., -100.),
+                    modifiers: Default::default(),
+                }]);
+                for _ in 0..10 {
+                    draw(vec![]);
+                }
+                let (scrolled, viewport) = ctx
+                    .data_mut(|d| d.get_temp::<(Rect, Rect)>(egui::Id::new("position-go-823")))
+                    .unwrap();
+                assert!(
+                    viewport.contains_rect(scrolled)
+                        && viewport.bottom() - scrolled.bottom() >= go.height()
+                );
+                assert_eq!(fixed, arrows());
+            }
+        }
+    }
+}
