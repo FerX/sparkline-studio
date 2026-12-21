@@ -39,119 +39,87 @@ fn catalog() -> &'static [(Hit, String, String)] {
     static CATALOG: std::sync::OnceLock<Vec<(Hit, String, String)>> = std::sync::OnceLock::new();
     CATALOG.get_or_init(|| {
         let mut entries = Vec::new();
-        let mut group =
-            |tab, section: &'static str, anchor: &'static str, keys: &'static [&'static str]| {
-                let both = |k| {
-                    normalize(&format!(
-                        "{} {}",
-                        tr(LanguagePreference::English, k),
-                        tr(LanguagePreference::Italian, k)
-                    ))
-                };
-                for &caption in keys {
-                    let info = match caption {
-                        "settings_lbrn_page" => "lbrn lbrn2",
-                        "settings_major_grid" => "griglia grid",
-                        "settings.background" => "graphite grafite sfondo piano",
-                        "settings_appearance" => "theme tema dark light scuro chiaro",
-                        "settings_navigation" => "scroll pan trackpad mouse",
-                        "duplicate.settings" => "duplica duplicate offset",
-                        "chat.connections" => "provider chat",
-                        _ => "",
-                    };
-                    entries.push((
-                        Hit {
-                            tab,
-                            section,
-                            caption,
-                            anchor,
-                        },
-                        both(caption),
-                        format!("{} {}", both(section), info),
-                    ));
-                }
+        let mut group = |tab: SettingsTab, anchor: &'static str, keys: &'static [&'static str]| {
+            let section = tab.title();
+            let both = |k| {
+                normalize(&format!(
+                    "{} {}",
+                    tr(LanguagePreference::English, k),
+                    tr(LanguagePreference::Italian, k)
+                ))
             };
+            for &caption in keys {
+                let info = match caption {
+                    "settings_lbrn_page" => "lbrn lbrn2",
+                    "settings_major_grid" => "griglia grid",
+                    "settings.background" => "graphite grafite sfondo piano",
+                    "prefs.theme" => "theme tema dark light scuro chiaro",
+                    "settings_navigation" => "scroll pan trackpad mouse",
+                    "duplicate.settings" => "duplica duplicate offset",
+                    "chat.connections" => {
+                        "provider chat ollama lm studio openai codex claude api cli"
+                    }
+                    "ui_review.new_layers" => "layer defaults predefiniti livelli",
+                    "prefs.rotation_step" => "5 10 15 30",
+                    "settings_lbrn_size" => "lbrn lbrn2 custom personalizzata",
+                    "settings_creation_defaults" | "settings_new_job_page" => "job lavoro",
+                    "speed" | "power" | "passes" | "sample_interval" | "defaults_global_passes" => {
+                        "line fill image linea riempimento immagine"
+                    }
+                    "chat.endpoint" => "endpoint url api",
+                    "chat.api_key" => "chiave api",
+                    "move.delta" => "duplica duplicate offset",
+                    "settings_interface_zoom" => "visualizzazione display",
+                    "focus.free" => "pagina pagine pages",
+                    "focus.single" => "pagina pagine pages",
+                    _ => "",
+                };
+                entries.push((
+                    Hit {
+                        tab,
+                        section,
+                        caption,
+                        anchor,
+                    },
+                    both(caption),
+                    format!("{} {}", both(section), info),
+                ));
+            }
+        };
+
+        group(General, "top", &["settings_language"]);
         group(
             General,
-            "settings_general",
-            "top",
-            &[
-                "settings_language",
-                "settings_appearance",
-                "settings.high_contrast",
-                "feedback.debug",
-            ],
-        );
-        group(
-            General,
-            "settings_general",
             "settings_creation_defaults",
             &[
                 "settings_creation_defaults",
                 "settings_new_project_page",
                 "settings_new_job_page",
-                "settings_lbrn_page",
-                "settings_lbrn_size",
             ],
         );
         group(
             General,
-            "settings_general",
-            "ui_review.manual_motion",
-            &["settings_default_jog_feed"],
+            "settings_lbrn_page",
+            &["settings_lbrn_page", "settings_lbrn_size"],
         );
         group(
             General,
-            "settings_general",
             "duplicate.settings",
-            &["duplicate.settings", "duplicate.in_place"],
+            &["duplicate.settings", "duplicate.in_place", "move.delta"],
         );
+        group(General, "feedback.debug", &["feedback.debug"]);
         group(
             Display,
-            "settings_display",
             "top",
             &[
+                "prefs.theme",
+                "settings.high_contrast",
                 "settings_interface_zoom",
-                "settings_grid_contrast",
-                "settings_major_grid",
+                "settings_display_reset",
             ],
         );
         group(
             Display,
-            "settings_display",
-            "settings_navigation",
-            &["settings_navigation"],
-        );
-        group(
-            Display,
-            "settings_display",
-            "ui_review.canvas",
-            &[
-                "focus.single",
-                "focus.save",
-                "focus.compat",
-                "focus.position",
-                "focus.top",
-                "focus.bottom",
-                "settings_show_rulers",
-                "settings_show_grid",
-                "settings.background",
-                "settings_white_page",
-                "settings_image_colors",
-                "settings_file_fills",
-                "engraving_areas",
-                "settings_minimum_path_stroke",
-            ],
-        );
-        group(
-            Display,
-            "settings_display",
-            "ui_review.numbers",
-            &["settings_decimals"],
-        );
-        group(
-            Display,
-            "settings_display",
             "settings_panels",
             &[
                 "settings_toolbar_icon_size",
@@ -159,12 +127,54 @@ fn catalog() -> &'static [(Hit, String, String)] {
                 "settings_operation_side",
             ],
         );
+        group(Display, "ui_review.numbers", &["settings_decimals"]);
         group(
-            Snap,
-            "settings_snapping",
+            Drawing,
+            "top",
+            &["settings.background", "settings_white_page"],
+        );
+        group(
+            Drawing,
+            "prefs.grid",
+            &[
+                "settings_show_rulers",
+                "settings_show_grid",
+                "settings_grid_contrast",
+                "settings_major_grid",
+            ],
+        );
+        group(
+            Drawing,
+            "prefs.objects",
+            &[
+                "settings_image_colors",
+                "settings_file_fills",
+                "engraving_areas",
+                "settings_minimum_path_stroke",
+            ],
+        );
+        group(
+            Navigation,
             "top",
             &[
-                "settings_enable_snapping",
+                "focus.free",
+                "focus.single",
+                "focus.position",
+                "focus.top",
+                "focus.bottom",
+            ],
+        );
+        group(
+            Navigation,
+            "settings_navigation",
+            &["settings_navigation", "prefs.scroll"],
+        );
+        group(Navigation, "focus.save", &["focus.save", "focus.compat"]);
+        group(Snap, "top", &["settings_enable_snapping"]);
+        group(
+            Snap,
+            "snap.geometry",
+            &[
                 "settings_endpoints",
                 "settings_midpoints",
                 "settings_centers",
@@ -172,37 +182,48 @@ fn catalog() -> &'static [(Hit, String, String)] {
                 "settings_perpendicular",
                 "settings_tangent",
                 "settings_nearest",
-                "settings_grid",
-                "settings_grid_base_step",
+            ],
+        );
+        group(
+            Snap,
+            "snap.bounds",
+            &[
                 "snap.bbox_corners",
                 "snap.bbox_edges",
                 "snap.bbox_midpoints",
                 "snap.bbox_center",
+            ],
+        );
+        group(
+            Snap,
+            "snap.references",
+            &[
+                "settings_grid",
+                "settings_grid_base_step",
                 "snap.page_edges",
                 "snap.page_center",
-                "snap.alignment",
-                "snap.equal_spacing",
+            ],
+        );
+        group(
+            Snap,
+            "snap.moving",
+            &["snap.alignment", "snap.equal_spacing"],
+        );
+        group(
+            Snap,
+            "snap.rotation",
+            &[
                 "snap.rotation_angles",
+                "prefs.rotation_step",
                 "snap.rotation_alignment",
             ],
         );
         group(
-            Ai,
-            "chat.settings_tab",
-            "top",
-            &[
-                "chat.connections",
-                "chat.api_key",
-                "chat.model_short",
-                "chat.connection_name",
-            ],
-        );
-        group(
             LayerDefaults,
-            "settings_layer_defaults",
             "top",
             &[
                 "ui_review.new_layers",
+                "defaults_new_color_mode",
                 "mode_line",
                 "mode_fill",
                 "mode_image",
@@ -210,13 +231,60 @@ fn catalog() -> &'static [(Hit, String, String)] {
         );
         group(
             LayerDefaults,
-            "settings_layer_defaults",
+            "prefs.parameters",
+            &[
+                "defaults_global_passes",
+                "speed",
+                "power",
+                "passes",
+                "sample_interval",
+            ],
+        );
+        group(
+            LayerDefaults,
             "defaults_color_overrides",
-            &["defaults_color_overrides"],
+            &["defaults_color_overrides", "defaults_reset_all"],
+        );
+        group(
+            LayerDefaults,
+            "ui_review.manual_motion",
+            &["settings_default_jog_feed"],
+        );
+        group(
+            Ai,
+            "top",
+            &[
+                "chat.connections",
+                "chat.add_connection",
+                "chat.api_key",
+                "chat.model_short",
+                "chat.connection_name",
+                "chat.default_connection",
+            ],
+        );
+        group(
+            Ai,
+            "chat.advanced",
+            &[
+                "chat.advanced",
+                "chat.reasoning_effort",
+                "chat.executable",
+                "chat.arguments",
+                "chat.endpoint",
+                "chat.remove_key",
+            ],
+        );
+        group(
+            Ai,
+            "chat.history_privacy_title",
+            &[
+                "chat.history_privacy_title",
+                "chat.persist_history",
+                "chat.recovery.enable",
+            ],
         );
         group(
             Backup,
-            "backup.tab",
             "top",
             &[
                 "backup.title",
@@ -241,7 +309,13 @@ pub(super) fn find(query: &str) -> Vec<Hit> {
     let mut ranked = Vec::new();
     for (hit, name, tags) in catalog() {
         if words.iter().all(|w| name.contains(w) || tags.contains(w)) {
-            ranked.push((words.iter().filter(|w| !name.contains(**w)).count(), *hit));
+            // Exact words outrank partial names such as Endpoint vs Endpoints.
+            let outside_caption = words.iter().filter(|w| !name.contains(**w)).count();
+            let partial = words
+                .iter()
+                .filter(|w| !name.split_whitespace().any(|token| token == **w))
+                .count();
+            ranked.push(((outside_caption, partial), *hit));
         }
     }
     ranked.sort_by_key(|r| r.0);
@@ -309,12 +383,22 @@ impl Search {
         self.selected = self.selected.min(hits.len() - 1);
         for (i, h) in hits.iter().enumerate() {
             let active = self.selected == i;
+            let hint = match h.caption {
+                "settings_lbrn_size" => Some(tr(lang, "settings_lbrn_custom")),
+                "chat.api_key" | "chat.endpoint" | "chat.remove_key" => Some("API".into()),
+                "chat.arguments" => Some("Custom CLI".into()),
+                "chat.reasoning_effort" => Some("Codex CLI".into()),
+                "chat.executable" => Some("CLI".into()),
+                "chat.recovery.enable" => Some(tr(lang, "chat.history_privacy_title")),
+                _ => None,
+            };
+            let mut label = format!("{}   /   {}", tr(lang, h.section), tr(lang, h.caption));
+            if let Some(hint) = hint {
+                label.push_str(&format!("  ·  {hint}"));
+            }
             let response = ui.add_sized(
                 [ui.available_width(), 28.],
-                egui::SelectableLabel::new(
-                    active,
-                    format!("{}   /   {}", tr(lang, h.section), tr(lang, h.caption)),
-                ),
+                egui::SelectableLabel::new(active, label),
             );
             if active && self.moved {
                 response.scroll_to_me(None);

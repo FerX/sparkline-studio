@@ -53,14 +53,13 @@ impl Studio {
     }
 }
 
-pub(super) fn controls(ui: &mut egui::Ui, display: &mut DisplayPreferences, width: f32) {
+pub(super) fn zoom_controls(ui: &mut egui::Ui, display: &mut DisplayPreferences, width: f32) {
     let language = display.language;
     let before = (
         display.interface_zoom_percent,
         display.grid_contrast,
         display.grid_major_every,
     );
-    form_controls::section_title(ui, tr(language, "settings_interface"));
     form_controls::field_row(
         ui,
         width,
@@ -81,15 +80,31 @@ pub(super) fn controls(ui: &mut egui::Ui, display: &mut DisplayPreferences, widt
                 if ui.button("+").clicked() {
                     *zoom = step_zoom(*zoom, 1);
                 }
-                if ui.button(tr(language, "settings_display_reset")).clicked() {
-                    let defaults = DisplayPreferences::default();
-                    display.interface_zoom_percent = defaults.interface_zoom_percent;
-                    display.grid_contrast = defaults.grid_contrast;
-                    display.grid_major_every = defaults.grid_major_every;
-                }
             });
         },
     );
+    ui.horizontal_wrapped(|ui| {
+        form_controls::note(ui, tr(language, "settings_interface_help"));
+        if ui.button(tr(language, "settings_display_reset")).clicked() {
+            let defaults = DisplayPreferences::default();
+            display.interface_zoom_percent = defaults.interface_zoom_percent;
+            display.grid_contrast = defaults.grid_contrast;
+            display.grid_major_every = defaults.grid_major_every;
+        }
+    });
+    if before
+        != (
+            display.interface_zoom_percent,
+            display.grid_contrast,
+            display.grid_major_every,
+        )
+    {
+        ui.ctx().request_repaint();
+    }
+}
+
+pub(super) fn grid_controls(ui: &mut egui::Ui, display: &mut DisplayPreferences, width: f32) {
+    let language = display.language;
     form_controls::field_row(
         ui,
         width,
@@ -143,16 +158,6 @@ pub(super) fn controls(ui: &mut egui::Ui, display: &mut DisplayPreferences, widt
             });
         },
     );
-    form_controls::note(ui, tr(language, "settings_interface_help"));
-    if before
-        != (
-            display.interface_zoom_percent,
-            display.grid_contrast,
-            display.grid_major_every,
-        )
-    {
-        ui.ctx().request_repaint();
-    }
 }
 
 #[cfg(test)]

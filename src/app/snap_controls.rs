@@ -201,6 +201,15 @@ pub(super) fn configuration_options(
     preferences: &mut SnapPreferences,
     language: crate::preferences::LanguagePreference,
 ) {
+    configuration_groups(ui, preferences, language, |_, _| {});
+}
+
+pub(super) fn configuration_groups(
+    ui: &mut egui::Ui,
+    preferences: &mut SnapPreferences,
+    language: crate::preferences::LanguagePreference,
+    mut before_group: impl FnMut(&egui::Ui, &'static str),
+) {
     use super::preset_controls::tr;
     let wide = ui.available_width() >= 480.;
     for (section, modes) in [
@@ -210,6 +219,7 @@ pub(super) fn configuration_options(
         ("snap.moving", &SnapMode::ALL[14..16]),
     ] {
         ui.separator();
+        before_group(ui, section);
         ui.strong(tr(language, section));
         if wide {
             ui.columns(2, |columns| {
@@ -237,6 +247,7 @@ pub(super) fn configuration_options(
             ui.small(tr(language, "settings_grid_base_help"));
         }
     }
+    before_group(ui, "snap.rotation");
     rotation_options(ui, preferences, language);
 }
 

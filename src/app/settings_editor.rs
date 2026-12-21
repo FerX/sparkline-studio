@@ -3,7 +3,12 @@
 mod ai;
 mod backup;
 mod display;
+mod navigation;
+#[cfg(test)]
+mod regression;
 mod search;
+mod sidebar;
+mod work;
 
 use super::preset_controls::tr;
 use super::*;
@@ -14,7 +19,7 @@ use crate::preferences::{
 
 /// Logical size shared by every section, reduced only by a smaller window.
 const MODAL_WIDTH: f32 = 724.;
-const CONTENT_HEIGHT: f32 = 640.;
+const CONTENT_HEIGHT: f32 = 686.;
 /// Numeric cells and selectors share one width per kind across the sections.
 const FIELD_WIDTH: f32 = 130.;
 const CHOICE_WIDTH: f32 = 180.;
@@ -24,6 +29,8 @@ enum SettingsTab {
     #[default]
     General,
     Display,
+    Drawing,
+    Navigation,
     Snap,
     LayerDefaults,
     Backup,
@@ -88,10 +95,12 @@ impl Studio {
         let tab = match name {
             "backup" => SettingsTab::Backup,
             "general" => SettingsTab::General,
-            "display" => SettingsTab::Display,
+            "display" | "appearance" => SettingsTab::Display,
+            "drawing" => SettingsTab::Drawing,
+            "navigation" => SettingsTab::Navigation,
             "snap" => SettingsTab::Snap,
             "ai" => SettingsTab::Ai,
-            "layer_defaults" => SettingsTab::LayerDefaults,
+            "layer_defaults" | "processing" => SettingsTab::LayerDefaults,
             _ => return false,
         };
         let Some(editor) = &mut self.settings_editor else {
@@ -164,9 +173,10 @@ impl Studio {
                 let viewport = ui.ctx().screen_rect().size();
                 ui.set_width((viewport.x - 64.).clamp(480., MODAL_WIDTH));
                 let has_feedback = editor.damaged_file_warning.is_some() || editor.error.is_some();
-                let reserved = if has_feedback { 310. } else { 230. };
-                let content_height = (viewport.y - reserved).clamp(60., CONTENT_HEIGHT);
+                let reserved = if has_feedback { 252. } else { 172. };
+                let content_height = (viewport.y - reserved).clamp(106., CONTENT_HEIGHT);
                 ui.horizontal(|ui| {
+                    ui.spacing_mut().interact_size.y = super::form_controls::ACTION_HEIGHT;
                     ui.heading(&title);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         editor.search.field(ui, language)
@@ -184,85 +194,64 @@ impl Studio {
                 if let Some(error) = &editor.error {
                     show_settings_error(ui, editor.error_key, error);
                 }
-                ui.scope(|ui| {
-                    ui.spacing_mut().item_spacing.y = 0.;
-                    if super::panel_tabs::on_surface(
-                        ui,
-                        "settings-sections",
-                        &mut editor.tab,
-                        &[
-                            (SettingsTab::General, tr(language, "settings_general")),
-                            (SettingsTab::Display, tr(language, "settings_display")),
-                            (SettingsTab::Snap, tr(language, "settings_snapping")),
-                            (SettingsTab::Ai, tr(language, "chat.settings_tab")),
-                            (
-                                SettingsTab::LayerDefaults,
-                                tr(language, "settings_layer_defaults"),
-                            ),
-                            (SettingsTab::Backup, tr(language, "backup.tab")),
-                        ],
-                        super::panel_tabs::Placement::Top,
-                        ui.visuals().window_fill(),
-                    ) {
-                        editor.search = Default::default();
-                    }
-                    super::panel_tabs::attached_content(
-                        ui,
-                        super::panel_tabs::Placement::Top,
-                        8,
-                        |ui| {
-                            ui.spacing_mut().item_spacing.y = 8.;
-                            egui::ScrollArea::vertical()
-                                .id_salt(("settings-body", editor.tab, editor.search.active()))
-                                .max_height(content_height)
-                                .min_scrolled_height(content_height)
-                                .auto_shrink([false, false])
-                                .show(ui, |ui| {
-                                    if editor.search.active() {
-                                        return editor.search.results(
-                                            ui,
-                                            language,
-                                            &mut editor.tab,
-                                        );
-                                    }
-                                    let target = editor.search.target.take();
-                                    search::anchor(ui, target, "top");
-                                    match editor.tab {
-                                        SettingsTab::Backup => {
-                                            let blocked = if self.machine_ui.connected() {
-                                                Some("backup.disconnect")
-                                            } else if editor.draft != self.preferences
-                                                || editor.damaged_file_warning.is_some()
-                                                || editor.ai.has_pending_changes()
-                                            {
-                                                Some("backup.unsaved")
-                                            } else {
-                                                None
-                                            };
-                                            editor.backup.show(
-                                                ui,
-                                                &self.preferences,
-                                                &self.preferences_path,
-                                                self.machine_ui.backup_devices(),
-                                                blocked,
-                                            )
-                                        }
-                                        SettingsTab::Ai => ai::contents(ui, editor),
-                                        SettingsTab::General => {
-                                            general_settings(ui, &mut editor.draft, target)
-                                        }
-                                        SettingsTab::Display => {
-                                            display_settings(ui, &mut editor.draft, target)
-                                        }
-                                        SettingsTab::Snap => snap_settings(ui, &mut editor.draft),
-                                        SettingsTab::LayerDefaults => {
-                                            layer_default_settings(ui, &mut editor.draft, target)
-                                        }
-                                    }
-                                });
-                        },
-                    );
-                });
+
+                let mut body = sidebar::layout(ui, editor, content_height);
+                let height = body.available_height();
+                let narrow = body.available_width() < 492.;
+                let section = editor.tab;
+                egui::ScrollArea::new([narrow, true])
+                    .id_salt(("settings-body", section, editor.search.active()))
+                    .max_height(height)
+                    .min_scrolled_height(height)
+                    .auto_shrink([false, false])
+                    .show(&mut body, |ui| {
+                        if narrow {
+                            ui.set_width(492.);
+                        }
+                        ui.spacing_mut().item_spacing.y = if height < 460. { 4. } else { 5. };
+                        super::form_controls::compact_fields(ui);
+                        if editor.search.active() {
+                            return editor.search.results(ui, language, &mut editor.tab);
+                        }
+                        let target = editor.search.target.take();
+                        search::anchor(ui, target, "top");
+
+                        ui.label(
+                            super::typography::emphasis(ui, tr(language, section.title()))
+                                .size(super::typography::PANEL_TITLE_SIZE),
+                        );
+                        ui.add_space(2.);
+                        match editor.tab {
+                            SettingsTab::Backup => {
+                                let blocked = if self.machine_ui.connected() {
+                                    Some("backup.disconnect")
+                                } else if editor.draft != self.preferences
+                                    || editor.damaged_file_warning.is_some()
+                                    || editor.ai.has_pending_changes()
+                                {
+                                    Some("backup.unsaved")
+                                } else {
+                                    None
+                                };
+                                editor.backup.show(
+                                    ui,
+                                    &self.preferences,
+                                    &self.preferences_path,
+                                    self.machine_ui.backup_devices(),
+                                    blocked,
+                                )
+                            }
+                            SettingsTab::Ai => ai::contents(ui, editor, target),
+                            SettingsTab::General => general_settings(ui, &mut editor.draft, target),
+                            SettingsTab::Display => display_settings(ui, &mut editor.draft, target),
+                            SettingsTab::Drawing => drawing_settings(ui, &mut editor.draft, target),
+                            SettingsTab::Navigation => {
+                                navigation::show(ui, &mut editor.draft, target)
+                            }
+                            SettingsTab::Snap => snap_settings(ui, &mut editor.draft, target),
+                            SettingsTab::LayerDefaults => work::show(ui, &mut editor.draft, target),
+                        }
+                    });
                 if editor.tab == SettingsTab::Backup {
                     cancel = super::editor_footer::EditorFooter::below(ui, |footer, ui| {
                         footer.dismiss(ui, &tr(language, "close"))
@@ -356,10 +345,8 @@ fn general_settings(ui: &mut egui::Ui, preferences: &mut Preferences, target: Op
     super::form_controls::compact_fields(ui);
     let captions = [
         "settings_language",
-        "settings_appearance",
         "settings_new_project_page",
         "settings_new_job_page",
-        "settings_default_jog_feed",
         "settings_lbrn_page",
         "settings_lbrn_size",
         "move.delta",
@@ -392,7 +379,163 @@ fn general_settings(ui: &mut egui::Ui, preferences: &mut Preferences, target: Op
             });
         super::form_controls::finish_combo_choice(selector, caption, &value);
     });
-    field_row(ui, label_width, &captions[1], |ui, caption| {
+    ui.separator();
+    search::anchor(ui, target, "settings_creation_defaults");
+    section_title(ui, tr(language, "settings_creation_defaults"));
+    note(ui, tr(language, "settings_creation_defaults_help"));
+    field_row(ui, label_width, "", |ui, _| {
+        ui.horizontal(|ui| {
+            for key in ["settings_width", "settings_height"] {
+                ui.allocate_ui_with_layout(
+                    egui::vec2(FIELD_WIDTH, super::form_controls::FIELD_HEIGHT),
+                    egui::Layout::left_to_right(egui::Align::Max),
+                    |ui| {
+                        ui.set_min_width(FIELD_WIDTH);
+                        ui.weak(tr(language, key));
+                    },
+                );
+            }
+        });
+    });
+    for (caption, size) in [
+        (
+            &captions[1],
+            &mut preferences.creation.new_project_page_size_mm,
+        ),
+        (&captions[2], &mut preferences.creation.new_job_page_size_mm),
+    ] {
+        field_row(ui, label_width, caption, |ui, _| {
+            ui.horizontal(|ui| {
+                for value in size.iter_mut() {
+                    numeric_field(
+                        ui,
+                        crate::app::numeric_stepper::DragValue::new(value)
+                            .range(0.001..=crate::document::MAX_PAGE_DIMENSION_MM)
+                            .clamp_existing_to_range(false)
+                            .suffix(" mm"),
+                        FIELD_WIDTH,
+                    );
+                }
+            });
+        });
+    }
+    ui.separator();
+
+    search::anchor(ui, target, "settings_lbrn_page");
+    section_title(ui, tr(language, "prefs.import"));
+    use crate::preferences::LbrnPage;
+    let choices = [
+        (LbrnPage::Drawing, "settings_lbrn_drawing"),
+        (LbrnPage::Machine, "settings_lbrn_machine"),
+        (LbrnPage::Custom, "settings_lbrn_custom"),
+    ];
+    let current = &mut preferences.creation.lbrn_page;
+    field_row(ui, label_width, &captions[3], |ui, caption| {
+        let value = tr(
+            language,
+            choices
+                .iter()
+                .find(|(choice, _)| choice == current)
+                .unwrap()
+                .1,
+        );
+        let selector = egui::ComboBox::from_id_salt("settings-lbrn-page")
+            .width(2. * FIELD_WIDTH + ui.spacing().item_spacing.x)
+            .selected_text(&value)
+            .show_ui(ui, |ui| {
+                let mut chosen = false;
+                for (choice, key) in choices {
+                    chosen |= ui
+                        .selectable_value(current, choice, tr(language, key))
+                        .clicked();
+                }
+                chosen
+            });
+        super::form_controls::finish_combo_choice(selector, caption, &value);
+    });
+    if *current == LbrnPage::Custom {
+        field_row(ui, label_width, &captions[4], |ui, caption| {
+            ui.horizontal(|ui| {
+                for value in &mut preferences.creation.lbrn_page_size_mm {
+                    numeric_field(
+                        ui,
+                        crate::app::numeric_stepper::DragValue::new(value)
+                            .range(0.001..=crate::document::MAX_PAGE_DIMENSION_MM)
+                            .clamp_existing_to_range(false)
+                            .suffix(" mm"),
+                        FIELD_WIDTH,
+                    )
+                    .labelled_by(caption);
+                }
+            });
+        });
+    }
+    note(ui, tr(language, "settings_lbrn_help"));
+    ui.separator();
+    search::anchor(ui, target, "duplicate.settings");
+    section_title(ui, tr(language, "duplicate.settings"));
+    let duplicate = &mut preferences.duplication;
+    ui.checkbox(&mut duplicate.in_place, tr(language, "duplicate.in_place"));
+    ui.add_enabled_ui(!duplicate.in_place, |ui| {
+        field_row(ui, label_width, &captions[5], |ui, _| {
+            ui.horizontal(|ui| {
+                for (axis, value) in ["X", "Y"].into_iter().zip(&mut duplicate.offset_mm) {
+                    let caption = ui.label(axis);
+                    numeric_field(
+                        ui,
+                        super::advanced_duplicate::position_field(
+                            value,
+                            preferences.display.decimal_places,
+                        ),
+                        FIELD_WIDTH,
+                    )
+                    .labelled_by(caption.id);
+                }
+            });
+        });
+    });
+
+    ui.separator();
+    search::anchor(ui, target, "feedback.debug");
+    section_title(ui, tr(language, "prefs.diagnostics"));
+    ui.checkbox(&mut preferences.debug_mode, tr(language, "feedback.debug"));
+    note(ui, tr(language, "feedback.debug_help"));
+}
+
+fn snap_settings(ui: &mut egui::Ui, preferences: &mut Preferences, target: Option<&str>) {
+    ui.spacing_mut().item_spacing.y = 2.;
+    ui.spacing_mut().interact_size.y = 20.;
+    let language = preferences.display.language;
+    super::form_controls::note(ui, tr(language, "snap.defaults_help"));
+    ui.checkbox(
+        &mut preferences.snapping.enabled,
+        tr(language, "settings_enable_snapping"),
+    );
+    super::snap_controls::configuration_groups(
+        ui,
+        &mut preferences.snapping,
+        language,
+        |ui, key| search::anchor(ui, target, key),
+    );
+}
+
+fn display_settings(ui: &mut egui::Ui, preferences: &mut Preferences, target: Option<&str>) {
+    use super::form_controls::{field_row, note, numeric_field, section_title};
+    let language = preferences.display.language;
+    super::form_controls::compact_fields(ui);
+    let captions = [
+        "prefs.theme",
+        "settings_decimals",
+        "settings_toolbar_icon_size",
+        "settings_operation_width",
+        "settings_operation_side",
+        "settings_interface_zoom",
+    ]
+    .map(|key| tr(language, key));
+    let label_width =
+        super::form_controls::label_column_width(ui, &captions.each_ref().map(String::as_str));
+    section_title(ui, tr(language, "settings_interface"));
+    field_row(ui, label_width, &captions[0], |ui, caption| {
         let value = theme_label(language, preferences.display.theme);
         let selector = egui::ComboBox::from_id_salt("settings-theme")
             .width(CHOICE_WIDTH)
@@ -420,510 +563,8 @@ fn general_settings(ui: &mut egui::Ui, preferences: &mut Preferences, target: Op
         &mut preferences.display.high_contrast,
         tr(language, "settings.high_contrast"),
     );
-    ui.checkbox(&mut preferences.debug_mode, tr(language, "feedback.debug"));
-    note(ui, tr(language, "feedback.debug_help"));
-    ui.separator();
-    search::anchor(ui, target, "settings_creation_defaults");
-    section_title(ui, tr(language, "settings_creation_defaults"));
-    note(ui, tr(language, "settings_creation_defaults_help"));
-    field_row(ui, label_width, "", |ui, _| {
-        ui.horizontal(|ui| {
-            for key in ["settings_width", "settings_height"] {
-                ui.allocate_ui_with_layout(
-                    egui::vec2(FIELD_WIDTH, super::form_controls::FIELD_HEIGHT),
-                    egui::Layout::left_to_right(egui::Align::Max),
-                    |ui| {
-                        ui.set_min_width(FIELD_WIDTH);
-                        ui.weak(tr(language, key));
-                    },
-                );
-            }
-        });
-    });
-    for (caption, size) in [
-        (
-            &captions[2],
-            &mut preferences.creation.new_project_page_size_mm,
-        ),
-        (&captions[3], &mut preferences.creation.new_job_page_size_mm),
-    ] {
-        field_row(ui, label_width, caption, |ui, _| {
-            ui.horizontal(|ui| {
-                for value in size.iter_mut() {
-                    numeric_field(
-                        ui,
-                        crate::app::numeric_stepper::DragValue::new(value)
-                            .range(0.001..=crate::document::MAX_PAGE_DIMENSION_MM)
-                            .clamp_existing_to_range(false)
-                            .suffix(" mm"),
-                        FIELD_WIDTH,
-                    );
-                }
-            });
-        });
-    }
-    ui.separator();
-    use crate::preferences::LbrnPage;
-    let choices = [
-        (LbrnPage::Drawing, "settings_lbrn_drawing"),
-        (LbrnPage::Machine, "settings_lbrn_machine"),
-        (LbrnPage::Custom, "settings_lbrn_custom"),
-    ];
-    let current = &mut preferences.creation.lbrn_page;
-    field_row(ui, label_width, &captions[5], |ui, caption| {
-        let value = tr(
-            language,
-            choices
-                .iter()
-                .find(|(choice, _)| choice == current)
-                .unwrap()
-                .1,
-        );
-        let selector = egui::ComboBox::from_id_salt("settings-lbrn-page")
-            .width(2. * FIELD_WIDTH + ui.spacing().item_spacing.x)
-            .selected_text(&value)
-            .show_ui(ui, |ui| {
-                let mut chosen = false;
-                for (choice, key) in choices {
-                    chosen |= ui
-                        .selectable_value(current, choice, tr(language, key))
-                        .clicked();
-                }
-                chosen
-            });
-        super::form_controls::finish_combo_choice(selector, caption, &value);
-    });
-    if *current == LbrnPage::Custom {
-        field_row(ui, label_width, &captions[6], |ui, caption| {
-            ui.horizontal(|ui| {
-                for value in &mut preferences.creation.lbrn_page_size_mm {
-                    numeric_field(
-                        ui,
-                        crate::app::numeric_stepper::DragValue::new(value)
-                            .range(0.001..=crate::document::MAX_PAGE_DIMENSION_MM)
-                            .clamp_existing_to_range(false)
-                            .suffix(" mm"),
-                        FIELD_WIDTH,
-                    )
-                    .labelled_by(caption);
-                }
-            });
-        });
-    }
-    note(ui, tr(language, "settings_lbrn_help"));
-    ui.separator();
-    search::anchor(ui, target, "ui_review.manual_motion");
-    section_title(ui, tr(language, "ui_review.manual_motion"));
-    field_row(ui, label_width, &captions[4], |ui, caption| {
-        numeric_field(
-            ui,
-            crate::app::numeric_stepper::DragValue::new(&mut preferences.motion.jog_feed_mm_min)
-                .range(1.0..=10_000.0)
-                .suffix(" mm/min"),
-            FIELD_WIDTH,
-        )
-        .labelled_by(caption);
-    });
-    note(ui, tr(language, "settings_default_jog_feed_help"));
-    ui.separator();
-    search::anchor(ui, target, "duplicate.settings");
-    section_title(ui, tr(language, "duplicate.settings"));
-    let duplicate = &mut preferences.duplication;
-    ui.checkbox(&mut duplicate.in_place, tr(language, "duplicate.in_place"));
-    ui.add_enabled_ui(!duplicate.in_place, |ui| {
-        field_row(ui, label_width, &captions[7], |ui, _| {
-            ui.horizontal(|ui| {
-                for (axis, value) in ["X", "Y"].into_iter().zip(&mut duplicate.offset_mm) {
-                    let caption = ui.label(axis);
-                    numeric_field(
-                        ui,
-                        super::advanced_duplicate::position_field(
-                            value,
-                            preferences.display.decimal_places,
-                        ),
-                        FIELD_WIDTH,
-                    )
-                    .labelled_by(caption.id);
-                }
-            });
-        });
-    });
-}
 
-fn snap_settings(ui: &mut egui::Ui, preferences: &mut Preferences) {
-    let language = preferences.display.language;
-    super::form_controls::note(ui, tr(language, "snap.defaults_help"));
-    ui.checkbox(
-        &mut preferences.snapping.enabled,
-        tr(language, "settings_enable_snapping"),
-    );
-    super::snap_controls::configuration_options(ui, &mut preferences.snapping, language);
-}
-
-fn layer_default_settings(ui: &mut egui::Ui, preferences: &mut Preferences, target: Option<&str>) {
-    let language = preferences.display.language;
-    use super::form_controls::{note, section_title};
-    let defaults = &mut preferences.layer_defaults;
-    let captions = [
-        "defaults_global_passes",
-        "speed",
-        "power",
-        "passes",
-        "sample_interval",
-    ]
-    .map(|key| tr(language, key));
-    let label_width =
-        super::form_controls::label_column_width(ui, &captions.each_ref().map(String::as_str));
-    section_title(ui, tr(language, "ui_review.new_layers"));
-    note(ui, tr(language, "defaults_draft_help"));
-    ui.horizontal(|ui| {
-        ui.label(tr(language, "defaults_new_color_mode"));
-        for (mode, key) in [
-            (LayerMode::Line, "mode_line"),
-            (LayerMode::Fill, "mode_fill"),
-            (LayerMode::Image, "mode_image"),
-        ] {
-            ui.selectable_value(&mut defaults.starter_mode, mode, tr(language, key));
-        }
-    });
-    // The three starters sit side by side: every value is visible at once
-    // and the section uses its width instead of a column of closed headers.
-    let gap = 12.;
-    let item = ui.spacing().item_spacing.x;
-    let column = ((ui.available_width() - 2. * gap) / 3.).floor();
-    let side_by_side = column >= label_width + item + 90.;
-    let field_width = if side_by_side {
-        (column - label_width - item).min(FIELD_WIDTH)
-    } else {
-        FIELD_WIDTH
-    };
-    let starters = [
-        ("mode_line", &mut defaults.starters.line),
-        ("mode_fill", &mut defaults.starters.fill),
-        ("mode_image", &mut defaults.starters.image),
-    ];
-    if side_by_side {
-        ui.horizontal_top(|ui| {
-            ui.spacing_mut().item_spacing.x = gap;
-            for (key, program) in starters {
-                ui.allocate_ui_with_layout(
-                    egui::Vec2::new(column, 0.),
-                    egui::Layout::top_down(egui::Align::Min),
-                    |ui| {
-                        ui.set_width(column);
-                        ui.spacing_mut().item_spacing.x = item;
-                        starter_fields(
-                            ui,
-                            language,
-                            key,
-                            program,
-                            label_width,
-                            &captions,
-                            field_width,
-                        );
-                    },
-                );
-            }
-        });
-    } else {
-        for (key, program) in starters {
-            starter_fields(
-                ui,
-                language,
-                key,
-                program,
-                label_width,
-                &captions,
-                field_width,
-            );
-        }
-    }
-    ui.separator();
-    search::anchor(ui, target, "defaults_color_overrides");
-    section_title(ui, tr(language, "defaults_color_overrides"));
-    let mut remove = None;
-    for (key, program) in &defaults.colors {
-        ui.horizontal(|ui| {
-            ui.label(key.stable_name());
-            ui.label(format!(
-                "{} × {}",
-                program.stages().len(),
-                program.global_passes()
-            ));
-            if ui
-                .button(tr(language, "defaults_remove_override"))
-                .clicked()
-            {
-                remove = Some(*key);
-            }
-        });
-    }
-    if let Some(key) = remove {
-        defaults.colors.remove(&key);
-    }
-    if ui.button(tr(language, "defaults_reset_all")).clicked() {
-        *defaults = Default::default();
-    }
-}
-
-fn starter_fields(
-    ui: &mut egui::Ui,
-    language: LanguagePreference,
-    key: &'static str,
-    program: &mut crate::document::ProcessingProgram,
-    label_width: f32,
-    captions: &[String; 5],
-    field_width: f32,
-) {
-    use super::form_controls::{field_row, numeric_field, section_title};
-    section_title(ui, tr(language, key));
-    let mut stages = program.stages().to_vec();
-    let mut global_passes = program.global_passes();
-    field_row(ui, label_width, &captions[0], |ui, caption| {
-        numeric_field(
-            ui,
-            crate::app::numeric_stepper::DragValue::new(&mut global_passes).range(1..=1000),
-            field_width,
-        )
-        .labelled_by(caption);
-    });
-    for stage in &mut stages {
-        ui.push_id(("starter-settings", key, stage.id), |ui| {
-            section_title(ui, stage.name.as_str());
-            field_row(ui, label_width, &captions[1], |ui, caption| {
-                numeric_field(
-                    ui,
-                    crate::app::numeric_stepper::DragValue::new(&mut stage.recipe.speed_mm_min)
-                        .range(1.0..=1_000_000.0)
-                        .suffix(" mm/min"),
-                    field_width,
-                )
-                .labelled_by(caption);
-            });
-            field_row(ui, label_width, &captions[2], |ui, caption| {
-                numeric_field(
-                    ui,
-                    crate::app::numeric_stepper::DragValue::new(&mut stage.recipe.power_percent)
-                        .range(0.0..=100.0)
-                        .suffix(" %"),
-                    field_width,
-                )
-                .labelled_by(caption);
-            });
-            field_row(ui, label_width, &captions[3], |ui, caption| {
-                numeric_field(
-                    ui,
-                    crate::app::numeric_stepper::DragValue::new(&mut stage.recipe.passes)
-                        .range(1..=1000),
-                    field_width,
-                )
-                .labelled_by(caption);
-            });
-            field_row(ui, label_width, &captions[4], |ui, caption| {
-                numeric_field(
-                    ui,
-                    crate::app::numeric_stepper::DragValue::new(
-                        &mut stage.recipe.sample_interval_mm,
-                    )
-                    .range(0.001..=100.0)
-                    .suffix(" mm"),
-                    field_width,
-                )
-                .labelled_by(caption);
-            });
-        });
-    }
-    if let Ok(updated) = crate::document::ProcessingProgram::new(stages, global_passes) {
-        *program = updated;
-    }
-}
-
-fn display_settings(ui: &mut egui::Ui, preferences: &mut Preferences, target: Option<&str>) {
-    use super::form_controls::{field_row, note, numeric_field, section_title};
-    let language = preferences.display.language;
-    super::form_controls::compact_fields(ui);
-    let captions = [
-        "settings_minimum_path_stroke",
-        "settings_decimals",
-        "settings_toolbar_icon_size",
-        "settings_operation_width",
-        "settings_operation_side",
-        "settings_interface_zoom",
-        "settings_grid_contrast",
-        "settings_major_grid",
-        "settings.background",
-    ]
-    .map(|key| tr(language, key));
-    let label_width =
-        super::form_controls::label_column_width(ui, &captions.each_ref().map(String::as_str));
-    display::controls(ui, &mut preferences.display, label_width);
-    ui.separator();
-    search::anchor(ui, target, "settings_navigation");
-    section_title(ui, tr(language, "settings_navigation"));
-    egui::ComboBox::from_id_salt("scroll-navigation")
-        .width(ui.available_width())
-        .selected_text(tr(
-            language,
-            match preferences.display.scroll_navigation {
-                crate::preferences::ScrollNavigation::Automatic => "navigation_auto",
-                crate::preferences::ScrollNavigation::Pan => "navigation_pan",
-                crate::preferences::ScrollNavigation::Zoom => "navigation_zoom",
-            },
-        ))
-        .show_ui(ui, |ui| {
-            for (value, key) in [
-                (
-                    crate::preferences::ScrollNavigation::Automatic,
-                    "navigation_auto",
-                ),
-                (crate::preferences::ScrollNavigation::Pan, "navigation_pan"),
-                (
-                    crate::preferences::ScrollNavigation::Zoom,
-                    "navigation_zoom",
-                ),
-            ] {
-                ui.selectable_value(
-                    &mut preferences.display.scroll_navigation,
-                    value,
-                    tr(language, key),
-                );
-            }
-        });
-    note(ui, tr(language, "navigation_help"));
-    ui.separator();
-
-    search::anchor(ui, target, "ui_review.canvas");
-    section_title(ui, tr(language, "ui_review.canvas"));
-    ui.checkbox(
-        &mut preferences.display.single_page,
-        tr(language, "focus.single"),
-    );
-    ui.checkbox(
-        &mut preferences.display.save_page_views,
-        tr(language, "focus.save"),
-    );
-    note(ui, tr(language, "focus.compat"));
-    ui.horizontal_wrapped(|ui| {
-        ui.label(tr(language, "focus.position"));
-        ui.selectable_value(
-            &mut preferences.display.page_bar_bottom,
-            false,
-            tr(language, "focus.top"),
-        );
-        ui.selectable_value(
-            &mut preferences.display.page_bar_bottom,
-            true,
-            tr(language, "focus.bottom"),
-        );
-    });
-    ui.checkbox(
-        &mut preferences.display.rulers_visible,
-        tr(language, "settings_show_rulers"),
-    );
-    ui.checkbox(
-        &mut preferences.display.grid_visible,
-        tr(language, "settings_show_grid"),
-    );
-    note(ui, tr(language, "settings_show_grid_help"));
-    use crate::preferences::WorkspaceBackground;
-    let backgrounds = [
-        (WorkspaceBackground::Theme, "settings.background.theme"),
-        (WorkspaceBackground::Light, "settings.background.light"),
-        (
-            WorkspaceBackground::Graphite,
-            "settings.background.graphite",
-        ),
-    ];
-    field_row(
-        ui,
-        label_width,
-        &tr(language, "settings.background"),
-        |ui, caption| {
-            let current = backgrounds
-                .iter()
-                .find(|(k, _)| *k == preferences.display.background)
-                .unwrap();
-            let value = tr(language, current.1);
-            let selector = egui::ComboBox::from_id_salt("drawing-background")
-                .width(CHOICE_WIDTH)
-                .selected_text(&value)
-                .show_ui(ui, |ui| {
-                    let mut changed = false;
-                    for (background, label) in backgrounds {
-                        changed |= ui
-                            .selectable_value(
-                                &mut preferences.display.background,
-                                background,
-                                tr(language, label),
-                            )
-                            .clicked();
-                    }
-                    changed
-                });
-            super::form_controls::finish_combo_choice(selector, caption, &value);
-        },
-    );
-    ui.checkbox(
-        &mut preferences.display.white_page,
-        tr(language, "settings_white_page"),
-    );
-    note(ui, tr(language, "settings_white_page_help"));
-    ui.checkbox(
-        &mut preferences.display.image_colors,
-        tr(language, "settings_image_colors"),
-    );
-    ui.checkbox(
-        &mut preferences.display.file_fills,
-        tr(language, "settings_file_fills"),
-    )
-    .on_hover_text(tr(language, "settings_file_fills_help"));
-    ui.checkbox(
-        &mut preferences.display.engraving_areas,
-        tr(language, "engraving_areas"),
-    )
-    .on_hover_text(tr(language, "engraving_areas_help"));
-    field_row(ui, label_width, &captions[0], |ui, caption| {
-        ui.horizontal(|ui| {
-            let width = &mut preferences.display.minimum_path_stroke_px;
-            let field = numeric_field(
-                ui,
-                crate::app::numeric_stepper::DragValue::new(width)
-                    .range(0.5..=6.0)
-                    .speed(0.1)
-                    .suffix(" px")
-                    .fixed_decimals(1),
-                FIELD_WIDTH,
-            )
-            .labelled_by(caption);
-            // Preview the draft at screen scale without applying it to the canvas.
-            let length = ui.available_width().min(FIELD_WIDTH);
-            if length >= field.rect.height() {
-                let (sample, _) = ui.allocate_exact_size(
-                    egui::vec2(length, field.rect.height()),
-                    egui::Sense::hover(),
-                );
-                ui.painter().line_segment(
-                    [sample.left_center(), sample.right_center()],
-                    egui::Stroke::new(*width, ui.visuals().text_color()),
-                );
-            }
-        });
-    });
-    note(ui, tr(language, "settings_minimum_path_stroke_help"));
-    ui.separator();
-    search::anchor(ui, target, "ui_review.numbers");
-    section_title(ui, tr(language, "ui_review.numbers"));
-    field_row(ui, label_width, &captions[1], |ui, caption| {
-        numeric_field(
-            ui,
-            crate::app::numeric_stepper::DragValue::new(&mut preferences.display.decimal_places)
-                .range(0..=6)
-                .speed(1),
-            FIELD_WIDTH,
-        )
-        .labelled_by(caption);
-    });
-    note(ui, tr(language, "settings_precision_note"));
+    display::zoom_controls(ui, &mut preferences.display, label_width);
     ui.separator();
     search::anchor(ui, target, "settings_panels");
     section_title(ui, tr(language, "settings_panels"));
@@ -990,6 +631,140 @@ fn display_settings(ui: &mut egui::Ui, preferences: &mut Preferences, target: Op
             );
         });
     });
+    ui.separator();
+    search::anchor(ui, target, "ui_review.numbers");
+    section_title(ui, tr(language, "ui_review.numbers"));
+    field_row(ui, label_width, &captions[1], |ui, caption| {
+        numeric_field(
+            ui,
+            crate::app::numeric_stepper::DragValue::new(&mut preferences.display.decimal_places)
+                .range(0..=6)
+                .speed(1),
+            FIELD_WIDTH,
+        )
+        .labelled_by(caption);
+    });
+    note(ui, tr(language, "settings_precision_note"));
+}
+
+fn drawing_settings(ui: &mut egui::Ui, preferences: &mut Preferences, target: Option<&str>) {
+    use super::form_controls::{field_row, note, numeric_field, section_title};
+    let language = preferences.display.language;
+    super::form_controls::compact_fields(ui);
+    let captions = [
+        "settings_minimum_path_stroke",
+        "settings.background",
+        "settings_grid_contrast",
+        "settings_major_grid",
+    ]
+    .map(|key| tr(language, key));
+    let label_width =
+        super::form_controls::label_column_width(ui, &captions.each_ref().map(String::as_str));
+    section_title(ui, tr(language, "prefs.page"));
+    use crate::preferences::WorkspaceBackground;
+    let backgrounds = [
+        (WorkspaceBackground::Theme, "settings.background.theme"),
+        (WorkspaceBackground::Light, "settings.background.light"),
+        (
+            WorkspaceBackground::Graphite,
+            "settings.background.graphite",
+        ),
+    ];
+    field_row(
+        ui,
+        label_width,
+        &tr(language, "settings.background"),
+        |ui, caption| {
+            let current = backgrounds
+                .iter()
+                .find(|(k, _)| *k == preferences.display.background)
+                .unwrap();
+            let value = tr(language, current.1);
+            let selector = egui::ComboBox::from_id_salt("drawing-background")
+                .width(CHOICE_WIDTH)
+                .selected_text(&value)
+                .show_ui(ui, |ui| {
+                    let mut changed = false;
+                    for (background, label) in backgrounds {
+                        changed |= ui
+                            .selectable_value(
+                                &mut preferences.display.background,
+                                background,
+                                tr(language, label),
+                            )
+                            .clicked();
+                    }
+                    changed
+                });
+            super::form_controls::finish_combo_choice(selector, caption, &value);
+        },
+    );
+    ui.checkbox(
+        &mut preferences.display.white_page,
+        tr(language, "settings_white_page"),
+    );
+    note(ui, tr(language, "settings_white_page_help"));
+
+    ui.separator();
+    search::anchor(ui, target, "prefs.grid");
+    section_title(ui, tr(language, "prefs.grid"));
+    ui.horizontal_wrapped(|ui| {
+        ui.checkbox(
+            &mut preferences.display.rulers_visible,
+            tr(language, "settings_show_rulers"),
+        );
+        ui.checkbox(
+            &mut preferences.display.grid_visible,
+            tr(language, "settings_show_grid"),
+        );
+    });
+    display::grid_controls(ui, &mut preferences.display, label_width);
+    note(ui, tr(language, "settings_show_grid_help"));
+    ui.separator();
+    search::anchor(ui, target, "prefs.objects");
+    section_title(ui, tr(language, "prefs.objects"));
+    ui.checkbox(
+        &mut preferences.display.image_colors,
+        tr(language, "settings_image_colors"),
+    );
+    ui.checkbox(
+        &mut preferences.display.file_fills,
+        tr(language, "settings_file_fills"),
+    )
+    .on_hover_text(tr(language, "settings_file_fills_help"));
+    ui.checkbox(
+        &mut preferences.display.engraving_areas,
+        tr(language, "engraving_areas"),
+    )
+    .on_hover_text(tr(language, "engraving_areas_help"));
+    field_row(ui, label_width, &captions[0], |ui, caption| {
+        ui.horizontal(|ui| {
+            let width = &mut preferences.display.minimum_path_stroke_px;
+            let field = numeric_field(
+                ui,
+                crate::app::numeric_stepper::DragValue::new(width)
+                    .range(0.5..=6.0)
+                    .speed(0.1)
+                    .suffix(" px")
+                    .fixed_decimals(1),
+                FIELD_WIDTH,
+            )
+            .labelled_by(caption);
+            // Preview the draft at screen scale without applying it to the canvas.
+            let length = ui.available_width().min(FIELD_WIDTH);
+            if length >= field.rect.height() {
+                let (sample, _) = ui.allocate_exact_size(
+                    egui::vec2(length, field.rect.height()),
+                    egui::Sense::hover(),
+                );
+                ui.painter().line_segment(
+                    [sample.left_center(), sample.right_center()],
+                    egui::Stroke::new(*width, ui.visuals().text_color()),
+                );
+            }
+        });
+    });
+    note(ui, tr(language, "settings_minimum_path_stroke_help"));
 }
 
 fn apply_runtime_preferences(studio: &mut Studio, ctx: &egui::Context) {
@@ -1066,7 +841,7 @@ mod tests {
             editor.draft.display.minimum_path_stroke_px = width;
             let out = ctx.run(Default::default(), |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
-                    display_settings(ui, &mut editor.draft, None);
+                    drawing_settings(ui, &mut editor.draft, None);
                 });
             });
             assert!(out.shapes.iter().any(|entry| matches!(&entry.shape,
@@ -1172,13 +947,7 @@ mod compact_settings_tests {
     #[test]
     fn settings_tabs_and_confirmation_fit_compact_view_in_both_languages() {
         for language in [LanguagePreference::English, LanguagePreference::Italian] {
-            for tab in [
-                SettingsTab::General,
-                SettingsTab::Display,
-                SettingsTab::Snap,
-                SettingsTab::LayerDefaults,
-                SettingsTab::Ai,
-            ] {
+            for tab in SettingsTab::ALL {
                 let ctx = egui::Context::default();
                 super::super::typography::configure(&ctx);
                 let mut app = Studio::initialize(&ctx, false, None);
@@ -1224,15 +993,13 @@ mod quick_preference_draft_tests {
     #[test]
     fn settings_modal_keeps_one_size_and_position_across_sections() {
         for language in [LanguagePreference::English, LanguagePreference::Italian] {
-            for size in [egui::Vec2::new(1000., 700.), egui::Vec2::new(1710., 985.)] {
+            for size in [
+                egui::Vec2::new(900., 450.),
+                egui::Vec2::new(1000., 700.),
+                egui::Vec2::new(1710., 985.),
+            ] {
                 let mut rects = Vec::new();
-                for tab in [
-                    SettingsTab::General,
-                    SettingsTab::Display,
-                    SettingsTab::Snap,
-                    SettingsTab::LayerDefaults,
-                    SettingsTab::Ai,
-                ] {
+                for tab in SettingsTab::ALL {
                     let ctx = egui::Context::default();
                     super::super::typography::configure(&ctx);
                     let mut app = Studio::initialize(&ctx, false, None);
@@ -1348,7 +1115,10 @@ mod quick_preference_draft_tests {
 
         frame(&mut app, vec![]);
         let open = frame(&mut app, vec![]);
-        let english = [("Language", "English"), ("Appearance", "Light")];
+        let english = [
+            ("Language", "English"),
+            ("LightBurn page", "Fit to artwork"),
+        ];
         let (dialog, ids) = inspect_dialog(&open, "Settings", english);
         let option = |tree: &TreeUpdate| {
             let group = tree.nodes.iter().find(|(id, _)| *id == dialog).unwrap();
@@ -1379,7 +1149,10 @@ mod quick_preference_draft_tests {
             inspect_dialog(
                 &translated,
                 "Impostazioni",
-                [("Lingua", "Italiano"), ("Aspetto", "Chiaro")]
+                [
+                    ("Lingua", "Italiano"),
+                    ("Pagina LightBurn", "Adatta al disegno")
+                ]
             ),
             (dialog, ids)
         );
@@ -1453,7 +1226,7 @@ mod quick_preference_draft_tests {
                 .lbrn_page,
             LbrnPage::Custom
         );
-        assert!(app.select_settings_section("display"));
+        assert!(app.select_settings_section("drawing"));
         frame(&mut app, vec![]);
         let display = frame(&mut app, vec![]);
         frame(&mut app, click(&display, "Show engraving areas"));
@@ -1530,7 +1303,16 @@ mod search809 {
         for (text, tab) in [
             ("LINGUA", SettingsTab::General),
             ("zoom interfaccia", SettingsTab::Display),
-            ("grid contrast", SettingsTab::Display),
+            ("grid contrast", SettingsTab::Drawing),
+            ("vista vincolata", SettingsTab::Navigation),
+            ("save page views", SettingsTab::Navigation),
+            ("debug", SettingsTab::General),
+            ("velocità jog", SettingsTab::LayerDefaults),
+            ("line speed", SettingsTab::LayerDefaults),
+            ("passo di rotazione", SettingsTab::Snap),
+            ("endpoint", SettingsTab::Ai),
+            ("cronologia", SettingsTab::Ai),
+            ("tema", SettingsTab::Display),
             ("lbrn2", SettingsTab::General),
             ("Snap grid", SettingsTab::Snap),
             ("API key", SettingsTab::Ai),
@@ -1584,7 +1366,7 @@ mod search809 {
         frame(&mut app, vec![egui::Event::Text("grid contrast".into())]);
         frame(&mut app, vec![key(egui::Key::Enter)]);
         let e = app.settings_editor.as_mut().unwrap();
-        assert_eq!(e.tab, SettingsTab::Display);
+        assert_eq!(e.tab, SettingsTab::Drawing);
         assert_eq!(e.draft, draft);
         e.search.query = "zoom".into();
         frame(&mut app, vec![key(egui::Key::Escape)]);
