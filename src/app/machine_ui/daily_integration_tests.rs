@@ -451,6 +451,13 @@ fn check_reviewed_virtual_start(air: crate::machine::automation::Air, whole_job:
 }
 #[test]
 fn placed_frame_returns_to_capture_without_relocating_or_invalidating_reviewed_plan() {
+    check_placed_frame(false);
+}
+#[test]
+fn fixed_point_frame_uses_the_anchor_but_returns_to_the_actual_start() {
+    check_placed_frame(true);
+}
+fn check_placed_frame(fixed: bool) {
     let (mut app, ctx, first, _) = fixture();
     app.connect_simulator(&ctx).unwrap();
     wait_idle(&mut app, &ctx);
@@ -487,6 +494,18 @@ fn placed_frame_returns_to_capture_without_relocating_or_invalidating_reviewed_p
     }
     app.daily.options.selected_only = true;
     app.daily.options.start = StartFrom::CurrentPosition;
+    if fixed {
+        app.pin_daily_position().unwrap();
+        let guard = app.position_guard().unwrap();
+        app.open_machine_position_review(
+            localization::UiLocale::English,
+            [60., 60.],
+            "Go".into(),
+            guard,
+        )
+        .unwrap();
+        wait_idle(&mut app, &ctx);
+    }
     app.selected = Some(first);
     adopt(&mut app, &ctx);
     let bytes = app.retained_daily_program().unwrap().bytes.clone();
@@ -1031,4 +1050,128 @@ fn live_design_keeps_the_placed_program_while_changing_jobs_and_saving() {
         bound.bytes
     );
     assert_eq!(job.phase, crate::app::live_job::Phase::Finished);
+}
+
+#[test]
+fn fixed_point_keeps_the_same_anchor_after_a_job_and_parking() {
+    for park in [None, Some([100., 100.]), Some([120., 130.])] {
+        let (mut app, ctx, _, _) = fixture();
+        app.connect_simulator(&ctx).unwrap();
+        wait_idle(&mut app, &ctx);
+        let profile = app.machine_ui.active().unwrap().clone();
+        let guard = app.position_guard().unwrap();
+        app.open_machine_position_review(
+            localization::UiLocale::English,
+            [100., 100.],
+            "Native Go".into(),
+            guard,
+        )
+        .unwrap();
+        wait_idle(&mut app, &ctx);
+        let before = app.doc.clone();
+        app.pin_daily_position().unwrap();
+        assert_eq!(app.daily.options.start, StartFrom::FixedPoint);
+        assert_eq!(app.doc, before);
+        let mut last = [100., 100.];
+        app.daily.options.anchor = crate::machine::FrameAnchor::Center;
+        if let Some(xy_mm) = park {
+            app.machine_ui.preferences = app
+                .machine_ui
+                .preferences
+                .with_parking(crate::machine::Parking {
+                    profile_id: profile.id.clone(),
+                    xy_mm,
+                    after_job: true,
+                    after_homing: false,
+                })
+                .unwrap();
+            app.sync_parking_option();
+        }
+        for cycle in 1..=2 {
+            adopt(&mut app, &ctx);
+            let accepted = app.daily.accepted.as_ref().unwrap();
+            let placement = accepted.request.placement.as_ref().unwrap();
+            let preview = app.preview.as_ref().unwrap();
+            let native = |x| {
+                profile
+                    .origin
+                    .map_um(x, profile.workspace_mm)
+                    .unwrap()
+                    .map(|p| f64::from(p) / 1000.)
+            };
+            let end = native(preview.plan.final_position);
+            let anchor = native(placement.anchor_target.unwrap().1);
+            let bound = preview.bound.as_ref().unwrap().as_ref().unwrap();
+            let snapshot =
+                ExecutionSnapshot::new(bound.source_plan_id.clone(), bound.bytes.clone()).unwrap();
+            let admission = accepted.admission().unwrap();
+            let r = app.machine_ui.runtime.as_mut().unwrap();
+            r.start_captured(snapshot, admission).unwrap();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            loop {
+                let s = r.poll();
+                if s.state == RuntimeState::Complete
+                    && s.coordinates.is_some_and(|c| c.idle && c.work_mm == end)
+                {
+                    break;
+                }
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "{:?} {:?} {:?}",
+                    s.state,
+                    s.coordinates,
+                    end
+                );
+                std::thread::sleep(std::time::Duration::from_millis(3));
+            }
+            assert_eq!(anchor, [100., 100.], "cycle {cycle}");
+            assert_eq!(native(placement.initial_um), last);
+            if let Some(point) = park {
+                assert_eq!(end, point);
+            }
+            last = end;
+            assert_eq!(app.doc, before);
+            app.refresh_daily_preview();
+        }
+    }
+}
+
+#[test]
+fn fixed_point_never_falls_back_to_current_or_outlives_the_reference() {
+    let (mut app, ctx, _, _) = fixture();
+    app.daily.options.start = StartFrom::FixedPoint;
+    assert!(app.build_daily_context().is_err());
+    app.connect_simulator(&ctx).unwrap();
+    wait_idle(&mut app, &ctx);
+    assert!(app.build_daily_context().is_err());
+    app.pin_daily_position().unwrap();
+    let old = app.build_daily_context().unwrap();
+    let guard = app.position_guard().unwrap();
+    app.open_machine_position_review(
+        localization::UiLocale::English,
+        [100., 100.],
+        "Go".into(),
+        guard,
+    )
+    .unwrap();
+    wait_idle(&mut app, &ctx);
+    assert!(!app.daily_context_current(&old));
+    let before = app.build_daily_context().unwrap();
+    let placement = before.request.placement.as_ref().unwrap();
+    assert_eq!(placement.anchor_target.unwrap().1, [0, 0]);
+    assert_eq!(placement.initial_um, [100000, 100000]);
+    app.pin_daily_position().unwrap();
+    assert!(!app.daily_context_current(&before));
+    assert_eq!(app.daily_fixed_position(), Some([100., 100.]));
+    let profile = app.machine_ui.active().unwrap().clone();
+    let rt = app.machine_ui.runtime.as_mut().unwrap();
+    let admission = rt.origin_admission(&profile).unwrap();
+    rt.change_origin(OriginAction::Clear, admission).unwrap();
+    wait_idle(&mut app, &ctx);
+    assert_eq!(app.daily_fixed_position(), None);
+    assert!(app.build_daily_context().is_err());
+    app.pin_daily_position().unwrap();
+    app.machine_ui.runtime = Some(RuntimeHandle::connect_virtual(profile).unwrap());
+    wait_idle(&mut app, &ctx);
+    assert!(app.build_daily_context().is_err());
 }

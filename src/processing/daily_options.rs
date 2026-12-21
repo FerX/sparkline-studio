@@ -7,6 +7,7 @@ pub enum StartFrom {
     #[default]
     WorkZero,
     CurrentPosition,
+    FixedPoint,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

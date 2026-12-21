@@ -282,6 +282,7 @@ enum Command {
 
 #[derive(Clone, Default)]
 struct WorkerControls {
+    reference_generation: Arc<AtomicU64>,
     plane: plane::Plane,
     cancel_start: Arc<AtomicBool>,
     owner_closed: Arc<AtomicBool>,
@@ -642,6 +643,10 @@ impl RuntimeHandle {
             .map_err(|e| e.to_string())
     }
 
+    pub(crate) fn reference_generation(&self) -> u64 {
+        self.controls.reference_generation.load(Ordering::Acquire)
+    }
+
     pub fn origin_admission(&self, profile: &MachineProfile) -> Result<OriginAdmission, String> {
         self.controls.require_admission()?;
         if !matches!(
@@ -720,6 +725,9 @@ impl RuntimeHandle {
         self.tx
             .try_send(Command::Origin(action, admission, request))
             .map_err(|e| format!("Machine command queue is busy: {e}"))?;
+        self.controls
+            .reference_generation
+            .fetch_add(1, Ordering::AcqRel);
         self.pending_origin = Some(request);
         self.status.origin_request = Some(request);
         self.status.state = RuntimeState::Observing;
@@ -973,6 +981,9 @@ impl RuntimeHandle {
         self.tx
             .try_send(Command::Home(admission))
             .map_err(|error| format!("Machine command queue is busy: {error}"))?;
+        self.controls
+            .reference_generation
+            .fetch_add(1, Ordering::AcqRel);
         self.status.state = RuntimeState::Observing;
         self.status.note("Rechecking controller before Home…");
         self.status.home_admission = None;

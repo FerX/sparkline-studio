@@ -2120,6 +2120,13 @@ impl Studio {
                     ));
                 }
                 if self.editing_pool.is_none() {
+                    if let Some([x,y]) = self.daily_fixed_position() {
+                        let point = self.screen([x,self.doc.page_size()[1]-y],rect);
+                        if rect.contains(point) {
+                            let shape = [Vec2::new(0.,-6.),Vec2::new(6.,0.),Vec2::new(0.,6.),Vec2::new(-6.,0.)];
+                            painter.add(egui::Shape::convex_polygon(shape.map(|v|point+v).to_vec(),Color32::from_rgb(0,139,203),Stroke::new(1.5,Color32::WHITE)));
+                        }
+                    }
                     if let Some([x, y]) = self.daily_head_position() {
                         let point = self.screen([x, self.doc.page_size()[1] - y], rect);
                         if rect.contains(point) {

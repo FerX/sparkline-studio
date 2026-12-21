@@ -1,5 +1,6 @@
 //! Daily processing owns immutable inputs; it never moves editable artwork.
 use super::*;
+mod placement_control;
 use crate::{
     machine::{CapturedStartAdmission, CoordinateObservation, FrameAnchor, MachineProfile},
     processing::{
@@ -11,6 +12,7 @@ use sha2::{Digest, Sha256};
 pub(super) use crate::processing::daily_options::{Options, StartFrom};
 #[derive(Clone)]
 pub(super) struct Capture {
+    generation: u64,
     profile: MachineProfile,
     coordinates: CoordinateObservation,
     epoch: u64,
@@ -42,6 +44,7 @@ pub(super) enum PreparationAction {
 #[derive(Default)]
 pub(super) struct DailyState {
     pub options: Options,
+    fixed: Option<Capture>,
     pub show_head: bool,
     pub pending: Option<Context>,
     pub action: Option<PreparationAction>,
@@ -173,6 +176,9 @@ impl Studio {
         let (profile, coordinates, epoch) = self.daily_coordinate_context()?;
         let admission = CapturedStartAdmission::capture(&profile, &coordinates, epoch)?;
         Ok(Capture {
+            generation: self
+                .daily_reference_generation()
+                .ok_or("Missing controller reference")?,
             profile,
             coordinates,
             epoch,
@@ -207,7 +213,8 @@ impl Studio {
     /// Same device, connection and work origin; the head may have moved.
     fn capture_basis_current(&self, capture: &Capture) -> Result<(), String> {
         let (profile, coordinates, epoch) = self.daily_coordinate_context()?;
-        if profile == capture.profile
+        if self.daily_reference_generation() == Some(capture.generation)
+            && profile == capture.profile
             && epoch == capture.epoch
             && coordinates.basis_revision == capture.coordinates.basis_revision
             && coordinates.wco_mm == capture.coordinates.wco_mm
@@ -216,6 +223,46 @@ impl Studio {
         } else {
             Err("The completed job belongs to a different device, connection or work origin".into())
         }
+    }
+    /// A placement anchor is not an admission to start from that old position.
+    pub(super) fn pin_daily_position(&mut self) -> Result<(), String> {
+        self.daily.fixed = Some(self.capture_daily_position()?);
+        self.daily.options.start = StartFrom::FixedPoint;
+        self.daily.error = None;
+        self.invalidate_daily_preview();
+        Ok(())
+    }
+    fn fixed_capture(&self) -> Option<&Capture> {
+        let capture = self.daily.fixed.as_ref()?;
+        self.capture_basis_current(capture).ok()?;
+        Some(capture)
+    }
+    pub(super) fn daily_fixed_position(&self) -> Option<[f64; 2]> {
+        if self.daily.options.start != StartFrom::FixedPoint {
+            return None;
+        }
+        let capture = self.fixed_capture()?;
+        Some(
+            capture
+                .profile
+                .origin
+                .map_point(capture.coordinates.work_mm, capture.profile.workspace_mm),
+        )
+    }
+    fn fixed_anchor_current(&self, context: &Context) -> bool {
+        if context.options.start != StartFrom::FixedPoint {
+            return true;
+        }
+        self.daily_fixed_position()
+            .and_then(|xy| crate::machine::quantize_frame_point(xy).ok())
+            .is_some_and(|target| {
+                context
+                    .request
+                    .placement
+                    .as_ref()
+                    .and_then(|placement| placement.anchor_target)
+                    == Some((self.daily.options.anchor, target))
+            })
     }
     /// Whether the plan of `context` still ends where the device parks.
     fn parking_unchanged(&self, context: &Context) -> bool {
@@ -247,7 +294,7 @@ impl Studio {
             }
                 });
         let needs_start = self.daily_machine_connected()
-            || options.start == StartFrom::CurrentPosition
+            || options.start != StartFrom::WorkZero
             || options.return_to_finish;
         let start = needs_start
             .then(|| self.capture_daily_position())
@@ -281,8 +328,17 @@ impl Studio {
                 },
                 initial_um: position,
                 translation_um: [0, 0],
-                anchor_target: (options.start == StartFrom::CurrentPosition)
-                    .then_some((options.anchor, position)),
+                anchor_target: match options.start {
+                    StartFrom::WorkZero => None,
+                    StartFrom::CurrentPosition => Some((options.anchor, position)),
+                    StartFrom::FixedPoint => Some((
+                        options.anchor,
+                        crate::machine::quantize_frame_point(
+                            self.daily_fixed_position()
+                                .ok_or_else(|| self.notice_text("daily.need_fixed_point"))?,
+                        )?,
+                    )),
+                },
                 finish_um: finish
                     .map(|point| {
                         crate::machine::quantize_frame_point(
@@ -324,7 +380,10 @@ impl Studio {
         })
     }
     pub(super) fn daily_context_current(&self, context: &Context) -> bool {
-        if context.options != self.daily.options || context.request.scope != self.daily_scope() {
+        if context.options != self.daily.options
+            || context.request.scope != self.daily_scope()
+            || !self.fixed_anchor_current(context)
+        {
             return false;
         }
         if context
@@ -407,7 +466,10 @@ impl Studio {
         if self.completed_machine_program_id() != Some(bound.source_plan_id.as_str()) {
             return false;
         }
-        if context.options != self.daily.options || context.request.scope != self.daily_scope() {
+        if context.options != self.daily.options
+            || context.request.scope != self.daily_scope()
+            || !self.fixed_anchor_current(context)
+        {
             return false;
         }
         if self.capture_basis_current(start).is_err() || !self.parking_unchanged(context) {
@@ -473,30 +535,7 @@ impl Studio {
                     |ui| {
                         ui.set_width(placement_width);
                         ui.label(heading("daily.start_from"));
-                        let start = egui::ComboBox::from_id_salt("daily-start-from")
-                            .width(placement_width)
-                            .truncate()
-                            .selected_text(tr(
-                                ctx,
-                                if self.daily.options.start == StartFrom::WorkZero {
-                                    "daily.work_zero"
-                                } else {
-                                    "daily.current_position"
-                                },
-                            ))
-                            .show_ui(ui, |ui| {
-                                ui.selectable_value(
-                                    &mut self.daily.options.start,
-                                    StartFrom::WorkZero,
-                                    tr(ctx, "daily.work_zero"),
-                                );
-                                ui.selectable_value(
-                                    &mut self.daily.options.start,
-                                    StartFrom::CurrentPosition,
-                                    tr(ctx, "daily.current_position"),
-                                );
-                            })
-                            .response;
+                        let start = self.placement_control(ui, ctx, placement_width);
                         #[cfg(test)]
                         ctx.data_mut(|data| {
                             data.insert_temp(egui::Id::new("processing-placement-467"), start.rect)
@@ -526,27 +565,23 @@ impl Studio {
                     |ui| {
                         ui.set_width(90.);
                         ui.label(heading("daily.job_origin"));
-                        ui.add_enabled_ui(
-                            self.daily.options.start == StartFrom::CurrentPosition,
-                            |ui| {
-                                let mut selected = FrameAnchor::ALL
-                                    .iter()
-                                    .position(|anchor| *anchor == self.daily.options.anchor)
-                                    .unwrap_or(6);
-                                let origin =
-                                    super::ui::job_anchor_selector(ui, &mut selected, true);
-                                self.daily.options.anchor = FrameAnchor::ALL[selected];
-                                #[cfg(test)]
-                                ctx.data_mut(|data| {
-                                    data.insert_temp(
-                                        egui::Id::new("processing-origin-467"),
-                                        origin.rect,
-                                    )
-                                });
-                                #[cfg(not(test))]
-                                let _ = origin;
-                            },
-                        );
+                        ui.add_enabled_ui(self.daily.options.start != StartFrom::WorkZero, |ui| {
+                            let mut selected = FrameAnchor::ALL
+                                .iter()
+                                .position(|anchor| *anchor == self.daily.options.anchor)
+                                .unwrap_or(6);
+                            let origin = super::ui::job_anchor_selector(ui, &mut selected, true);
+                            self.daily.options.anchor = FrameAnchor::ALL[selected];
+                            #[cfg(test)]
+                            ctx.data_mut(|data| {
+                                data.insert_temp(
+                                    egui::Id::new("processing-origin-467"),
+                                    origin.rect,
+                                )
+                            });
+                            #[cfg(not(test))]
+                            let _ = origin;
+                        });
                     },
                 );
             });

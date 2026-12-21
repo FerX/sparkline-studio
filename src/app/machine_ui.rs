@@ -4391,6 +4391,12 @@ impl Studio {
         self.machine_ui.connected()
     }
 
+    pub(super) fn daily_reference_generation(&self) -> Option<u64> {
+        self.machine_ui
+            .runtime
+            .as_ref()
+            .map(RuntimeHandle::reference_generation)
+    }
     pub(super) fn daily_coordinate_context(
         &self,
     ) -> Result<(MachineProfile, crate::machine::CoordinateObservation, u64), String> {
