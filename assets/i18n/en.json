@@ -1,4 +1,7 @@
 {
+  "settings.search": "Search settings",
+  "settings.search.clear": "Clear search",
+  "settings.search.empty": "No matching settings",
   "tree.filter": "Find an object, group or layer",
   "tree.none": "No objects found.",
   "tree.hidden": "Hidden or outside the editing scope",

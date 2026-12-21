@@ -867,12 +867,19 @@ impl Studio {
                         .ok_or("Measure did not open");
                 }
             }
+            if action == Action::Settings {
+                if let Some(section) = request.get("section").and_then(|section| section.as_str()) {
+                    if !self.select_settings_section(section) {
+                        return Err("Unknown diagnostic settings section");
+                    }
+                }
+                if let Some(query) = request.get("query").and_then(|q| q.as_str()) {
+                    self.filter_settings_draft(query);
+                }
+                return Ok(());
+            }
             return match request.get("section").and_then(|section| section.as_str()) {
                 None => Ok(()),
-                Some(section) if action == Action::Settings => self
-                    .select_settings_section(section)
-                    .then_some(())
-                    .ok_or("Unknown diagnostic settings section"),
                 Some("presets") if action == Action::Effects => self
                     .reveal_effect_presets()
                     .then_some(())

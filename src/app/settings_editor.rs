@@ -3,6 +3,7 @@
 mod ai;
 mod backup;
 mod display;
+mod search;
 
 use super::preset_controls::tr;
 use super::*;
@@ -32,6 +33,7 @@ enum SettingsTab {
 pub(super) struct SettingsEditor {
     draft: Preferences,
     tab: SettingsTab,
+    search: search::Search,
     error: Option<String>,
     error_key: &'static str,
     damaged_file_warning: Option<String>,
@@ -45,6 +47,7 @@ impl SettingsEditor {
         Self {
             draft: preferences.clone(),
             tab: SettingsTab::General,
+            search: Default::default(),
             error: None,
             error_key: "settings.notice.save_failed",
             damaged_file_warning: warning,
@@ -95,7 +98,14 @@ impl Studio {
             return false;
         };
         editor.tab = tab;
+        editor.search = Default::default();
         true
+    }
+
+    pub(super) fn filter_settings_draft(&mut self, query: &str) {
+        if let Some(editor) = &mut self.settings_editor {
+            editor.search.query = query.chars().take(96).collect();
+        }
     }
 
     pub(super) fn settings_editor_modal(&mut self, ctx: &egui::Context) {
@@ -156,7 +166,12 @@ impl Studio {
                 let has_feedback = editor.damaged_file_warning.is_some() || editor.error.is_some();
                 let reserved = if has_feedback { 310. } else { 230. };
                 let content_height = (viewport.y - reserved).clamp(60., CONTENT_HEIGHT);
-                ui.heading(&title);
+                ui.horizontal(|ui| {
+                    ui.heading(&title);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        editor.search.field(ui, language)
+                    });
+                });
                 if let Some(warning) = &editor.damaged_file_warning {
                     show_settings_error(ui, "settings.notice.damaged_file", warning);
                     if ui
@@ -171,7 +186,7 @@ impl Studio {
                 }
                 ui.scope(|ui| {
                     ui.spacing_mut().item_spacing.y = 0.;
-                    super::panel_tabs::on_surface(
+                    if super::panel_tabs::on_surface(
                         ui,
                         "settings-sections",
                         &mut editor.tab,
@@ -188,7 +203,9 @@ impl Studio {
                         ],
                         super::panel_tabs::Placement::Top,
                         ui.visuals().window_fill(),
-                    );
+                    ) {
+                        editor.search = Default::default();
+                    }
                     super::panel_tabs::attached_content(
                         ui,
                         super::panel_tabs::Placement::Top,
@@ -196,36 +213,51 @@ impl Studio {
                         |ui| {
                             ui.spacing_mut().item_spacing.y = 8.;
                             egui::ScrollArea::vertical()
-                                .id_salt(("settings-body", editor.tab))
+                                .id_salt(("settings-body", editor.tab, editor.search.active()))
                                 .max_height(content_height)
                                 .min_scrolled_height(content_height)
                                 .auto_shrink([false, false])
-                                .show(ui, |ui| match editor.tab {
-                                    SettingsTab::Backup => {
-                                        let blocked = if self.machine_ui.connected() {
-                                            Some("backup.disconnect")
-                                        } else if editor.draft != self.preferences
-                                            || editor.damaged_file_warning.is_some()
-                                            || editor.ai.has_pending_changes()
-                                        {
-                                            Some("backup.unsaved")
-                                        } else {
-                                            None
-                                        };
-                                        editor.backup.show(
+                                .show(ui, |ui| {
+                                    if editor.search.active() {
+                                        return editor.search.results(
                                             ui,
-                                            &self.preferences,
-                                            &self.preferences_path,
-                                            self.machine_ui.backup_devices(),
-                                            blocked,
-                                        )
+                                            language,
+                                            &mut editor.tab,
+                                        );
                                     }
-                                    SettingsTab::Ai => ai::contents(ui, editor),
-                                    SettingsTab::General => general_settings(ui, &mut editor.draft),
-                                    SettingsTab::Display => display_settings(ui, &mut editor.draft),
-                                    SettingsTab::Snap => snap_settings(ui, &mut editor.draft),
-                                    SettingsTab::LayerDefaults => {
-                                        layer_default_settings(ui, &mut editor.draft)
+                                    let target = editor.search.target.take();
+                                    search::anchor(ui, target, "top");
+                                    match editor.tab {
+                                        SettingsTab::Backup => {
+                                            let blocked = if self.machine_ui.connected() {
+                                                Some("backup.disconnect")
+                                            } else if editor.draft != self.preferences
+                                                || editor.damaged_file_warning.is_some()
+                                                || editor.ai.has_pending_changes()
+                                            {
+                                                Some("backup.unsaved")
+                                            } else {
+                                                None
+                                            };
+                                            editor.backup.show(
+                                                ui,
+                                                &self.preferences,
+                                                &self.preferences_path,
+                                                self.machine_ui.backup_devices(),
+                                                blocked,
+                                            )
+                                        }
+                                        SettingsTab::Ai => ai::contents(ui, editor),
+                                        SettingsTab::General => {
+                                            general_settings(ui, &mut editor.draft, target)
+                                        }
+                                        SettingsTab::Display => {
+                                            display_settings(ui, &mut editor.draft, target)
+                                        }
+                                        SettingsTab::Snap => snap_settings(ui, &mut editor.draft),
+                                        SettingsTab::LayerDefaults => {
+                                            layer_default_settings(ui, &mut editor.draft, target)
+                                        }
                                     }
                                 });
                         },
@@ -318,7 +350,7 @@ fn show_settings_error(ui: &mut egui::Ui, key: &str, error: &str) {
     super::form_controls::error_details(ui, key, error);
 }
 
-fn general_settings(ui: &mut egui::Ui, preferences: &mut Preferences) {
+fn general_settings(ui: &mut egui::Ui, preferences: &mut Preferences, target: Option<&str>) {
     use super::form_controls::{field_row, note, numeric_field, section_title};
     let language = preferences.display.language;
     super::form_controls::compact_fields(ui);
@@ -387,6 +419,7 @@ fn general_settings(ui: &mut egui::Ui, preferences: &mut Preferences) {
     ui.checkbox(&mut preferences.debug_mode, tr(language, "feedback.debug"));
     note(ui, tr(language, "feedback.debug_help"));
     ui.separator();
+    search::anchor(ui, target, "settings_creation_defaults");
     section_title(ui, tr(language, "settings_creation_defaults"));
     note(ui, tr(language, "settings_creation_defaults_help"));
     field_row(ui, label_width, "", |ui, _| {
@@ -475,6 +508,7 @@ fn general_settings(ui: &mut egui::Ui, preferences: &mut Preferences) {
     }
     note(ui, tr(language, "settings_lbrn_help"));
     ui.separator();
+    search::anchor(ui, target, "ui_review.manual_motion");
     section_title(ui, tr(language, "ui_review.manual_motion"));
     field_row(ui, label_width, &captions[4], |ui, caption| {
         numeric_field(
@@ -488,6 +522,7 @@ fn general_settings(ui: &mut egui::Ui, preferences: &mut Preferences) {
     });
     note(ui, tr(language, "settings_default_jog_feed_help"));
     ui.separator();
+    search::anchor(ui, target, "duplicate.settings");
     section_title(ui, tr(language, "duplicate.settings"));
     let duplicate = &mut preferences.duplication;
     ui.checkbox(&mut duplicate.in_place, tr(language, "duplicate.in_place"));
@@ -521,7 +556,7 @@ fn snap_settings(ui: &mut egui::Ui, preferences: &mut Preferences) {
     super::snap_controls::configuration_options(ui, &mut preferences.snapping, language);
 }
 
-fn layer_default_settings(ui: &mut egui::Ui, preferences: &mut Preferences) {
+fn layer_default_settings(ui: &mut egui::Ui, preferences: &mut Preferences, target: Option<&str>) {
     let language = preferences.display.language;
     use super::form_controls::{note, section_title};
     let defaults = &mut preferences.layer_defaults;
@@ -600,6 +635,7 @@ fn layer_default_settings(ui: &mut egui::Ui, preferences: &mut Preferences) {
         }
     }
     ui.separator();
+    search::anchor(ui, target, "defaults_color_overrides");
     section_title(ui, tr(language, "defaults_color_overrides"));
     let mut remove = None;
     for (key, program) in &defaults.colors {
@@ -698,7 +734,7 @@ fn starter_fields(
     }
 }
 
-fn display_settings(ui: &mut egui::Ui, preferences: &mut Preferences) {
+fn display_settings(ui: &mut egui::Ui, preferences: &mut Preferences, target: Option<&str>) {
     use super::form_controls::{field_row, note, numeric_field, section_title};
     let language = preferences.display.language;
     super::form_controls::compact_fields(ui);
@@ -717,6 +753,7 @@ fn display_settings(ui: &mut egui::Ui, preferences: &mut Preferences) {
         super::form_controls::label_column_width(ui, &captions.each_ref().map(String::as_str));
     display::controls(ui, &mut preferences.display, label_width);
     ui.separator();
+    search::anchor(ui, target, "settings_navigation");
     section_title(ui, tr(language, "settings_navigation"));
     egui::ComboBox::from_id_salt("scroll-navigation")
         .width(ui.available_width())
@@ -750,6 +787,7 @@ fn display_settings(ui: &mut egui::Ui, preferences: &mut Preferences) {
     note(ui, tr(language, "navigation_help"));
     ui.separator();
 
+    search::anchor(ui, target, "ui_review.canvas");
     section_title(ui, tr(language, "ui_review.canvas"));
     ui.checkbox(
         &mut preferences.display.rulers_visible,
@@ -808,6 +846,7 @@ fn display_settings(ui: &mut egui::Ui, preferences: &mut Preferences) {
     });
     note(ui, tr(language, "settings_minimum_path_stroke_help"));
     ui.separator();
+    search::anchor(ui, target, "ui_review.numbers");
     section_title(ui, tr(language, "ui_review.numbers"));
     field_row(ui, label_width, &captions[1], |ui, caption| {
         numeric_field(
@@ -821,6 +860,7 @@ fn display_settings(ui: &mut egui::Ui, preferences: &mut Preferences) {
     });
     note(ui, tr(language, "settings_precision_note"));
     ui.separator();
+    search::anchor(ui, target, "settings_panels");
     section_title(ui, tr(language, "settings_panels"));
     field_row(ui, label_width, &captions[2], |ui, _| {
         ui.horizontal(|ui| {
@@ -961,7 +1001,7 @@ mod tests {
             editor.draft.display.minimum_path_stroke_px = width;
             let out = ctx.run(Default::default(), |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
-                    display_settings(ui, &mut editor.draft);
+                    display_settings(ui, &mut editor.draft, None);
                 });
             });
             assert!(out.shapes.iter().any(|entry| matches!(&entry.shape,
@@ -1414,5 +1454,84 @@ mod quick_preference_draft_tests {
         assert!(ctx.style().visuals.dark_mode);
         app.open_settings_editor();
         assert_eq!(app.settings_editor.as_ref().unwrap().draft, before);
+    }
+}
+
+#[cfg(test)]
+mod search809 {
+    use super::*;
+    #[test]
+    fn multilingual_captions_cover_all_sections_without_reading_values() {
+        for (text, tab) in [
+            ("LINGUA", SettingsTab::General),
+            ("zoom interfaccia", SettingsTab::Display),
+            ("grid contrast", SettingsTab::Display),
+            ("lbrn2", SettingsTab::General),
+            ("Snap grid", SettingsTab::Snap),
+            ("API key", SettingsTab::Ai),
+            ("Backup", SettingsTab::Backup),
+            ("Layer defaults", SettingsTab::LayerDefaults),
+        ] {
+            let hits = search::find(text);
+            assert_eq!(hits.first().map(|h| h.tab), Some(tab), "{text}");
+        }
+        assert!(search::find("  ").is_empty());
+        assert!(search::find("never-index-projects.spark").is_empty());
+    }
+    #[test]
+    fn keyboard_jump_then_escape_preserves_draft_then_cancels() {
+        let ctx = egui::Context::default();
+        super::super::typography::configure(&ctx);
+        let mut app = Studio::initialize(&ctx, false, None);
+        let dir = tempfile::tempdir().unwrap();
+        app.preferences_path = dir.path().join("settings.json");
+        let before = app.preferences.clone();
+        app.open_settings_editor();
+        let e = app.settings_editor.as_mut().unwrap();
+        e.draft.display.grid_visible = !before.display.grid_visible;
+        let draft = e.draft.clone();
+        let frame = |app: &mut Studio, events| {
+            let _ = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(990., 560.),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| app.settings_editor_modal(ctx),
+            );
+        };
+        let key = |key| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(&mut app, vec![]);
+        let mut find = key(egui::Key::F);
+        if let egui::Event::Key { modifiers, .. } = &mut find {
+            *modifiers = egui::Modifiers::COMMAND;
+        }
+        frame(&mut app, vec![find]);
+        frame(&mut app, vec![egui::Event::Text("grid contrast".into())]);
+        frame(&mut app, vec![key(egui::Key::Enter)]);
+        let e = app.settings_editor.as_mut().unwrap();
+        assert_eq!(e.tab, SettingsTab::Display);
+        assert_eq!(e.draft, draft);
+        e.search.query = "zoom".into();
+        frame(&mut app, vec![key(egui::Key::Escape)]);
+        assert!(app
+            .settings_editor
+            .as_ref()
+            .unwrap()
+            .search
+            .query
+            .is_empty());
+        frame(&mut app, vec![key(egui::Key::Escape)]);
+        assert!(app.settings_editor.is_none());
+        assert_eq!(app.preferences, before);
     }
 }

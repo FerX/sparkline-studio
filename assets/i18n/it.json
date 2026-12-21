@@ -1,4 +1,7 @@
 {
+  "settings.search": "Cerca nelle impostazioni",
+  "settings.search.clear": "Cancella ricerca",
+  "settings.search.empty": "Nessuna impostazione trovata",
   "tree.filter": "Cerca oggetto, gruppo o livello",
   "tree.none": "Nessun oggetto trovato.",
   "tree.hidden": "Nascosto o fuori ambito",
