@@ -601,16 +601,8 @@ impl Studio {
     fn position_home_button(&mut self, ui: &mut egui::Ui) -> egui::Response {
         let ctx = ui.ctx().clone();
         let button = PositionMetrics::get(ui).button;
-        let homing_supported = self
-            .machine_ui
-            .active()
-            .is_some_and(|profile| profile.homing == HomingAssumption::ControllerConfigured);
-        let home_admitted = self
-            .machine_ui
-            .runtime
-            .as_ref()
-            .is_some_and(|runtime| runtime.status().home_admission.is_some());
-        let home_enabled = homing_supported && home_admitted;
+        let blocker = self.home_blocker();
+        let home_enabled = blocker.is_none();
         let home_label = localization::text(&ctx, "machine.home");
         let home = position_icon_button(
             ui,
@@ -620,7 +612,10 @@ impl Studio {
             Vec2::splat(button),
         )
         .on_hover_text(home_label)
-        .on_disabled_hover_text(localization::text(&ctx, "machine.home_unavailable"));
+        .on_disabled_hover_text(localization::text(
+            &ctx,
+            blocker.unwrap_or("machine.home_unavailable"),
+        ));
         if home.clicked() {
             self.open_home_review(&ctx);
         }

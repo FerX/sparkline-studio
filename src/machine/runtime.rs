@@ -2037,9 +2037,10 @@ fn run<T: MachineTransport>(
     let mut plan_id = None;
     let mut fault_recovery = None;
     let mut interruption: Option<super::Interruption> = None;
-    // Manual operations may replace the session object; they must not erase the
-    // connection's prior program admission when deciding whether Home is offered.
-    let mut program_started = false;
+    // A review is valid only until the next operation, including a read query.
+    // Periodic position polls must not invalidate an open confirmation.
+    let mut home_generation = 0u64;
+    let mut automation: Option<super::automation::Monitor> = None;
     let mut last: Option<(SessionState, usize, usize, Option<u64>, u64)> = None;
     let mut last_diagnostic_publish_ms = 0_u64;
     let mut command_refusal: Option<(SessionState, Cause)> = None;
@@ -2107,6 +2108,10 @@ fn run<T: MachineTransport>(
                     | Command::StartLowPowerFrame(..)
                     | Command::Home(..)
             );
+            let previous_generation = home_generation;
+            if fresh_operation || matches!(command, Command::Parameters(_)) {
+                home_generation = home_generation.wrapping_add(1);
+            }
             if fresh_operation {
                 fault_recovery = None;
             }
@@ -2197,8 +2202,6 @@ fn run<T: MachineTransport>(
                         ) {
                             Ok(result) => {
                                 session = result.session;
-                                session.completed_jog =
-                                    !result.cancelled && session.state() == SessionState::Complete;
                                 last = None;
                                 plan_id = None;
                                 next_idle_status_ms = clock.elapsed().as_millis() as u64 + 500;
@@ -2550,13 +2553,16 @@ fn run<T: MachineTransport>(
                             // loop timestamp would start the session with its response
                             // timeout already partly, or wholly, spent.
                             let start_now = clock.elapsed().as_millis() as u64;
+                            let actions = snapshot.automation.as_ref().map(|run| run.monitor());
                             let result = session.start_cancellable(
                                 snapshot,
                                 start_now,
                                 &controls.cancel_start,
                             );
                             if result.is_ok() {
-                                program_started = true;
+                                if actions.is_some() {
+                                    automation = actions;
+                                }
                                 plan_id = Some(candidate_plan_id);
                             }
                             result.map_err(Cause::from)
@@ -2719,7 +2725,6 @@ fn run<T: MachineTransport>(
                         let result =
                             session.start_direct_frame(frame, frame_now, &controls.cancel_start);
                         if result.is_ok() {
-                            program_started = true;
                             plan_id = Some(candidate_plan_id);
                         }
                         result.map_err(Cause::from)
@@ -2941,7 +2946,6 @@ fn run<T: MachineTransport>(
                         let result =
                             session.start_low_power_frame(frame, frame_now, &controls.cancel_start);
                         if result.is_ok() {
-                            program_started = true;
                             plan_id = Some(candidate_plan_id);
                         }
                         result.map_err(Cause::from)
@@ -2963,10 +2967,11 @@ fn run<T: MachineTransport>(
                         &profile,
                         connection_epoch,
                         now,
-                        !program_started,
+                        previous_generation,
                     )
                     .as_ref()
                         != Some(&request)
+                        || automation.as_ref().is_some_and(|run| !run.status().done)
                     {
                         Err("Home requires a fresh, inactive, reviewed controller session".into())
                     } else {
@@ -3007,6 +3012,7 @@ fn run<T: MachineTransport>(
                         ) {
                             Ok(verified) => {
                                 observation = verified;
+                                plan_id = None;
                                 session = GrblSession::new(profile.clone(), 5_000).unwrap();
                                 session.seed_controller_observation(&observation).unwrap();
                                 pending_status_baseline_ms = None;
@@ -3188,7 +3194,6 @@ fn run<T: MachineTransport>(
                     recovered.retain_cancelled_trace(&session);
                     session = recovered;
                     observation = verified;
-                    program_started = false;
                     plan_id = None;
                     pending_status_baseline_ms = None;
                     next_idle_status_ms = now.saturating_add(500);
@@ -3240,7 +3245,6 @@ fn run<T: MachineTransport>(
                     recovered.retain_cancelled_trace(&session);
                     session = recovered;
                     observation = verified;
-                    program_started = false;
                     plan_id = None;
                     pending_status_baseline_ms = None;
                     next_idle_status_ms = 0;
@@ -3293,6 +3297,10 @@ fn run<T: MachineTransport>(
                 Some(&controls.communication),
             );
             finish_interruption(&mut interruption, &reset);
+        }
+        if automation.as_ref().is_some_and(|run| run.status().done) {
+            automation = None;
+            last = None;
         }
         let signature = (
             session.state(),
@@ -3349,14 +3357,16 @@ fn run<T: MachineTransport>(
                 ))
             .then(|| interruption.clone())
             .flatten();
-            published.home_admission = ready_home_admission(
-                &session,
-                &observation,
-                &profile,
-                connection_epoch,
-                now,
-                !program_started,
-            );
+            if automation.is_none() {
+                published.home_admission = ready_home_admission(
+                    &session,
+                    &observation,
+                    &profile,
+                    connection_epoch,
+                    now,
+                    home_generation,
+                );
+            }
             let _ = events.send(published);
         }
         if matches!(
@@ -3382,21 +3392,21 @@ fn ready_home_admission(
     profile: &MachineProfile,
     epoch: u64,
     now: u64,
-    no_program: bool,
+    operation: u64,
 ) -> Option<HomeAdmission> {
-    // A manual jog reports Complete, just like a job. Only the typed jog
-    // worker can attest to the former. Never erase a previous job on this connection.
-    if !no_program
-        || !(session.state() == SessionState::Ready
-            || (session.state() == SessionState::Complete && session.completed_jog))
-    {
+    if !matches!(
+        session.state(),
+        SessionState::Ready | SessionState::Complete
+    ) {
         return None;
     }
     let coordinates = session.latest_coordinates()?;
-    if !coordinates.idle || now.saturating_sub(coordinates.observed_ms) > 2_000 {
+    if !coordinates.idle || now.checked_sub(coordinates.observed_ms)? > 2_000 {
         return None;
     }
-    observation.home_admission(profile, epoch).ok()
+    let mut admission = observation.home_admission(profile, epoch).ok()?;
+    admission.operation = operation;
+    Some(admission)
 }
 
 struct OriginFailure {

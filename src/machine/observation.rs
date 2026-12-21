@@ -161,6 +161,7 @@ impl std::fmt::Display for ObservedControllerState {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HomeAdmission {
+    pub(crate) operation: u64,
     pub(crate) connection_epoch: u64,
     pub(crate) profile_id: String,
     pub(crate) observed_state: ObservedControllerState,
@@ -549,6 +550,7 @@ impl ControllerObservation {
         }
         if blockers.is_empty() {
             Ok(HomeAdmission {
+                operation: 0,
                 connection_epoch,
                 profile_id: profile.id.clone(),
                 observed_state: self.controller_state,

@@ -3037,7 +3037,44 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
         }
     }
 
+    fn home_blocker(&self) -> Option<&'static str> {
+        let machine = &self.machine_ui;
+        let runtime = match &machine.runtime {
+            Some(r) if !r.disconnect_requested() => r,
+            _ => return Some("machine.read_position_requires_connection"),
+        };
+        let status = runtime.status();
+        if machine.start_job.is_some() || machine.automation.pending_actions() {
+            return Some("machine.position_busy");
+        }
+        if machine.active() != Some(runtime.profile())
+            || runtime.profile().homing != HomingAssumption::ControllerConfigured
+            || runtime.profile().coordinate_mode == CoordinateMode::ManualPositioning
+        {
+            return Some("machine.home_profile");
+        }
+        if status
+            .observation
+            .as_ref()
+            .is_some_and(|o| !o.settings.homing_enabled)
+        {
+            return Some("machine.home_disabled");
+        }
+        let fresh = runtime
+            .fresh_work_position(std::time::Duration::from_secs(2))
+            .is_some();
+        if status.home_admission.is_some() && (status.state == RuntimeState::NeedsHome || fresh) {
+            return None;
+        }
+        super::machine_status::position_blocker_key(Some(status.state), false, fresh)
+            .or(Some("machine.home_unavailable"))
+    }
+
     pub(super) fn open_home_review(&mut self, ctx: &egui::Context) {
+        if let Some(key) = self.home_blocker() {
+            self.machine_ui.set_semantic_status(ctx, key, &[]);
+            return;
+        }
         let Some(profile) = self.machine_ui.active().cloned() else {
             self.machine_ui
                 .set_semantic_status(ctx, "machine.connect_unavailable", &[]);
@@ -3345,7 +3382,7 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
                     RuntimeState::NeedsHome | RuntimeState::Ready | RuntimeState::Complete
                 ) && runtime.status().home_admission.as_ref() == Some(admission)
             });
-            if !home_current {
+            if !home_current || self.home_blocker().is_some() {
                 return Some(OperationReviewRefusal::ControllerPosition);
             }
         }

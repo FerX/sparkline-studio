@@ -1,4 +1,6 @@
 {
+  "machine.home_disabled": "Il controller segnala che l’homing è disattivato ($22).",
+  "machine.home_profile": "Home richiede il profilo collegato con homing del controller e area di lavoro definita.",
   "prefs.theme": "Tema",
   "prefs.drawing": "Disegno",
   "prefs.navigation": "Navigazione",

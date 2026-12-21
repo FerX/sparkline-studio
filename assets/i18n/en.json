@@ -1,4 +1,6 @@
 {
+  "machine.home_disabled": "The controller reports homing disabled ($22).",
+  "machine.home_profile": "Home requires a matching profile with controller homing and a defined work area.",
   "prefs.theme": "Theme",
   "prefs.drawing": "Drawing",
   "prefs.navigation": "Navigation",

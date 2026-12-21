@@ -19,10 +19,12 @@ pub(super) struct Panel {
     shutdown: Option<shutdown::Pending>,
 }
 impl Panel {
+    pub(super) fn pending_actions(&self) -> bool {
+        self.run.as_ref().is_some_and(|run| !run.status().done)
+    }
+
     pub(super) fn configuration_blocked(&self) -> bool {
-        self.guard.is_some()
-            || self.shutdown.is_some()
-            || self.run.as_ref().is_some_and(|run| !run.status().done)
+        self.guard.is_some() || self.shutdown.is_some() || self.pending_actions()
     }
 
     pub(super) fn open(&self) -> bool {

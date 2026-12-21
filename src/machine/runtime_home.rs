@@ -217,6 +217,11 @@ pub(super) fn perform_home<T: MachineTransport>(
             HomeFailure::Terminal(RuntimeState::Error, blocker.into())
         }
     })?;
+    if refreshed.controller_state != requested.observed_state {
+        return Err(HomeFailure::CancelledBeforeMotion(
+            "Controller state changed; review Home again".into(),
+        ));
+    }
     refreshed
         .home_admission(&proof.profile, proof.connection_epoch)
         .map_err(|blockers| {

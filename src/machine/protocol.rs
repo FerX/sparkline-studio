@@ -275,7 +275,6 @@ pub struct GrblSession {
     work_offset_barrier: Option<WorkOffsetBarrier>,
     diagnostic_mode: bool,
     query_completed: bool,
-    pub(super) completed_jog: bool,
     idle_messages: VecDeque<String>,
     idle_message_bytes: usize,
     idle_messages_dropped: u64,
@@ -346,7 +345,6 @@ impl GrblSession {
             work_offset_barrier: None,
             diagnostic_mode: false,
             query_completed: false,
-            completed_jog: false,
             idle_messages: VecDeque::new(),
             idle_message_bytes: 0,
             idle_messages_dropped: 0,
@@ -724,7 +722,6 @@ impl GrblSession {
             return Err("Direct Frame requires the typed Frame entry point".into());
         }
         if self.state == SessionState::Complete {
-            self.completed_jog = false;
             self.snapshot = None;
             self.program_cursor = None;
             self.direct_frame = None;
@@ -800,7 +797,6 @@ impl GrblSession {
     ) -> Result<(), String> {
         self.require_controller_identity()?;
         if self.state == SessionState::Complete {
-            self.completed_jog = false;
             self.snapshot = None;
             self.program_cursor = None;
             self.direct_frame = None;
@@ -856,7 +852,6 @@ impl GrblSession {
     ) -> Result<(), String> {
         self.require_controller_identity()?;
         if self.state == SessionState::Complete {
-            self.completed_jog = false;
             self.snapshot = None;
             self.program_cursor = None;
             self.direct_frame = None;

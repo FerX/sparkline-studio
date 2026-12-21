@@ -1431,32 +1431,52 @@ fn ready_home_stop_is_one_reset_and_never_replays() {
 }
 
 #[test]
-fn prior_program_home_refusal_survives_origin_session_replacement() {
-    let profile = homing_profile();
-    let mut runtime = RuntimeHandle::connect_virtual(profile.clone()).unwrap();
-    wait_ready_home(&mut runtime);
-    runtime
-        .start(ExecutionSnapshot::from_bytes(Arc::new(b"M5\nS0\nG0 X1 Y1\n".to_vec())).unwrap())
-        .unwrap();
-    let status = wait_origin_terminal(&mut runtime);
-    assert_eq!(status.state, RuntimeState::Complete);
-    assert!(status.home_admission.is_none());
-    let admission = runtime.origin_admission(&profile).unwrap();
-    runtime.change_origin(OriginAction::Set, admission).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(3);
-    loop {
-        let status = runtime.poll().clone();
-        if status.state == RuntimeState::Complete
-            && status
-                .coordinates
-                .as_ref()
-                .is_some_and(|value| value.work_mm == [0., 0.])
-        {
-            assert!(status.home_admission.is_none());
-            break;
+fn home_819_reopens_only_after_verified_idle_with_a_new_review() {
+    for case in [
+        "$G", "$#", "$$", "$I", "$N", "M8", "M9", "G21", "G0 X1 Y1", "set", "clear",
+    ] {
+        let p = homing_profile();
+        let mut r = RuntimeHandle::connect_virtual(p.clone()).unwrap();
+        let old = wait_ready_home(&mut r);
+        match case {
+            "set" | "clear" => {
+                let proof = r.origin_admission(&p).unwrap();
+                r.change_origin(
+                    if case == "set" {
+                        OriginAction::Set
+                    } else {
+                        OriginAction::Clear
+                    },
+                    proof,
+                )
+                .unwrap();
+            }
+            q if q.starts_with('$') => r.query(q).unwrap(),
+            block => r
+                .start(
+                    ExecutionSnapshot::from_bytes(Arc::new(format!("{block}\n").into_bytes()))
+                        .unwrap(),
+                )
+                .unwrap(),
         }
-        assert!(Instant::now() < deadline, "{}", status.message);
-        thread::sleep(Duration::from_millis(2));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let fresh = loop {
+            let status = r.poll();
+            if let Some(admission) = status.home_admission.clone().filter(|a| a != &old) {
+                assert!(status.coordinates.unwrap().idle);
+                break admission;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "{case} {:?} {}",
+                status.state,
+                status.message
+            );
+            thread::sleep(Duration::from_millis(4));
+        };
+        assert!(r.home(old).is_err());
+        r.home(fresh).unwrap();
+        wait_ready_home(&mut r);
     }
 }
 
