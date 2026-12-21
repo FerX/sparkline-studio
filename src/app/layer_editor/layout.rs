@@ -46,6 +46,7 @@ impl FieldAxis {
             "layer_editor.kerf",
             "layer_editor.interval",
             "layer_editor.spacing",
+            "motif.size",
             "layer_editor.overscan",
         ]
         .into_iter()

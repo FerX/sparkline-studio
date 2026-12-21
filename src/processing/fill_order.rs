@@ -54,6 +54,9 @@ impl Scan<'_> {
                 .map(|(units, _)| units)
                 .map_err(CandidateError::message)
         };
+        if self.stage.recipe.fill.method == FillMethod::Pattern {
+            return manual(FillOrder::Individual);
+        }
         if order != FillOrder::Automatic {
             return manual(order);
         }
@@ -180,6 +183,22 @@ impl Scan<'_> {
                 None => stage_error(layer, stage, error),
             })
         })?;
+        if spec.method == FillMethod::Pattern {
+            let count: usize = proposal
+                .regions
+                .iter()
+                .flat_map(|r| &r.sweeps)
+                .flat_map(|s| &s.rows)
+                .map(|r| r.spans.len())
+                .sum();
+            if count.saturating_mul(l.passes as usize) > 1_000_000 {
+                return Err(CandidateError::Failed(stage_error(
+                    layer,
+                    stage,
+                    "Pattern exceeds the pass limit. Increase tile size or reduce passes.",
+                )));
+            }
+        }
         for region in &proposal.regions {
             let mut captured = Builder::capture(page);
             append_fill_region(

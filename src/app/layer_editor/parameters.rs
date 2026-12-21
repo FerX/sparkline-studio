@@ -1,5 +1,6 @@
 //! Every field of an individual processing stage, on one page.
 
+mod pattern;
 use super::{
     layout::{self, FieldAxis},
     tr,
@@ -42,6 +43,10 @@ pub(super) fn show(
     }
     if recipe.mode == LayerMode::Image {
         image_tone(ui, recipe);
+    } else if matches!(recipe.mode, LayerMode::Fill | LayerMode::FillLine)
+        && recipe.fill.method == FillMethod::Pattern
+    {
+        pattern::palette(ui, &mut recipe.fill.pattern);
     }
 }
 
@@ -70,6 +75,9 @@ fn common_controls(
     let mode_field = match recipe.mode {
         LayerMode::Line => "layer_editor.kerf",
         LayerMode::Image => "layer_editor.interval",
+        LayerMode::Fill | LayerMode::FillLine if recipe.fill.method == FillMethod::Pattern => {
+            "motif.size"
+        }
         LayerMode::Fill | LayerMode::FillLine => "layer_editor.spacing",
     };
     let labels = [
@@ -172,6 +180,18 @@ fn common_controls(
                     " mm",
                     first_column(4),
                 ),
+                LayerMode::Fill | LayerMode::FillLine
+                    if recipe.fill.method == FillMethod::Pattern =>
+                {
+                    numeric(
+                        ui,
+                        mode_field,
+                        &mut recipe.fill.pattern.size_mm,
+                        0.1..=10_000.0,
+                        " mm",
+                        first_column(4),
+                    )
+                }
                 LayerMode::Fill | LayerMode::FillLine => numeric(
                     ui,
                     mode_field,
@@ -413,6 +433,7 @@ fn fill_controls(
             .selected_text(match recipe.fill.method {
                 FillMethod::Scan => tr(ui.ctx(), "layer_editor.scan"),
                 FillMethod::Offset => tr(ui.ctx(), "layer_editor.offset"),
+                FillMethod::Pattern => tr(ui.ctx(), "motif.method"),
             })
             .show_ui(ui, |ui| {
                 ui.selectable_value(
@@ -424,6 +445,11 @@ fn fill_controls(
                     &mut recipe.fill.method,
                     FillMethod::Offset,
                     tr(ui.ctx(), "layer_editor.offset"),
+                );
+                ui.selectable_value(
+                    &mut recipe.fill.method,
+                    FillMethod::Pattern,
+                    tr(ui.ctx(), "motif.method"),
                 );
             })
             .response
@@ -471,8 +497,24 @@ fn fill_controls(
         }
         ui.end_row();
     });
-    if recipe.fill.method != previous_method && recipe.fill.method == FillMethod::Offset {
+    if recipe.fill.method != previous_method && recipe.fill.method != FillMethod::Scan {
         recipe.fill.cross_hatch = false;
+    }
+    if recipe.fill.method == FillMethod::Pattern {
+        numeric_grid(
+            ui,
+            "pattern-rotation",
+            [(
+                "layer_editor.angle",
+                &mut recipe.fill.angle_degrees,
+                -360.0..=360.0,
+                "°",
+            )],
+            reveal,
+            axis,
+        );
+        ui.small(tr(ui.ctx(), "motif.help"));
+        return;
     }
     let scan = recipe.fill.method == FillMethod::Scan;
     ui.add_enabled_ui(scan, |ui| {

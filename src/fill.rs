@@ -1,5 +1,7 @@
 //! Deterministic scan-line Fill proposals for immutable vector paths.
 
+pub mod pattern;
+
 use kurbo::{BezPath, PathEl, Point};
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -26,6 +28,7 @@ pub enum FillMethod {
     #[default]
     Scan,
     Offset,
+    Pattern,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -48,6 +51,8 @@ pub struct FillSettings {
     pub rule: FillRule,
     #[serde(default, skip_serializing_if = "is_scan_method")]
     pub method: FillMethod,
+    #[serde(skip_serializing_if = "pattern::Tile::is_default")]
+    pub pattern: pattern::Tile,
     #[serde(skip_serializing_if = "is_automatic_order")]
     pub order: FillOrder,
 }
@@ -70,6 +75,7 @@ impl Default for FillSettings {
             overscan_mm: 0.0,
             rule: FillRule::EvenOdd,
             method: FillMethod::Scan,
+            pattern: Default::default(),
             order: FillOrder::default(),
         }
     }
@@ -78,6 +84,7 @@ impl Default for FillSettings {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum FillField {
     Spacing,
+    TileSize,
     Angle,
     Overscan,
     CrossHatch,
@@ -108,7 +115,8 @@ impl FillSettings {
                 "Fill overscan must be finite and between 0 and 10,000 mm",
             ));
         }
-        if self.method == FillMethod::Offset && self.cross_hatch {
+        self.pattern.validate()?;
+        if self.method != FillMethod::Scan && self.cross_hatch {
             return Err((
                 FillField::CrossHatch,
                 "Cross hatch is available only for Scan Fill",
@@ -289,7 +297,7 @@ pub(crate) fn display_rule(
 ) -> Result<FillRule, FillError> {
     settings.validate()?;
     let (contacts, rule) = match settings.method {
-        FillMethod::Offset => (SamePathContacts::Refused, FillRule::EvenOdd),
+        FillMethod::Offset | FillMethod::Pattern => (SamePathContacts::Refused, FillRule::EvenOdd),
         FillMethod::Scan => (SamePathContacts::Admitted(None), settings.rule),
     };
     let contours = flatten_closed_contours(paths, 0.01, cancel)?;
@@ -341,6 +349,9 @@ pub fn generate(
         ));
     }
     checkpoint(cancel)?;
+    if settings.method == FillMethod::Pattern {
+        return pattern::generate(paths, settings, tolerance_mm, cancel);
+    }
     let contours = flatten_closed_contours(paths, tolerance_mm, cancel)?;
     let segments = build_segments(&contours, tolerance_mm)?;
     let mut sets = ContourSets::new(contours.len());

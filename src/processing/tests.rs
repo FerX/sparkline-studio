@@ -2998,3 +2998,81 @@ fn verify806_groups_independent_defects_and_preserves_input() {
         .is_err());
     assert_eq!(doc, before);
 }
+
+#[test]
+fn motifs812_all_tiles_share_export_preserve_holes_and_repeat_passes() {
+    use crate::fill::{pattern::Motif, FillMethod};
+    let mut identities = std::collections::BTreeSet::new();
+    for motif in Motif::ALL {
+        let mut document = filled(LayerMode::Fill, 2, true);
+        update_layer(&mut document, 0, |s| {
+            s.fill.method = FillMethod::Pattern;
+            s.fill.pattern.motif = motif;
+            s.fill.pattern.size_mm = 6.;
+            s.fill.angle_degrees = 27.;
+        });
+        let saved = serde_json::to_string(&document).unwrap();
+        let copy: Document = serde_json::from_str(&saved).unwrap();
+        assert_eq!(document, copy);
+        let prepare_plan = || prepare(&document, &AtomicBool::new(false), |_, _| {}).unwrap();
+        let plan = prepare_plan();
+        assert_same_plan(&plan, &prepare_plan());
+        assert_export_matches_plan(&plan);
+        let mut counts = [0; 2];
+        let mut previous = [0, 0];
+        let mut strokes = Vec::new();
+        for index in 0..plan.count {
+            let m = plan.motion(index).unwrap();
+            if m.kind == 1 {
+                counts[m.pass as usize - 1] += 1;
+                strokes.push((previous, m.end));
+                assert_ne!(previous, m.end);
+                // Open hole interior, inset by one device-grid unit for rounding.
+                for step in 0..=50 {
+                    let t = step as f64 / 50.;
+                    let at =
+                        |axis: usize| previous[axis] as f64 * (1. - t) + m.end[axis] as f64 * t;
+                    let (x, y) = (at(0), document.page_size()[1] * 1000. - at(1));
+                    assert!((9999. ..=40001.).contains(&x) && (9999. ..=30001.).contains(&y));
+                    assert!(
+                        !((20001. ..29999.).contains(&x) && (15001. ..24999.).contains(&y)),
+                        "{motif:?}: {x} {y}"
+                    );
+                }
+            } else {
+                assert_eq!(m.power, 0);
+            }
+            previous = m.end;
+        }
+        assert!(counts[0] > 0 && counts[0] == counts[1]);
+        assert!(identities.insert(strokes));
+        assert_eq!(document, copy);
+    }
+    assert_eq!(identities.len(), 12);
+}
+
+#[test]
+fn motifs812_limits_cancellation_topology_and_legacy_serialization() {
+    use crate::fill::*;
+    use kurbo::Shape;
+    let old = serde_json::to_string(&FillSettings::default()).unwrap();
+    assert!(!old.contains("pattern"));
+    let mut s = FillSettings {
+        method: FillMethod::Pattern,
+        ..Default::default()
+    };
+    let rect = kurbo::Rect::new(0., 0., 100., 100.).to_path(0.01);
+    let generate = |s: &FillSettings, stop| {
+        crate::fill::generate(std::slice::from_ref(&rect), s, 0.01, &AtomicBool::new(stop))
+    };
+    assert_eq!(generate(&s, true), Err(FillError::Cancelled));
+    s.pattern.size_mm = 0.;
+    assert!(s.validate().is_err());
+    s.pattern.size_mm = 0.1;
+    assert!(matches!(generate(&s, false), Err(FillError::WorkLimit(_))));
+    s.pattern.size_mm = 10.;
+    let err = crate::fill::generate(&[rect.clone(), rect], &s, 0.01, &AtomicBool::new(false));
+    assert!(matches!(err, Err(FillError::TopologyContact { .. })));
+    s.cross_hatch = true;
+    assert!(s.validate().is_err());
+}

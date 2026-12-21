@@ -2466,7 +2466,12 @@ fn prepare_optimized_reported(
                         ));
                     }
                     match l.fill.method {
-                        FillMethod::Scan => {
+                        FillMethod::Scan | FillMethod::Pattern => {
+                            if l.fill.method == FillMethod::Pattern
+                                && contacts.iter().any(|&code| code)
+                            {
+                                return Err(stage_error(layer, stage, "Codes require Scan Fill"));
+                            }
                             let scan = fill_order::Scan {
                                 doc,
                                 layer,
