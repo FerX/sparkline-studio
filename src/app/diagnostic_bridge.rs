@@ -637,6 +637,7 @@ impl Studio {
             Some("symbols") => Some(Action::Symbols),
             Some("measurement") => Some(Action::Measurement),
             Some("page_settings") => Some(Action::PageSettings),
+            Some("divide_page") => Some(Action::DividePage),
             Some("job_page_defaults") => Some(Action::JobPageDefaults),
             Some("export_pdf") => Some(Action::ExportPdf),
             Some("about") => Some(Action::About),

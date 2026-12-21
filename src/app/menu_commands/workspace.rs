@@ -137,6 +137,12 @@ impl Studio {
                     true,
                     Some(page),
                 )),
+                leaf(
+                    Action::DividePage,
+                    "division.menu",
+                    self.editing_pool.is_none(),
+                    Some(page),
+                ),
                 separated(leaf(
                     Action::PageLeft,
                     "workspace_move_left",

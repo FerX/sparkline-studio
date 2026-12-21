@@ -80,6 +80,15 @@ impl<K: Clone + PartialEq, V: Send + 'static> Latest<K, V> {
             .map(|(_, value)| value)
     }
 
+    /// Move an accepted proposal out without copying the entire result.
+    pub fn take_answer(&mut self, key: &K) -> Option<V> {
+        if self.answer.as_ref().is_some_and(|(held, _)| held == key) {
+            self.answer.take().map(|(_, value)| value)
+        } else {
+            None
+        }
+    }
+
     /// Leave the receiver in place until the cancelled worker exits.
     pub fn retire(&mut self) {
         if let Some((_, cancel, _)) = &self.job {

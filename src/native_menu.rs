@@ -167,6 +167,7 @@ pub enum Action {
     ToggleEngravingAreas,
     AdvancedDuplicate,
     SoftwareUpdates,
+    DividePage,
 }
 
 #[cfg(any(target_os = "macos", test))]
@@ -326,6 +327,7 @@ impl Action {
         Self::ToggleEngravingAreas,
         Self::AdvancedDuplicate,
         Self::SoftwareUpdates,
+        Self::DividePage,
     ];
 
     pub(crate) fn from_tag(tag: isize) -> Option<Self> {

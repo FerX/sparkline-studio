@@ -1,3 +1,4 @@
+mod division;
 use super::*;
 use crate::document::{JobId, MoveCoordinates, PageId};
 use crate::job_layers::LayerTransferPolicy;
@@ -9,6 +10,7 @@ enum WorkspaceAction {
     DeleteJob(JobId),
     EditPage(PageId),
     CopyPage(PageId),
+    DividePage(PageId),
     DeletePage(PageId),
     ArrangeWorkspace,
     MoveSelection(Vec<u64>),
@@ -17,6 +19,7 @@ enum WorkspaceAction {
 
 pub(super) struct WorkspaceDialog {
     action: WorkspaceAction,
+    division: Option<division::State>,
     name: String,
     target_job: JobId,
     target_page: PageId,
@@ -46,6 +49,7 @@ impl WorkspaceDialog {
             auto_apply: false,
             revision: None,
             error: None,
+            division: None,
             error_is_detail: false,
         }
     }
@@ -61,6 +65,7 @@ impl WorkspaceDialog {
         };
         Self {
             action: WorkspaceAction::MoveSelection(ids.clone()),
+            division: None,
             name: String::new(),
             target_job: doc.active_job,
             target_page,
@@ -166,6 +171,9 @@ impl Studio {
             A::JobPageDefaults => job.map(|j| (WorkspaceAction::JobPageDefaults(j.id), j.name)),
             A::CopyJob => job.map(|j| (WorkspaceAction::CopyJob(j.id), format!("{} copy", j.name))),
             A::DeleteJob => job.map(|j| (WorkspaceAction::DeleteJob(j.id), j.name)),
+            A::DividePage => page
+                .filter(|p| p.id == self.doc.active_page && self.editing_pool.is_none())
+                .map(|p| (WorkspaceAction::DividePage(p.id), p.name)),
             A::CopyPage => {
                 page.map(|p| (WorkspaceAction::CopyPage(p.id), format!("{} copy", p.name)))
             }
@@ -191,6 +199,9 @@ impl Studio {
                         .iter()
                         .any(|job| job.id == id && job.default_page_size_mm.is_some());
                 }
+            }
+            if let WorkspaceAction::DividePage(id) = dialog.action {
+                dialog.division = Some(division::State::new(self, id));
             }
             dialog.revision = Some(self.revision);
             self.workspace_dialog = Some(dialog);
@@ -313,6 +324,7 @@ impl Studio {
         };
         self.workspace_dialog = Some(WorkspaceDialog {
             action: WorkspaceAction::EditPage(id),
+            division: None,
             name: page.name.clone(),
             target_job: page.job_id,
             target_page: id,
@@ -358,6 +370,10 @@ impl Studio {
         let Some(dialog) = &mut self.workspace_dialog else {
             return;
         };
+        if dialog.division.is_some() {
+            self.division_modal(ctx);
+            return;
+        }
         let revision = *dialog.revision.get_or_insert(self.revision);
         if revision != self.revision {
             dialog.error = Some(super::localization::text(ctx, "workspace.stale"));
@@ -405,6 +421,7 @@ impl Studio {
                 ui.heading(&title);
                 ui.add_space(4.0);
                 match &dialog.action {
+                    WorkspaceAction::DividePage(_) => return,
                     WorkspaceAction::JobPageDefaults(id) => {
                         let id = *id;
                         // Left: what the Job is. Right: what to remember about it.
@@ -701,6 +718,7 @@ impl Studio {
             "workspace.page_missing_recovery",
         );
         let result = match action {
+            WorkspaceAction::DividePage(_) => return,
             WorkspaceAction::JobPageDefaults(id) => self.doc.apply_job_settings(
                 id,
                 &name,
@@ -841,6 +859,7 @@ fn workspace_title_key(action: &WorkspaceAction) -> &'static str {
         WorkspaceAction::DeleteJob(_) => "workspace.title.delete_job",
         WorkspaceAction::EditPage(_) => "workspace.title.page_settings",
         WorkspaceAction::CopyPage(_) => "workspace.title.duplicate_page",
+        WorkspaceAction::DividePage(_) => "division.title",
         WorkspaceAction::DeletePage(_) => "workspace.title.delete_page",
         WorkspaceAction::ArrangeWorkspace => "workspace.title.arrange",
         WorkspaceAction::MoveSelection(_) => "workspace.title.move_selection",
@@ -1169,6 +1188,33 @@ mod creation_default_tests {
             |ctx| app.workspace_modal(ctx),
         );
         assert!(app.workspace_dialog.is_none(), "dialog stayed open");
+    }
+
+    #[test]
+    fn division814_only_confirming_the_review_adds_pages() {
+        let ctx = egui::Context::default();
+        let mut app = Studio::initialize(&ctx, false, None);
+        app.doc
+            .add("Panel", Geometry::Rectangle, [10., 10.], [240., 155.]);
+        let original = app.doc.clone();
+        let page = app.doc.active_page;
+        let action = crate::native_menu::Action::DividePage;
+        assert!(!app.dispatch_workspace_menu(action, Some(99)));
+        assert!(app.dispatch_workspace_menu(action, Some(page)));
+        confirm_workspace_dialog(&mut app, &ctx, "workspace.cancel");
+        assert_eq!(app.doc, original);
+        assert!(app.history.undo.is_empty());
+        assert!(app.dispatch_workspace_menu(action, Some(page)));
+        for _ in 0..10 {
+            let _ = ctx.run(egui::RawInput::default(), |ctx| app.workspace_modal(ctx));
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(app.doc, original);
+        confirm_workspace_dialog(&mut app, &ctx, "division.create");
+        assert_eq!(app.doc.pages.len(), 5);
+        assert_eq!(app.history.undo.len(), 1);
+        app.undo_action();
+        assert_eq!(app.doc, original);
     }
 
     #[test]
@@ -1824,3 +1870,6 @@ mod view810 {
         assert!(a.fit);
     }
 }
+
+#[cfg(test)]
+mod division814;

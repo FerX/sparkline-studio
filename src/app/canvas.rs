@@ -103,8 +103,7 @@ fn page_header_button(
     page_id: u64,
     clip: Rect,
     rect: Rect,
-    icon: &str,
-    label: &str,
+    (icon, label): (&str, &str),
     enabled: bool,
     ink: Color32,
 ) -> egui::Response {
@@ -1100,13 +1099,13 @@ impl Studio {
                     let settings_label = super::localization::text_with(ctx, "canvas.page_settings",
                         &[("name", page_name.to_owned())]);
                     let fit = page_header_button(
-                        ui, frame.id, rect, fit, "fit-page", &fit_label, page_actions_available,page_accent,
+                        ui, frame.id, rect, fit, ("fit-page", &fit_label), page_actions_available, page_accent,
                     );
                     if fit.clicked() {
                         page_action = Some((frame.id, true));
                     }
                     let gear = page_header_button(
-                        ui, frame.id, rect, settings, "settings", &settings_label, page_actions_available,page_accent,
+                        ui, frame.id, rect, settings, ("settings", &settings_label), page_actions_available, page_accent,
                     );
                     if gear.clicked() { let _ = self.activate_page_from_canvas(frame.id); }
                     self.workspace_access_popup(ui, ctx, &gear, ("page-menu", frame.id), Some("workspace.active_page"));

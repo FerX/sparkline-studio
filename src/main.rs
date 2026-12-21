@@ -61,6 +61,7 @@ mod nesting_host;
 mod nesting_settings;
 pub mod nodes;
 pub mod offset_fill;
+mod page_division;
 pub mod palette;
 pub mod path_array;
 pub mod path_contacts;

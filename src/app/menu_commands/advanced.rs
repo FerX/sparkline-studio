@@ -843,7 +843,7 @@ pub(super) fn action_icon(action: Action) -> (&'static str, bool) {
         Preview => "preview",
         Devices => "devices",
         Optimization => "optimization",
-        SelectPage | AddPage => "pages",
+        SelectPage | AddPage | DividePage => "pages",
         SelectUnplaced | DetachSelectionPage => "unplaced",
         NewJob => "new",
         JobPageDefaults => "settings",
