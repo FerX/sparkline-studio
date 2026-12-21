@@ -1,6 +1,7 @@
 # SparkLine Studio
 
 [![Lascia una stella su GitHub](https://img.shields.io/github/stars/FerX/sparkline-studio?style=social)](https://github.com/FerX/sparkline-studio)
+[![Scarica · Microsoft Store](https://img.shields.io/badge/Microsoft%20Store-Scarica-0078D4)](https://apps.microsoft.com/detail/9nwgh9sg5fkc?hl=it-IT)
 
 [English](README.md) · Italiano
 
