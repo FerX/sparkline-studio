@@ -207,3 +207,21 @@ fn feedback804_journal_redacts_rx_across_writes_and_session_clones() {
     assert!(!r[4].bytes_hex.starts_with(b":IP=1.2.3.4"));
     assert!(r[4].bytes_hex.ends_with(b"ALARM:1\r\n"));
 }
+
+#[cfg(test)]
+#[test]
+fn nova825_journal_does_not_expose_metadata_or_lose_the_next_alarm() {
+    let journal = WireJournal::default();
+    let session = journal.start("virtual");
+    for byte in b"FF F1 c2VjcmV0\r\nFF LD 1\r\n" {
+        session.record(WireEvent::Rx, &[*byte]);
+    }
+    let bytes: Vec<_> = journal
+        .snapshot()
+        .unwrap()
+        .records
+        .iter()
+        .flat_map(|e| e.bytes_hex.iter().copied())
+        .collect();
+    assert_eq!(bytes, b"FF F1 ********\r\nFF LD 1\r\n");
+}

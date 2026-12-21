@@ -265,6 +265,8 @@ pub struct GrblSession {
     fault_reset_taken: bool,
     ordinary_reset_required: bool,
     fault: Option<Cause>,
+    extension_blocked: bool,
+    extension_since_ms: Option<u64>,
     work_position_mm: Option<[f64; 2]>,
     work_position_observed_ms: Option<u64>,
     coordinates: CoordinateTracker,
@@ -335,6 +337,8 @@ impl GrblSession {
             fault_reset_taken: false,
             ordinary_reset_required: false,
             fault: None,
+            extension_blocked: false,
+            extension_since_ms: None,
             work_position_mm: None,
             work_position_observed_ms: None,
             coordinates: CoordinateTracker::default(),
@@ -904,9 +908,12 @@ impl GrblSession {
             self.discard_ordinary();
             self.realtime.clear();
             self.state = SessionState::Uncertain;
-            self.fault = Some(
-                "Low-power Frame was interrupted after M4; controller reset was required".into(),
-            );
+            if !self.extension_blocked {
+                self.fault = Some(
+                    "Low-power Frame was interrupted after M4; controller reset was required"
+                        .into(),
+                );
+            }
         }
         required
     }
@@ -1008,6 +1015,13 @@ impl GrblSession {
     }
 
     pub fn next_write(&mut self) -> Result<Option<PendingWrite>, String> {
+        // Never feed motion or resume across a fragmented extension. Leave
+        // emergency controls available while the rest of the line arrives.
+        if super::toocaa::pending(&self.receive_buffer)
+            && !matches!(self.realtime.front(), Some(b'!' | 0x18 | 0x85))
+        {
+            return Ok(None);
+        }
         if let Some(byte) = self.realtime.front().copied() {
             return Ok(Some(PendingWrite {
                 kind: WriteKind::Realtime,
@@ -1243,9 +1257,38 @@ impl GrblSession {
         Ok(())
     }
 
+    pub(super) fn extension_blocked(&self) -> bool {
+        self.extension_blocked
+    }
+
+    fn block_extension(&mut self, fault: super::ToocaaFault) -> Result<(), String> {
+        self.extension_blocked = true;
+        self.extension_since_ms = None;
+        self.receive_buffer.clear();
+        // Preserve the original GRBL fault when a second notification follows.
+        if matches!(
+            self.state,
+            SessionState::Alarm | SessionState::Uncertain | SessionState::Error
+        ) {
+            self.invalidate_coordinates();
+            return Err(self
+                .fault()
+                .unwrap_or("Controller already blocked")
+                .to_owned());
+        }
+        self.protocol_fault(&fault.to_string())
+    }
+
     pub fn receive(&mut self, bytes: &[u8], now_ms: u64) -> Result<(), String> {
+        if self.extension_blocked {
+            return Err(self
+                .fault()
+                .unwrap_or("Controller already blocked")
+                .to_owned());
+        }
         for byte in bytes {
             if matches!(*byte, b'\r' | b'\n') {
+                self.extension_since_ms = None;
                 if std::mem::take(&mut self.discarding_record) {
                     self.discard_reset_residue(if self.reset_window_open() {
                         "[Host: unreadable record after reset]"
@@ -1260,6 +1303,11 @@ impl GrblSession {
                     self.handle_record(&record, now_ms)?;
                 }
             } else if !self.discarding_record {
+                if (!(32..=126).contains(byte) || self.receive_buffer.len() >= MAX_RESPONSE_LINE)
+                    && super::toocaa::prefix(&self.receive_buffer)
+                {
+                    return self.block_extension(super::ToocaaFault::Invalid);
+                }
                 if !(32..=126).contains(byte) {
                     if self.residue_tolerated() {
                         self.receive_buffer.clear();
@@ -1278,6 +1326,11 @@ impl GrblSession {
                     return self.protocol_fault("GRBL response line is too long");
                 }
             }
+        }
+        if super::toocaa::pending(&self.receive_buffer) {
+            self.extension_since_ms.get_or_insert(now_ms);
+        } else {
+            self.extension_since_ms = None;
         }
         Ok(())
     }
@@ -1418,6 +1471,13 @@ impl GrblSession {
     }
 
     pub fn tick(&mut self, now_ms: u64) {
+        if self
+            .extension_since_ms
+            .is_some_and(|t| now_ms.saturating_sub(t) >= self.timeout_ms)
+        {
+            let _ = self.block_extension(super::ToocaaFault::Invalid);
+            return;
+        }
         self.expire_status_quiet(now_ms);
         match self.status_outstanding_since {
             Some(sent)
@@ -1574,6 +1634,15 @@ impl GrblSession {
     }
 
     fn handle_record(&mut self, record: &str, now_ms: u64) -> Result<(), String> {
+        if let Some(event) = super::toocaa::classify(record) {
+            return match event {
+                super::toocaa::Event::Block(fault) => self.block_extension(fault),
+                super::toocaa::Event::Notice(summary) => {
+                    self.retain_idle_message(summary);
+                    Ok(())
+                }
+            };
+        }
         self.trace(now_ms, "RX", record);
         if (matches!(self.state, SessionState::Alarm | SessionState::Uncertain)
             || (self.state == SessionState::Stopping
@@ -3925,6 +3994,108 @@ M5
         assert!(session.receive(b"[MSG:ERR: unknown]\n", 8).is_err());
         assert_eq!(session.state(), SessionState::Uncertain);
         assert!(!session.diagnostic_query_complete());
+    }
+
+    #[test]
+    fn nova825_idle_cover_event_latches_at_every_split_and_discards_position() {
+        let msg = b"FF LD 1\r\nFF LD 0\r\nok\n<Idle|WPos:0,0,0>\n";
+        for split in 0..=msg.len() {
+            let mut s = GrblSession::new(profile(), 1000).unwrap();
+            s.receive(b"<Idle|WPos:1,2,0>\n", 1).unwrap();
+            assert!(s.latest_work_position().is_some());
+            let _ = s.receive(&msg[..split], 2);
+            let _ = s.receive(&msg[split..], 3);
+            assert!(
+                matches!(s.state(), SessionState::Error | SessionState::Alarm),
+                "{split}"
+            );
+            assert!(
+                s.fault()
+                    .is_some_and(|f| f.contains("TOOCAA") && f.contains("LD")),
+                "{split} {:?}",
+                s.fault()
+            );
+            assert!(s.latest_work_position().is_none() && s.latest_coordinates().is_none());
+            assert!(s.next_write().unwrap().is_none());
+            assert!(!s.take_fault_reset_required());
+        }
+    }
+
+    #[test]
+    fn nova825_telemetry_neither_acknowledges_nor_leaks_to_the_console() {
+        let mut s = GrblSession::new(profile(), 1000).unwrap();
+        s.start(snapshot(b"$G\n"), 0).unwrap();
+        write_pending(&mut s, 1);
+        s.receive(b"FF AL L3 0\nFF LD 0\n", 2).unwrap();
+        assert_eq!(s.progress().acknowledged_lines, 0);
+        let _ = s.receive(b"FF F1 SECRET\nok\n", 3);
+        assert!(s
+            .fault()
+            .is_some_and(|f| f.contains("TOOCAA") && !f.contains("SECRET")));
+        assert!(!s.diagnostic_records().join(" ").contains("SECRET"));
+        assert!(!s.diagnostic_query_complete() && !s.take_fault_reset_required());
+    }
+
+    #[test]
+    fn nova825_split_fault_blocks_the_next_job_record_and_keeps_stop_control() {
+        let mut s = GrblSession::new(profile(), 1000).unwrap();
+        s.start(snapshot(b"G90\nG21\nM5\n"), 0).unwrap();
+        write_pending(&mut s, 1);
+        s.receive(b"FF AL L2", 2).unwrap();
+        assert!(s.next_write().unwrap().is_none());
+        let _ = s.receive(b" 1\r\nok\n", 3);
+        assert_eq!(s.state(), SessionState::Uncertain);
+        assert_eq!(s.progress().acknowledged_lines, 0);
+        assert!(s.fault().unwrap().contains("L2"));
+        assert!(s.next_write().unwrap().is_none());
+        assert!(s.take_fault_reset_required());
+        assert!(!s.take_fault_reset_required());
+    }
+    #[test]
+    fn nova825_a_stalled_fragment_must_not_hold_the_controller_ready_forever() {
+        let mut s = GrblSession::new(profile(), 1000).unwrap();
+        s.receive(b"<Idle|WPos:1,2,0>\nFF AL", 30).unwrap();
+        s.tick(700);
+        assert!(s.next_write().unwrap().is_none());
+        s.receive(b" L2", 990).unwrap();
+        s.tick(1031);
+        assert_eq!(s.state(), SessionState::Error);
+        assert!(s.latest_coordinates().is_none() && s.latest_work_position().is_none());
+        assert!(s.fault().unwrap().contains("TOOCAA"));
+        assert!(!s.take_fault_reset_required());
+    }
+
+    #[test]
+    fn nova825_each_known_alarm_blocks_and_clears_are_only_notices() {
+        for code in ["M1", "M2", "L1", "L2", "L3", "L4", "L5", "L6", "L7"] {
+            let mut s = GrblSession::new(profile(), 1000).unwrap();
+            s.receive(format!("FF AL {code} 0\r\n").as_bytes(), 0)
+                .unwrap();
+            assert_eq!(s.state(), SessionState::Ready);
+            assert!(s
+                .receive(format!("FF AL {code} 1\nFF AL {code} 0\n").as_bytes(), 1)
+                .is_err());
+            assert!(s.fault().unwrap().contains(code));
+            assert!(!s.take_fault_reset_required());
+        }
+    }
+
+    #[test]
+    fn nova825_split_does_not_prevent_stop_and_clear_never_overrides_an_alarm() {
+        let mut s = GrblSession::new(profile(), 1000).unwrap();
+        s.start(snapshot(b"G90\nG21\nM5\n"), 0).unwrap();
+        write_pending(&mut s, 1);
+        s.receive(b"FF L", 2).unwrap();
+        s.stop().unwrap();
+        assert_eq!(write_pending(&mut s, 3).bytes, b"!");
+        let _ = s.receive(b"D 1\n<Hold:0|WPos:0,0,0>\n", 4);
+        assert_eq!(s.state(), SessionState::Uncertain);
+        assert!(s.take_stop_recovery().is_none());
+        assert!(s.take_fault_reset_required());
+        let mut alarm = GrblSession::new(profile(), 1000).unwrap();
+        alarm.receive(b"ALARM:1\nFF LD 0\nFF AL L2 0\n", 1).unwrap();
+        assert_eq!(alarm.state(), SessionState::Alarm);
+        assert_eq!(alarm.fault(), Some("ALARM:1"));
     }
 }
 

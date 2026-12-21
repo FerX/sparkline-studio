@@ -42,6 +42,8 @@ pub(super) struct VirtualController {
     #[cfg(debug_assertions)]
     pub(super) invalid_offsets: bool,
     #[cfg(debug_assertions)]
+    nova: Option<&'static [u8]>,
+    #[cfg(debug_assertions)]
     incident_fixture_at: Option<Instant>,
     #[cfg(debug_assertions)]
     code_fixture: Option<(u8, &'static [u8])>,
@@ -149,6 +151,16 @@ impl VirtualController {
             {
                 controller.s_max = 255;
             }
+            if std::env::args().any(|arg| arg == "--automation-dir") {
+                controller.nova = match std::env::var("SPARKLINE_VIRTUAL_NOVA").as_deref() {
+                    Ok("notices") => Some(b"FF LD 0\r\nFF AL M2 0\r\n"),
+                    Ok("cover") => Some(b"FF LD 1\r\n"),
+                    Ok("fire") => Some(b"FF AL L2 1\r\n"),
+                    Ok("exception") => Some(b"FF ER 2\r\n"),
+                    Ok("unknown") => Some(b"FF AL ? 0\r\n"),
+                    _ => None,
+                };
+            }
             controller.invalid_offsets =
                 std::env::var("SPARKLINE_VIRTUAL_OFFSETS").as_deref() == Ok("nonfinite");
         }
@@ -181,6 +193,8 @@ impl VirtualController {
             xy_steps_per_mm: None,
             #[cfg(debug_assertions)]
             invalid_offsets: false,
+            #[cfg(debug_assertions)]
+            nova: None,
             #[cfg(debug_assertions)]
             code_fixture: None,
             #[cfg(debug_assertions)]
@@ -484,6 +498,10 @@ impl MachineTransport for VirtualController {
                                 self.reads.push_back(b"[TLO:0.000]\r\n".to_vec());
                             }
                             if line == "$$" && !self.parameters.is_empty() {
+                                #[cfg(debug_assertions)]
+                                if let Some(record) = self.nova.take() {
+                                    self.reads.push_back(record.to_vec());
+                                }
                                 self.parameters.insert(30, self.s_max.to_string());
                                 for (key, value) in &self.parameters {
                                     self.reads

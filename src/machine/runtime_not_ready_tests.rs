@@ -213,3 +213,49 @@ fn grbl799_profile_mismatch_is_readable_but_changed_values_and_false_ok_never_su
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
+
+#[test]
+fn nova825_not_ready_cannot_drain_a_fragmented_interlock_before_recheck() {
+    struct Inject {
+        inner: VirtualController,
+        send: Arc<AtomicBool>,
+        chunks: std::collections::VecDeque<&'static [u8]>,
+        tx: Arc<Mutex<Vec<u8>>>,
+    }
+    impl MachineTransport for Inject {
+        fn write(&mut self, data: &[u8]) -> Result<usize, String> {
+            let count = self.inner.write(data)?;
+            self.tx.lock().unwrap().extend_from_slice(&data[..count]);
+            Ok(count)
+        }
+        fn read(&mut self, out: &mut [u8]) -> Result<TransportPoll, String> {
+            if self.send.load(Ordering::Acquire) {
+                if let Some(chunk) = self.chunks.pop_front() {
+                    out[..chunk.len()].copy_from_slice(chunk);
+                    return Ok(TransportPoll::Read(chunk.len()));
+                }
+            }
+            self.inner.read(out)
+        }
+    }
+    let send = Arc::new(AtomicBool::new(false));
+    let tx = Arc::new(Mutex::new(Vec::new()));
+    let mut inner = VirtualController::new();
+    inner.s_max = 99;
+    let mut runtime = RuntimeHandle::connect(
+        profile(),
+        Inject {
+            inner,
+            send: send.clone(),
+            tx: tx.clone(),
+            chunks: [b"FF A".as_slice(), b"", b"L L2 1\r\n"].into(),
+        },
+    )
+    .unwrap();
+    wait(&mut runtime, RuntimeState::NotReady, 5);
+    let initial = tx.lock().unwrap().clone();
+    send.store(true, Ordering::Release);
+    let fault = wait(&mut runtime, RuntimeState::Error, 2);
+    assert!(fault.message.contains("TOOCAA") && fault.coordinates.is_none());
+    assert_eq!(initial, *tx.lock().unwrap());
+}

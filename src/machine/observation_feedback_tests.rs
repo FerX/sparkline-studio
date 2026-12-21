@@ -49,8 +49,8 @@ fn ctrl824_unknown_vendor_records_cannot_complete_a_required_query() {
                         start.enable_initial_retry();
                         let (s, tx) = drive_reference!(start, &f.stages, r, w);
                         assert!(
-                            matches!(s.failure(), Some(ReadinessBlocker::MalformedResponse {
-                            query, ..
+                            matches!(s.failure(), Some(ReadinessBlocker::Toocaa {
+                            query: Some(query), ..
                         }) if *query == kind),
                             "{fw} {key} {record}: {:?}",
                             s.failure()
@@ -436,5 +436,156 @@ fn feedback804_typed_metadata_is_not_firmware_evidence() {
         inject(&mut f, "$I\n", "ok", &format!("{record}\r\n"));
         let s = replay_from(ObservationSession::for_profile(&profile("auto")), &f, 1, 1);
         assert_eq!(s.finish(7, 42).unwrap(), reference_observation("1.1h"));
+    }
+}
+
+#[test]
+fn nova825_notices_leave_all_grbl_proofs_and_writes_unchanged() {
+    for fw in REFERENCE_FIRMWARES {
+        let expected = reference_observation(fw);
+        let clean = initial_fixture(fw);
+        let queries: Vec<_> = clean.stages.iter().map(|s| s.query.clone()).collect();
+        for key in ["auto", reference_key(fw)] {
+            for (r, w) in REFERENCE_FRAGMENTS {
+                for eol in ["\r", "\n", "\r\n"] {
+                    let mut f = clean.clone();
+                    for stage in &mut f.stages {
+                        stage
+                            .reply
+                            .insert_str(0, &format!("FF LD 0{eol}FF AL M2 0{eol}"));
+                    }
+                    let mut start = ObservationSession::for_profile(&profile(key));
+                    start.enable_initial_retry();
+                    let (s, tx) = drive_reference!(start, &f.stages, r, w);
+                    assert_eq!(s.failure(), None, "{fw}/{key}");
+                    assert_eq!(tx, queries);
+                    assert_eq!(s.finish(7, 42).unwrap(), expected);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn nova825_an_alarm_names_the_failed_query_and_cannot_be_cleared_by_ok() {
+    for fw in REFERENCE_FIRMWARES {
+        for query in ["$I\n", "$$\n", "$G\n", "$#\n", "?"] {
+            let mut f = initial_fixture(fw);
+            let stage = f.stages.iter_mut().find(|s| s.query == query).unwrap();
+            stage
+                .reply
+                .insert_str(0, "FF AL L2 1\r\nFF AL L2 0\r\nok\r\n");
+            let mut start = ObservationSession::for_profile(&profile("auto"));
+            start.enable_initial_retry();
+            let (s, tx) = drive_reference!(start, &f.stages, 1, 1);
+            let detail = s.failure().unwrap().to_string();
+            assert!(
+                detail.contains("TOOCAA") && detail.contains(query.trim()) && detail.contains("L2"),
+                "{fw}/{query} {detail}"
+            );
+            assert_eq!(tx.last().unwrap(), query);
+            assert!(s.finish(7, 42).is_err());
+        }
+    }
+}
+
+#[test]
+fn nova825_extension_is_not_reset_noise_or_permission_to_write() {
+    for record in [
+        "FF LD 1",
+        "FF ER 0",
+        "FF AL L5 1",
+        "FF AL X9 0",
+        "FF F1 TEST",
+        "FF F2",
+        "FF AL L2 0ok",
+        "FF LD 0\u{07}",
+        &format!("FF AL {}", "x".repeat(513)),
+    ] {
+        let mut s = ObservationSession::initial().after_reset();
+        s.feed(format!("{record}\r\nGrbl 1.1h ['$' for help]\r\n").as_bytes());
+        assert!(
+            s.failure().is_some() && s.next_write().is_none(),
+            "{record}"
+        );
+    }
+    let mut s = ObservationSession::initial();
+    s.feed(b"Grbl 1.1h ['$' for help]\r\n");
+    s.written(1).unwrap();
+    s.feed(b"FF LD 0\r\n");
+    assert_eq!(s.failure(), None);
+    assert_eq!(s.next_write(), Some(&b"I\n"[..]));
+    s.feed(b"ok\r\n");
+    assert!(s.failure().is_some());
+}
+
+#[test]
+fn nova825_metadata_stays_private_and_never_substitutes_for_grbl() {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let identity = STANDARD.encode(br#"{"data":{"toocaaNova":{"version":"1.0","SN":"lab-123"}}}"#);
+    let mut f = initial_fixture("1.1h");
+    inject(&mut f, "$I\n", "[VER:", &format!("FF F1 {identity}\r\n"));
+    let s = replay_from(ObservationSession::initial(), &f, 1, 1);
+    assert_eq!(s.finish(7, 42).unwrap(), reference_observation("1.1h"));
+    let mut s = ObservationSession::recheck(&reference_observation("1.1h"));
+    s.written(3).unwrap();
+    s.feed(format!("FF F1 {identity}\nok\n").as_bytes());
+    assert!(s.failure().is_some());
+    for (tag, payload, expected) in [
+        ("F2", r#"{"alarm":"L2","coverPlateState":0}"#, "L2"),
+        ("F2", r#"{"alarm":"NONE","coverPlateState":1}"#, "LD"),
+        ("F2", r#"{"alarm":"NONE","inetractMode":5}"#, "lock"),
+        ("F2", r#"{"alarm":"NONE"}"#, "F2"),
+        ("F2", r#"{"alarm":"L2","alarm":"NONE"}"#, "F2"),
+        (
+            "F1",
+            r#"{"data":{"toocaaNova":{"version":"a","version":"b"}}}"#,
+            "F1",
+        ),
+        (
+            "F1",
+            r#"{"data":{"toocaaNova":{"version":"1"}},"alarm":"M1"}"#,
+            "F1",
+        ),
+        ("F1", r#"{"data":{}}"#, "F1"),
+    ] {
+        let mut s = ObservationSession::recheck(&reference_observation("1.1h"));
+        s.written(3).unwrap();
+        let data = STANDARD.encode(payload);
+        s.feed(format!("FF {tag} {data}\nok\n").as_bytes());
+        let detail = s.failure().unwrap().to_string();
+        assert!(
+            detail.contains(expected) && !detail.contains(&data),
+            "{detail}"
+        );
+    }
+}
+
+#[test]
+fn nova825_busy_status_cannot_hide_a_trailing_interlock_during_handoff() {
+    // A busy status normally permits a later automatic, read-only recheck.
+    for tail in ["FF LD 1\r\n", "ok\r\nFF AL L2 1\r\n", "FF AL L", "F"] {
+        let mut s = ObservationSession::initial();
+        s.feed(format!("<Run|MPos:0,0,0>\r\n{tail}").as_bytes());
+        assert!(
+            matches!(s.failure(), Some(ReadinessBlocker::Toocaa { .. })),
+            "{:?} {tail}",
+            s.failure()
+        );
+        assert!(s.next_write().is_none());
+    }
+}
+
+#[test]
+fn nova825_metadata_arrays_cannot_masquerade_as_device_identity() {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    for json in [
+        r#"[[["1","lab"]]]"#,
+        r#"{"data":{"toocaaNova":["1","lab"]}}"#,
+    ] {
+        let data = STANDARD.encode(json);
+        let mut s = ObservationSession::initial();
+        s.feed(format!("FF F1 {data}\n").as_bytes());
+        assert!(s.failure().is_some(), "{json}");
     }
 }

@@ -378,6 +378,21 @@ fn write_soft_reset<T: MachineTransport>(
     }
 }
 
+fn abort_extension<T: MachineTransport>(
+    transport: &mut T,
+    controls: &WorkerControls,
+    fault: crate::machine::ToocaaFault,
+) -> HomeFailure {
+    let outcome = match write_soft_reset(transport, controls) {
+        Ok(()) => "Home abort reset transmitted; physical stop unverified".to_owned(),
+        Err(e) => e.into_text(),
+    };
+    HomeFailure::Terminal(
+        RuntimeState::Uncertain,
+        format!("{fault} during Home; {outcome}").into(),
+    )
+}
+
 fn wait_home_completion<T: MachineTransport>(
     transport: &mut T,
     commands: &mpsc::Receiver<Command>,
@@ -386,6 +401,7 @@ fn wait_home_completion<T: MachineTransport>(
     let started = Instant::now();
     let mut line = Vec::new();
     let mut acknowledged = false;
+    let mut idle = false;
     let mut status_requested = false;
     loop {
         if controls.owner_closed.load(Ordering::Acquire) {
@@ -432,7 +448,7 @@ fn wait_home_completion<T: MachineTransport>(
                 )),
             };
         }
-        if acknowledged && !status_requested {
+        if acknowledged && !status_requested && line.is_empty() {
             match transport.write_with_cause(b"?") {
                 Ok(1) => status_requested = true,
                 Ok(0) => {}
@@ -442,7 +458,7 @@ fn wait_home_completion<T: MachineTransport>(
         }
         let mut bytes = [0_u8; 256];
         match transport.read_with_cause(&mut bytes) {
-            Ok(TransportPoll::Read(count)) => {
+            Ok(TransportPoll::Read(count)) if count <= bytes.len() => {
                 for &byte in &bytes[..count] {
                     if matches!(byte, b'\r' | b'\n') {
                         if line.is_empty() {
@@ -455,6 +471,12 @@ fn wait_home_completion<T: MachineTransport>(
                                     "Home returned non-UTF-8 data".into(),
                                 )
                             })?;
+                        if let Some(event) = crate::machine::toocaa::classify(&record) {
+                            if let crate::machine::toocaa::Event::Block(fault) = event {
+                                return Err(abort_extension(transport, controls, fault));
+                            }
+                            continue;
+                        }
                         if record == "ok" {
                             acknowledged = true;
                         } else if record.starts_with("error:") || record.starts_with("ALARM:") {
@@ -466,13 +488,37 @@ fn wait_home_completion<T: MachineTransport>(
                                     communication_issue: None,
                                 },
                             ));
-                        } else if acknowledged && record.starts_with("<Idle|") {
-                            return Ok(());
+                        } else if acknowledged && record.starts_with('<') {
+                            idle = record.starts_with("<Idle|") && record.ends_with('>');
                         }
+                    } else if line.len() >= 512 || !(32..=126).contains(&byte) {
+                        if crate::machine::toocaa::prefix(&line) {
+                            return Err(abort_extension(
+                                transport,
+                                controls,
+                                crate::machine::ToocaaFault::Invalid,
+                            ));
+                        }
+                        write_soft_reset(transport, controls)?;
+                        return Err(HomeFailure::Terminal(
+                            RuntimeState::Uncertain,
+                            "Home returned an invalid or oversized record".into(),
+                        ));
                     } else {
                         line.push(byte);
                     }
                 }
+                // A trailing notification can share the last Idle read.
+                if idle && line.is_empty() {
+                    return Ok(());
+                }
+            }
+            Ok(TransportPoll::Read(_)) => {
+                write_soft_reset(transport, controls)?;
+                return Err(HomeFailure::Terminal(
+                    RuntimeState::Uncertain,
+                    "Invalid Home read count".into(),
+                ));
             }
             Ok(TransportPoll::NoData) => {}
             Ok(TransportPoll::Disconnected) => {

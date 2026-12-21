@@ -278,3 +278,22 @@ fn feedback804_capture_masks_message_payload_even_across_chunks() {
     assert!(s.records[0].text.contains("[MSG:"));
     assert!(s.records[0].text.contains("$30=1000"));
 }
+
+#[cfg(test)]
+#[test]
+fn nova825_capture_masks_metadata_across_reads_and_interleaved_tx() {
+    let source = b"FF F1 c2VjcmV0\r\nFF F2 c2VjcmV0\nFF AL L2 1\r\nok\n";
+    for split in 0..=source.len() {
+        let cap = ConnectionCapture::new();
+        cap.record("rx", &source[..split]);
+        cap.record("tx", b"?");
+        cap.record("rx", &source[split..]);
+        let s = cap.snapshot().unwrap();
+        let rx: Vec<_> = s.records.iter().filter(|r| r.direction == "rx").collect();
+        let text: String = rx.iter().map(|r| r.text.as_str()).collect();
+        let hex: String = rx.iter().map(|r| r.bytes_hex.as_str()).collect();
+        assert!(!text.contains("c2VjcmV0") && !hex.contains("6332566a636d5630"));
+        assert!(text.contains("FF AL L2 1") && text.contains("ok"));
+        assert_eq!(s.redacted_bytes, 16);
+    }
+}

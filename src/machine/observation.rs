@@ -28,6 +28,21 @@ pub enum ObservationKind {
     Status,
 }
 
+impl ObservationKind {
+    pub(crate) fn command(self) -> &'static str {
+        match self {
+            Self::Build => "$I\n",
+            Self::Settings => "$$\n",
+            Self::Spindle => "$SPINDLESH\n",
+            Self::Configuration => "$CD\n",
+            Self::Parser => "$G\n",
+            Self::Offsets => "$#\n",
+            Self::Startup => "$N\n",
+            Self::Status => "?",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum OffsetRecord {
     G54,
@@ -219,6 +234,10 @@ pub struct PoweredControllerProof {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ReadinessBlocker {
+    Toocaa {
+        query: Option<ObservationKind>,
+        fault: super::ToocaaFault,
+    },
     Incomplete(ObservationKind),
     UnsupportedBuild {
         observed: String,
@@ -278,6 +297,10 @@ pub enum ReadinessBlocker {
 impl std::fmt::Display for ReadinessBlocker {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Toocaa { query, fault } => match query {
+                Some(kind) => write!(formatter, "{fault} during {}", kind.command().trim_end()),
+                None => write!(formatter, "{fault} outside a GRBL query"),
+            },
             Self::Incomplete(kind) => {
                 write!(formatter, "Controller {kind:?} observation is incomplete")
             }
@@ -949,7 +972,7 @@ impl ObservationSession {
         if self.failure.is_some() {
             return;
         }
-        for &byte in bytes {
+        for (index, &byte) in bytes.iter().enumerate() {
             if matches!(byte, b'\r' | b'\n') {
                 if std::mem::take(&mut self.discarding_record) {
                     self.discard_restart_residue();
@@ -970,11 +993,26 @@ impl ObservationSession {
                 };
                 self.receive.clear();
                 self.line(&line);
+                // NotIdle hands the port to an owner that can recheck later.
+                // Do not discard an interlock already read past that boundary.
+                if matches!(self.failure, Some(ReadinessBlocker::NotIdle { .. })) {
+                    let mut tail = super::toocaa::PassiveInput::default();
+                    if let Err(fault) = tail.feed(&bytes[index + 1..]) {
+                        self.extension_fault(fault);
+                    } else if tail.partial() {
+                        self.extension_fault(super::ToocaaFault::Invalid);
+                    }
+                }
                 if self.failure.is_some() {
                     return;
                 }
             } else if self.discarding_record {
                 continue;
+            } else if (!(32..=126).contains(&byte) || self.receive.len() >= MAX_LINE)
+                && super::toocaa::prefix(&self.receive)
+            {
+                self.extension_fault(super::ToocaaFault::Invalid);
+                return;
             } else if (!(32..=126).contains(&byte) || self.receive.len() >= MAX_LINE)
                 && self.before_identity_after_reset()
             {
@@ -996,7 +1034,20 @@ impl ObservationSession {
         }
     }
 
+    fn extension_fault(&mut self, fault: super::ToocaaFault) {
+        self.failure = Some(ReadinessBlocker::Toocaa {
+            query: (self.phase != Phase::Banner).then(|| self.current_kind()),
+            fault,
+        });
+    }
+
     fn line(&mut self, line: &str) {
+        if let Some(event) = super::toocaa::classify(line) {
+            if let super::toocaa::Event::Block(fault) = event {
+                self.extension_fault(fault);
+            }
+            return;
+        }
         let upstream = parse_banner(line);
         let extended = ExtendedFamily::from_banner(line);
         if upstream.is_some() || extended.is_some() {
@@ -1571,16 +1622,7 @@ impl ObservationSession {
 
     fn begin_query(&mut self, kind: ObservationKind) {
         self.phase = Phase::Query(kind);
-        let bytes = match kind {
-            ObservationKind::Build => b"$I\n".as_slice(),
-            ObservationKind::Settings => b"$$\n".as_slice(),
-            ObservationKind::Spindle => b"$SPINDLESH\n".as_slice(),
-            ObservationKind::Configuration => b"$CD\n".as_slice(),
-            ObservationKind::Parser => b"$G\n".as_slice(),
-            ObservationKind::Offsets => b"$#\n".as_slice(),
-            ObservationKind::Startup => b"$N\n".as_slice(),
-            ObservationKind::Status => unreachable!(),
-        };
+        let bytes = kind.command().as_bytes();
         self.pending = Some(PendingWrite { bytes, written: 0 });
     }
 

@@ -197,3 +197,32 @@ fn disconnect_during_home_admission_remains_terminal_without_resetting_an_unsent
         assert_eq!(&port.accepted[..prefix], &b"$H\n"[..prefix]);
     }
 }
+
+#[test]
+fn nova825_home_never_loses_a_fault_beside_idle() {
+    struct Replies(std::collections::VecDeque<&'static [u8]>);
+    impl MachineTransport for Replies {
+        fn write(&mut self, data: &[u8]) -> Result<usize, String> {
+            Ok(data.len())
+        }
+        fn read(&mut self, buffer: &mut [u8]) -> Result<TransportPoll, String> {
+            let Some(bytes) = self.0.pop_front() else {
+                return Ok(TransportPoll::Disconnected);
+            };
+            buffer[..bytes.len()].copy_from_slice(bytes);
+            Ok(TransportPoll::Read(bytes.len()))
+        }
+    }
+    for chunks in [
+        vec![&b"ok\n<Idle|WPos:0,0,0>\nFF LD 1\n"[..]],
+        vec![b"ok\nFF E", b"R 3\n<Idle|WPos:0,0,0>\n"],
+        vec![b"ok\n<Idle|WPos:0,0,0>\nFF AL", b" M2 1\n"],
+    ] {
+        let (_tx, commands) = mpsc::sync_channel(2);
+        let mut port = Replies(chunks.into());
+        let result = wait_home_completion(&mut port, &commands, &WorkerControls::default());
+        assert!(
+            matches!(result,Err(HomeFailure::Terminal(RuntimeState::Uncertain,cause)) if cause.text.contains("TOOCAA"))
+        );
+    }
+}

@@ -168,6 +168,7 @@ mod tests {
 #[derive(Default)]
 pub(super) struct FeedbackMask {
     matched: usize,
+    extension: super::toocaa::Redaction,
 }
 
 impl FeedbackMask {
@@ -176,7 +177,10 @@ impl FeedbackMask {
         let mut count = 0;
         for byte in data {
             if matches!(*byte, b'\r' | b'\n') {
-                self.matched = 0;
+                *self = Self::default();
+            } else if self.extension.redact(*byte) {
+                *byte = b'*';
+                count += 1;
             } else if self.matched == PREFIX.len() {
                 if *byte != b']' {
                     *byte = b'*';

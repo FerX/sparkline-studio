@@ -31,6 +31,7 @@ fn configuration(blocker: &ReadinessBlocker, build: Option<&str>) -> bool {
         | ProfileChanged
         | NonFiniteOffset { .. }
         | UnverifiedWorkOffset { .. }
+        | Toocaa { .. }
         | MalformedResponse { .. }
         | CommunicationFailure { .. }
         | TimedOut { .. } => false,
@@ -90,6 +91,31 @@ pub(super) fn reason(ctx: &egui::Context, blocker: &ReadinessBlocker) -> String 
             (key, values)
         }
 
+        Toocaa { query, fault } => {
+            use crate::machine::ToocaaFault::*;
+            let phase = query.map_or_else(
+                || localization::text(ctx, "controller.nova.async"),
+                |kind| kind.command().trim_end().to_owned(),
+            );
+            let (label, code) = match fault {
+                CoverOpen => ("controller.nova.cover", "LD".to_owned()),
+                Alarm(code) => (
+                    match *code {
+                        "L2" => "controller.nova.fire",
+                        "L3" => "controller.nova.heat",
+                        "M2" => "controller.nova.tilt",
+                        _ => "controller.nova.alarm",
+                    },
+                    (*code).to_owned(),
+                ),
+                Exception(code) => ("controller.nova.error", format!("ER {code}")),
+                ChildLock => ("controller.nova.lock", "".to_owned()),
+                Identity => ("controller.nova.unknown", "F1".to_owned()),
+                Status => ("controller.nova.unknown", "F2".to_owned()),
+                Invalid => ("controller.nova.unknown", "FF".to_owned()),
+            };
+            return localization::text_with(ctx, label, &[("phase", phase), ("code", code)]);
+        }
         MalformedResponse { .. } => ("invalid", vec![]),
         CommunicationFailure { issue, .. } => {
             let (summary, _) = super::super::machine_status::issue_keys(*issue);
@@ -537,6 +563,28 @@ mod tests {
         status.state = RuntimeState::Uncertain;
         assert!(status_override(&ctx, &status, present(&ctx, &status, false, true)).is_none());
     }
+    #[test]
+    fn nova825_connection_identifies_the_step_and_alarm_in_both_catalogs() {
+        let ctx = egui::Context::default();
+        for (locale, label) in [
+            (localization::UiLocale::Italian, "fiamma"),
+            (localization::UiLocale::English, "flame"),
+        ] {
+            localization::set_locale(&ctx, locale);
+            let text = reason(
+                &ctx,
+                &ReadinessBlocker::Toocaa {
+                    query: Some(ObservationKind::Settings),
+                    fault: crate::machine::ToocaaFault::Alarm("L2"),
+                },
+            );
+            assert!(
+                text.contains("$$") && text.contains("L2") && text.to_lowercase().contains(label),
+                "{text}"
+            );
+        }
+    }
+
     #[test]
     fn controller553_all_typed_reasons_are_localized_in_both_catalogs() {
         use ReadinessBlocker::*;

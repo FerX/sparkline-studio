@@ -54,6 +54,8 @@ mod serial_transport;
 mod simulator;
 pub(crate) use port_error::PortError;
 mod storage;
+mod toocaa;
+pub use toocaa::Fault as ToocaaFault;
 mod wire_journal;
 #[cfg(test)]
 mod wire_replay;

@@ -3238,6 +3238,11 @@ fn run<T: MachineTransport>(
             finish_interruption(&mut interruption, &reset);
             failed.interruption = interruption.clone();
             let eligibility = match &reset {
+                FaultReset::Transmitted if session.extension_blocked() => {
+                    Err(FaultRecoveryBlocker::VerificationFailed(
+                        "Controller interlock requires an explicit reconnect".into(),
+                    ))
+                }
                 FaultReset::Transmitted if held_before_fault.is_some() => Ok(()),
                 FaultReset::Transmitted => Err(FaultRecoveryBlocker::PositionUnproven),
                 FaultReset::Failed => Err(FaultRecoveryBlocker::ResetUnconfirmed),

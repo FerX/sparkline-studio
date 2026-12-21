@@ -68,6 +68,7 @@ pub(super) fn run_not_ready<T: MachineTransport>(
     } = known;
     let _ = events.send(not_ready_status(observation.clone(), blockers.clone()));
     let mut checked = Instant::now();
+    let mut input = crate::machine::toocaa::PassiveInput::default();
     let mut bytes = [0_u8; 512];
     loop {
         if controls.owner_closed.load(Ordering::Acquire) {
@@ -81,6 +82,7 @@ pub(super) fn run_not_ready<T: MachineTransport>(
             commands.recv_timeout(Duration::from_millis(20))
         };
         let mut recheck = clears_by_itself(&blockers) && checked.elapsed() >= AUTOMATIC_RECHECK;
+        let mut parameters = None;
         match command {
             Ok(Command::Disconnect) => {
                 controls.communication.confirm_disconnect();
@@ -90,50 +92,64 @@ pub(super) fn run_not_ready<T: MachineTransport>(
                 let _ = events.send(status);
                 return;
             }
-            Ok(Command::Parameters(request)) => {
-                if let Some(obs) = &observation {
-                    if request.execute(
-                        &mut transport,
-                        &commands,
-                        &events,
-                        &clock,
-                        &controls,
-                        &profile,
-                        obs,
-                    ) {
-                        return;
-                    }
-                } else {
-                    request.refuse();
-                }
-                continue;
-            }
+            Ok(Command::Parameters(request)) => parameters = Some(request),
             Ok(Command::RefreshStatus) => recheck = true,
             Err(mpsc::RecvTimeoutError::Disconnected) => return,
             // Every other command is consumed without any device write.
             Ok(_) | Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
-        // Unsolicited text is not evidence here; reading only detects a lost link.
-        let lost = loop {
+        // Drain pending input before a parameter request or automatic recheck.
+        // Unsolicited text never supplies a positive readiness fact.
+        let mut drained = false;
+        let mut lost = None;
+        for _ in 0..16 {
             match transport.read_with_cause(&mut bytes) {
-                Ok(TransportPoll::Read(count)) if count > 0 && count <= bytes.len() => {}
-                Ok(TransportPoll::NoData | TransportPoll::Read(0)) => break None,
+                Ok(TransportPoll::Read(count)) if count > 0 && count <= bytes.len() => {
+                    if let Err(fault) = input.feed(&bytes[..count]) {
+                        lost = Some(ReadinessBlocker::Toocaa { query: None, fault });
+                        break;
+                    }
+                }
+                Ok(TransportPoll::NoData | TransportPoll::Read(0)) => {
+                    drained = true;
+                    break;
+                }
                 Ok(TransportPoll::Disconnected | TransportPoll::Read(_)) => {
-                    break Some(ReadinessBlocker::StaleConnection)
+                    lost = Some(ReadinessBlocker::StaleConnection);
+                    break;
                 }
                 Err(cause) => {
-                    break Some(ReadinessBlocker::from_poll_error(
+                    lost = Some(ReadinessBlocker::from_poll_error(
                         ObservationKind::Status,
                         cause,
-                    ))
+                    ));
+                    break;
                 }
             }
-        };
+        }
         if let Some(blocker) = lost {
             send_observation_failure(&events, ObservationFailure::Blocker(blocker), observation);
             return;
         }
-        if !recheck {
+        if let Some(request) = parameters {
+            if let Some(obs) = observation.as_ref().filter(|_| drained && !input.partial()) {
+                if request.execute(
+                    &mut transport,
+                    &commands,
+                    &events,
+                    &clock,
+                    &controls,
+                    &profile,
+                    obs,
+                ) {
+                    return;
+                }
+            } else {
+                request.refuse();
+            }
+            continue;
+        }
+        if !drained || input.partial() || !recheck {
             continue;
         }
         checked = Instant::now();
