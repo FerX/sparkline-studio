@@ -182,10 +182,10 @@ impl Studio {
     pub(super) fn support_notification(&mut self, ctx: &egui::Context, dirty: bool) {
         self.support.poll();
         if self.support.status == Status::Due && self.support.job.is_none() {
-            if !self
+            if self
                 .support
                 .startup
-                .is_some_and(|t| t.elapsed() < Duration::from_secs(10))
+                .is_none_or(|t| t.elapsed() >= Duration::from_secs(10))
                 || self.menu_modal_open()
                 || self.daily_machine_connected()
                 || self.machine_busy()

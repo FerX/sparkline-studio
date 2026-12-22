@@ -156,10 +156,7 @@ fn parse(line: &str) -> Option<Entry> {
                     | 92.1
                     | 93.
                     | 94.
-            ) =>
-            {
-                ()
-            }
+            ) => {}
             b'X' | b'Y' | b'I' | b'J' | b'R' | b'F' | b'P' | b'L' | b'N' => (),
             _ => return None,
         }
