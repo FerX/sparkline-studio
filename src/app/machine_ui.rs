@@ -803,12 +803,29 @@ impl MachineUi {
         }
     }
     fn active(&self) -> Option<&MachineProfile> {
-        let id = self
-            .catalog
+        Self::selected_profile(&self.catalog)
+    }
+
+    fn selected_profile(catalog: &ProfileCatalog) -> Option<&MachineProfile> {
+        let id = catalog
             .active_profile
             .as_ref()
-            .or(self.catalog.default_profile.as_ref())?;
-        self.catalog.profiles.iter().find(|p| &p.id == id)
+            .or(catalog.default_profile.as_ref())?;
+        catalog.profiles.iter().find(|p| &p.id == id)
+    }
+
+    pub(super) fn page_workspace(&self) -> Option<[f64; 2]> {
+        // The temporary simulator can have a synthetic bed and no saved device.
+        let saved = self.simulator_catalog.as_ref().unwrap_or(&self.catalog);
+        Self::selected_profile(saved)
+            .filter(|p| !p.is_simulator())
+            .map(|p| p.workspace_mm)
+    }
+
+    pub(super) fn simulating(&self) -> bool {
+        self.runtime
+            .as_ref()
+            .is_some_and(|r| r.profile().is_simulator() && r.connection_alive())
     }
 }
 
@@ -836,7 +853,7 @@ impl Studio {
         self.machine_ui.draft = Some(MachineProfile {
             id: format!("grbl-{serial}"),
             name: localization::text(ctx, "devices.new_default_name"),
-            serial_port: MachineProfile::SIMULATOR_PORT.into(),
+            serial_port: String::new(),
             baud: 115200,
             workspace_mm: [400., 400.],
             s_max: 1000,
@@ -1446,9 +1463,11 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
                                                         .width(DEVICE_FIELD_WIDTH)
                                                         .selected_text(
                                                             if draft.serial_port.is_empty() {
-                                                                "—"
+                                                                localization::text(ctx,"devices.choose_port")
+                                                            } else if draft.is_simulator() {
+                                                                localization::text(ctx,"devices.virtual_grbl")
                                                             } else {
-                                                                &draft.serial_port
+                                                                draft.serial_port.clone()
                                                             },
                                                         )
                                                         .show_ui(ui, |ui| {
@@ -1462,6 +1481,9 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
                                                                         port.description
                                                                     ),
                                                                 );
+                                                            }
+                                                            if !detected_ports.is_empty() {
+                                                                ui.separator();
                                                             }
                                                             ui.selectable_value(
                                                                 &mut draft.serial_port,
@@ -1687,7 +1709,7 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
                                                         ),
                                                         (
                                                             localization::text(ctx, "devices.port"),
-                                                            draft.serial_port.clone(),
+                                                            if draft.serial_port.is_empty() { localization::text(ctx,"devices.choose_port") } else { draft.serial_port.clone() },
                                                         ),
                                                         (
                                                             localization::text(
@@ -1786,8 +1808,8 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
                                 ui,
                                 step != DeviceStep::Connection,
                                 &forward_label,
-                                true,
-                                "",
+                                !draft.serial_port.is_empty(),
+                                &localization::text(ctx,"devices.choose_port"),
                             )
                         });
                     cancel_draft = cancelled;

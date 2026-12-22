@@ -176,7 +176,9 @@ impl Studio {
                 minimum_preparation,
                 maximum_preparation,
             );
-            static_panel_header(ui, &text(ctx, "machine"));
+            if !self.machine_ui.simulating() {
+                static_panel_header(ui, &text(ctx, "machine"));
+            }
             self.show_machine_panel(ui, ctx);
         }
     }

@@ -184,6 +184,18 @@ impl Studio {
                     .replace("{key}", super::snap_modifier::label(ui.ctx())),
             );
         }
+        let simulation = self.machine_ui.simulating().then(|| {
+            let ink = if ui.visuals().dark_mode {
+                super::ui::CREATE_ORANGE
+            } else {
+                super::ui::LIGHT_WARNING
+            };
+            ui.painter().layout_no_wrap(
+                localization::text(ui.ctx(), "machine.simulation_short"),
+                egui::FontId::proportional(12.),
+                ink,
+            )
+        });
         let metrics_width = ui
             .painter()
             .layout_no_wrap(
@@ -195,6 +207,7 @@ impl Studio {
             .x;
         let available = ui.available_width();
         let gap = ui.spacing().item_spacing.x;
+        let metrics_width = metrics_width + simulation.as_ref().map_or(0., |s| s.size().x + gap);
         let machine = self.bottom_machine_feedback(ui.ctx());
         let natural_machine_width = machine.as_ref().map_or(0., |(status, _)| {
             super::machine_status::footer_width(ui, status)
@@ -239,6 +252,10 @@ impl Studio {
             let metrics_response = ui
                 .label(egui::RichText::new(&metrics))
                 .on_hover_text(localization::text(ui.ctx(), "status.zoom_reference"));
+            if let Some(label) = &simulation {
+                ui.label(label.clone())
+                    .on_hover_text(localization::text(ui.ctx(), "machine.simulation_banner"));
+            }
             if let Some((status, failure)) = machine.as_ref() {
                 let response = ui.allocate_ui_with_layout(
                     Vec2::new(machine_width, 24.),

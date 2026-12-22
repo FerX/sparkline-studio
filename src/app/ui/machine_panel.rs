@@ -11,6 +11,23 @@ use eframe::egui::{self, Vec2};
 impl Studio {
     pub(super) fn show_machine_panel(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let mut scroll_settings = false;
+        if self.machine_ui.simulating() {
+            egui::Frame::new()
+                .fill(super::CREATE_ORANGE)
+                .inner_margin(egui::Margin::symmetric(4, 3))
+                .show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    ui.set_min_height(18.);
+                    ui.vertical_centered(|ui| {
+                        ui.label(
+                            egui::RichText::new(text(ctx, "machine.simulation_banner"))
+                                .size(12.)
+                                .strong()
+                                .color(egui::Color32::BLACK),
+                        );
+                    });
+                });
+        }
         #[cfg(test)]
         ctx.data_mut(|data| {
             data.insert_temp(

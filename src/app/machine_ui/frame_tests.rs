@@ -4564,3 +4564,107 @@ fn macro_833_dragging_names_reorders_without_execution() {
         RuntimeState::Ready
     );
 }
+
+#[test]
+fn profile834_new_device_requires_explicit_port_even_on_review() {
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let mut app = Studio::initialize(&ctx, false, None);
+    let old = app.machine_ui.catalog.clone();
+    app.machine_ui.devices_open = true;
+    app.begin_device_draft(&ctx);
+    assert!(app
+        .machine_ui
+        .draft
+        .as_ref()
+        .unwrap()
+        .serial_port
+        .is_empty());
+    for (step, key, port, disabled) in [
+        (DeviceStep::Connection, "devices.next", "", true),
+        (DeviceStep::Review, "devices.save", "", true),
+        (
+            DeviceStep::Review,
+            "devices.save",
+            MachineProfile::SIMULATOR_PORT,
+            false,
+        ),
+        (DeviceStep::Connection, "devices.next", "COM7", false),
+    ] {
+        app.machine_ui.draft_step = step;
+        app.machine_ui.draft.as_mut().unwrap().serial_port = port.into();
+        let mut buttons = vec![];
+        for _ in 0..3 {
+            let frame = manager_frame(&ctx, vec![], |ctx| app.devices_modal(ctx));
+            buttons = named_buttons(&frame, &localization::text(&ctx, key));
+        }
+        assert_eq!(buttons.len(), 1);
+        assert_eq!(buttons[0].1, disabled);
+    }
+    assert_eq!(app.machine_ui.catalog, old);
+}
+
+#[test]
+fn profile834_simulation_follows_live_transport_not_name_or_selection() {
+    let (mut app, ctx) = fixture();
+    drop(app.machine_ui.runtime.take());
+    let p = &mut app.machine_ui.catalog.profiles[0];
+    p.name = "My custom machine".into();
+    p.serial_port = MachineProfile::SIMULATOR_PORT.into();
+    let virtual_profile = p.clone();
+    assert!(!app.machine_ui.simulating());
+    assert_eq!(app.machine_ui.page_workspace(), None);
+    app.machine_ui.runtime = Some(RuntimeHandle::connect_virtual(virtual_profile).unwrap());
+    assert!(app.machine_ui.simulating());
+    app.machine_ui.request_disconnect().unwrap();
+    wait_for_connection_release(&mut app, &ctx);
+    assert!(!app.machine_ui.simulating());
+    app.machine_ui.catalog = ProfileCatalog::default();
+    app.connect_simulator(&ctx).unwrap();
+    assert_eq!(app.machine_ui.page_workspace(), None);
+    app.machine_ui.request_disconnect().unwrap();
+    wait_for_connection_release(&mut app, &ctx);
+}
+
+#[test]
+fn profile834_machine_size_only_changes_page_on_apply_with_exact_undo() {
+    let (mut app, ctx) = fixture();
+    drop(app.machine_ui.runtime.take());
+    app.machine_ui.catalog.profiles[0].serial_port = "COM7".into();
+    app.machine_ui.catalog.profiles[0].workspace_mm = [290., 210.];
+    app.doc.set_page_size([300., 220.]).unwrap();
+    let before = app.doc.clone();
+    ctx.enable_accesskit();
+    let click = |app: &mut Studio, label: &str| {
+        let mut buttons = vec![];
+        for _ in 0..4 {
+            let frame = manager_frame(&ctx, vec![], |ctx| app.workspace_modal(ctx));
+            buttons = named_buttons(&frame, label);
+        }
+        assert_eq!(buttons.len(), 1, "{label}");
+        pointer_click(&ctx, buttons[0].0.center(), |ctx| app.workspace_modal(ctx));
+    };
+    for key in ["workspace.cancel", "workspace.apply"] {
+        app.open_page_settings_from_canvas(app.doc.active_page);
+        click(
+            &mut app,
+            &localization::text_with(
+                &ctx,
+                "workspace.use_machine_size",
+                &[("width", "290".into()), ("height", "210".into())],
+            ),
+        );
+        assert_eq!(app.doc, before);
+        click(&mut app, &localization::text(&ctx, key));
+        if key == "workspace.cancel" {
+            assert_eq!(app.doc, before);
+        }
+    }
+    assert_eq!(app.doc.page_size(), [290., 210.]);
+    assert_eq!(app.doc.objects, before.objects);
+    let after = app.doc.clone();
+    app.undo_action();
+    assert_eq!(app.doc, before);
+    app.redo_action();
+    assert_eq!(app.doc, after);
+}

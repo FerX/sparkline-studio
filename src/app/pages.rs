@@ -374,6 +374,7 @@ impl Studio {
             self.division_modal(ctx);
             return;
         }
+        let workspace = self.machine_ui.page_workspace();
         let revision = *dialog.revision.get_or_insert(self.revision);
         if revision != self.revision {
             dialog.error = Some(super::localization::text(ctx, "workspace.stale"));
@@ -539,6 +540,16 @@ impl Studio {
                             page_size_fields(ui, ctx, &mut dialog.page_size);
                         }
                         ui.add_space(4.0);
+                        if let Some([width, height]) = workspace {
+                            let label = super::localization::text_with(
+                                ctx,
+                                "workspace.use_machine_size",
+                                &[("width", width.to_string()), ("height", height.to_string())],
+                            );
+                            if ui.button(label).clicked() {
+                                dialog.page_size = [width, height];
+                            }
+                        }
                         ui.small(super::localization::text(ctx, "workspace.resize_help"));
                     }
                     WorkspaceAction::CopyPage(_) => {
