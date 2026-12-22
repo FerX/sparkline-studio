@@ -1645,7 +1645,7 @@ fn origin_review_pins_fresh_position_and_rejects_missing_connection() {
     app.open_set_origin_review(&ctx);
     let review = app.machine_ui.operation_review.as_ref().unwrap();
     assert!(review.position_guard.is_some());
-    let ReviewedOperation::Origin(action, admission, _) = &review.operation else {
+    let ReviewedOperation::Origin(action, admission) = &review.operation else {
         panic!("expected typed origin operation");
     };
     let snapshot = action.snapshot(admission.position_mm()).unwrap();
@@ -4234,78 +4234,21 @@ fn console803_transfer_replaces_example_but_preserves_macro_edits() {
 }
 
 #[test]
-fn console_g10_requires_unlock_and_a_separate_live_origin_review() {
+fn console_g10_requires_unlock_then_sends_without_another_review() {
     let (mut app, ctx) = fixture();
     let before = app.doc.clone();
     app.machine_ui.tools_open = true;
     app.machine_ui.console_input = "g10l20p1x0y0".into();
     app.send_console_line(&ctx);
     assert!(app.machine_ui.operation_review.is_none());
-    app.machine_ui
-        .runtime
-        .as_mut()
-        .unwrap()
-        .enable_console(true);
+    assert_eq!(app.machine_ui.console_input, "g10l20p1x0y0");
+    let rt = app.machine_ui.runtime.as_mut().unwrap();
+    assert_eq!(rt.status().state, RuntimeState::Ready);
+    rt.enable_console(true);
     app.send_console_line(&ctx);
     assert!(app.machine_ui.console.pending.is_none());
-    let review = app.machine_ui.operation_review.as_ref().unwrap();
-    assert!(matches!(
-        review.operation,
-        ReviewedOperation::Origin(OriginAction::Set, ..)
-    ));
-    assert_eq!(
-        app.machine_ui.runtime.as_ref().unwrap().status().state,
-        RuntimeState::Ready
-    );
-    assert!(!app.machine_ui.tools_open);
-    app.machine_ui.operation_review = None;
-    assert_eq!(app.machine_ui.console_input, "g10l20p1x0y0");
-    assert_eq!(
-        app.machine_ui
-            .runtime
-            .as_ref()
-            .unwrap()
-            .status()
-            .progress
-            .total_lines,
-        0
-    );
-    app.machine_ui.console_input = "G10 L2 P1 X0 Y0".into();
-    app.send_console_line(&ctx);
-    assert!(matches!(
-        app.machine_ui.operation_review.as_ref().unwrap().operation,
-        ReviewedOperation::Origin(OriginAction::Clear, ..)
-    ));
-    app.machine_ui
-        .runtime
-        .as_mut()
-        .unwrap()
-        .enable_console(false);
-    app.run_reviewed_operation();
-    assert!(app.machine_ui.operation_review_error.is_some());
-    assert_eq!(
-        app.machine_ui.runtime.as_ref().unwrap().status().state,
-        RuntimeState::Ready
-    );
-    app.machine_ui.operation_review = None;
-    app.machine_ui
-        .runtime
-        .as_mut()
-        .unwrap()
-        .enable_console(true);
-    app.send_console_line(&ctx);
-    app.machine_ui.console_input = "G10 L2 P1 X1 Y1".into();
-    app.run_reviewed_operation();
-    assert!(app.machine_ui.operation_review_error.is_some());
-    assert_eq!(
-        app.machine_ui.runtime.as_ref().unwrap().status().state,
-        RuntimeState::Ready
-    );
-    app.machine_ui.operation_review = None;
-    app.machine_ui.console_input = "G10 L2 P1 X0 Y0".into();
-    app.send_console_line(&ctx);
-    app.run_reviewed_operation();
     assert!(app.machine_ui.operation_review.is_none());
+    assert!(app.machine_ui.tools_open);
     assert!(app.machine_ui.console_input.is_empty());
     let rt = app.machine_ui.runtime.as_mut().unwrap();
     assert_eq!(rt.status().state, RuntimeState::Observing);
@@ -4342,10 +4285,7 @@ fn console_g10_shift_blocks_motion_and_preparation_until_reviewed_restore() {
         .enable_console(true);
     app.machine_ui.console_input = "G10 L20 P1 X0 Y0".into();
     app.send_console_line(&ctx);
-    let review = app.machine_ui.operation_review.as_ref().unwrap();
-    assert!(review.detail.contains("G10 L20 P1 X0 Y0"));
-    assert!(review.detail.contains("X20.000"));
-    app.run_reviewed_operation();
+    assert!(app.machine_ui.operation_review.is_none());
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while app.machine_ui.runtime.as_mut().unwrap().poll().state != RuntimeState::Complete {
         assert!(std::time::Instant::now() < deadline);
@@ -4388,4 +4328,52 @@ fn console_g10_shift_blocks_motion_and_preparation_until_reviewed_restore() {
     app.pin_daily_position().unwrap();
     assert!(app.daily_placement_blocker().is_none());
     assert!(app.frame_available());
+}
+
+#[test]
+fn macro_g10_single_click_and_mixed_program_use_the_expected_ui_paths() {
+    for (source, single) in [
+        ("G10 L2 P1 X0 Y0", true),
+        ("G21\nG10 L20 P1 X0 Y0\nM5", false),
+    ] {
+        let (mut app, ctx) = fixture();
+        ctx.enable_accesskit();
+        app.machine_ui.preferences.macros = vec![CommandMacro {
+            id: "test".into(),
+            name: "Origin".into(),
+            source: source.into(),
+        }];
+        assert!(app.open_macro_manager());
+        for _ in 0..3 {
+            let _ = manager_frame(&ctx, vec![], |ctx| app.machine_tools_modal(ctx));
+        }
+        let output = manager_frame(&ctx, vec![], |ctx| app.machine_tools_modal(ctx));
+        let runs = named_buttons(&output, &localization::text(&ctx, "machine.run_macro"));
+        pointer_click(&ctx, runs[0].0.center(), |ctx| app.machine_tools_modal(ctx));
+        if !single {
+            assert!(app
+                .machine_ui
+                .operation_review
+                .as_ref()
+                .unwrap()
+                .detail
+                .contains(source));
+            app.run_reviewed_operation();
+        }
+        assert!(app.machine_ui.operation_review.is_none());
+        let rt = app.machine_ui.runtime.as_mut().unwrap();
+        assert!(matches!(
+            rt.status().state,
+            RuntimeState::Starting | RuntimeState::Observing
+        ));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while rt.poll().state != RuntimeState::Complete {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "{}",
+                rt.status().message
+            );
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    }
 }

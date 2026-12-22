@@ -1,5 +1,6 @@
 //! Local-only saved positions and reviewed command macros.
 
+use super::OriginAction;
 use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, fs, path::PathBuf};
 
@@ -259,6 +260,32 @@ impl PositionDraft {
     }
 }
 
+// Exact words, not floating-point comparisons or whitespace removal:
+// neither a tiny non-zero axis nor "G1 0" may turn into a different request.
+pub(crate) fn macro_origin(line: &str) -> Option<OriginAction> {
+    let line = line.trim_matches(' ').to_ascii_uppercase();
+    let mut rest = line.as_str();
+    let mut word = |token: &str| {
+        if let Some(tail) = rest.strip_prefix(token) {
+            rest = tail.trim_start_matches(' ');
+            true
+        } else {
+            false
+        }
+    };
+    if !word("G10") {
+        return None;
+    }
+    let action = if word("L20") {
+        OriginAction::Set
+    } else if word("L2") {
+        OriginAction::Clear
+    } else {
+        return None;
+    };
+    (word("P1") && word("X0") && word("Y0") && rest.is_empty()).then_some(action)
+}
+
 pub fn classify_macro(source: &str) -> Result<MacroClass, String> {
     if source.trim().is_empty() || source.len() > 16 * 1024 || !source.is_ascii() {
         return Err("Enter an ASCII command program of at most 16 KiB".into());
@@ -282,6 +309,9 @@ pub fn classify_macro(source: &str) -> Result<MacroClass, String> {
         return Ok(MacroClass::LaserOff);
     }
     for line in &lines {
+        if macro_origin(line).is_some() {
+            continue;
+        }
         if line.starts_with('$')
             || line.contains("M3")
             || line.contains("M4")

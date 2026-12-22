@@ -3188,3 +3188,149 @@ fn corrupt_bed_reference_blocks_motion_but_keeps_read_and_air_off_available() {
     assert_eq!(wait_origin_terminal(&mut rt).state, RuntimeState::Complete);
     assert_eq!(std::fs::read(path).unwrap(), b"?");
 }
+
+fn run_g10_macro(source: &str, corrupt: bool) -> (RuntimeStatus, String) {
+    let profile = profile();
+    let written = Arc::new(Mutex::new(Vec::new()));
+    let mut runtime = RuntimeHandle::connect(
+        profile.clone(),
+        OriginProbe {
+            inner: VirtualController::new(),
+            written: written.clone(),
+            corrupt_after_origin: corrupt,
+            pending: vec![],
+        },
+    )
+    .unwrap();
+    wait_origin_ready(&mut runtime, &profile);
+    let snapshot = ExecutionSnapshot::from_bytes(Arc::new(source.as_bytes().to_vec())).unwrap();
+    assert!(runtime.start(snapshot.clone()).is_err());
+    runtime.start_macro(snapshot).unwrap();
+    let result = wait_origin_terminal(&mut runtime);
+    let trace = String::from_utf8_lossy(&written.lock().unwrap()).into_owned();
+    (result, trace)
+}
+
+#[test]
+fn macro_g10_rechecks_before_resuming_and_can_restore_in_one_sequence() {
+    let (result, trace) = run_g10_macro(
+        "G0 X20 Y30\ng10l20p1x0y0\nG0 X3 Y5\nG10 L2 P1 X0 Y0\n",
+        false,
+    );
+    assert_eq!(
+        result.state,
+        RuntimeState::Complete,
+        "{} {trace}",
+        result.message
+    );
+    let after = trace.split_once("G10 L20 P1 X0 Y0\n").unwrap().1;
+    let (before_motion, tail) = after.split_once("G0 X3 Y5\n").unwrap();
+    assert!(before_motion.contains("$#\n"), "{trace}");
+    assert!(tail.contains("G10 L2 P1 X0 Y0\n"));
+    let c = result.coordinates.unwrap();
+    assert_eq!(c.machine_mm, [23., 35.]);
+    assert_eq!(c.work_mm, c.machine_mm);
+}
+
+#[test]
+fn macro_g10_unproven_origin_stops_at_source_line() {
+    let (result, trace) = run_g10_macro("G21\nM5\nG10 L20 P1 X0 Y0\nG0 X8 Y8\n", true);
+    assert_eq!(
+        result.state,
+        RuntimeState::Uncertain,
+        "{} {trace}",
+        result.message
+    );
+    assert!(result.message.contains("Macro L3"), "{}", result.message);
+    assert!(!trace.contains("G0 X8"));
+}
+
+#[test]
+fn macro_g10_keeps_the_physical_bed_pinned() {
+    let (result, trace) = run_g10_macro("G0 X20 Y30\nG10 L20 P1 X0 Y0\nG0 X390 Y5\n", false);
+    assert!(
+        result.message.contains("Macro L3"),
+        "{} {trace}",
+        result.message
+    );
+    assert!(!trace.contains("G0 X390"));
+}
+
+#[test]
+fn macro_g10_rejection_and_stop_never_release_the_next_segment() {
+    struct RejectStep(OriginProbe, bool, &'static [u8]);
+    impl MachineTransport for RejectStep {
+        fn write(&mut self, bytes: &[u8]) -> Result<usize, String> {
+            let reject = self.0.pending.starts_with(self.2) && bytes.starts_with(b"\n");
+            let count = self.0.write(&bytes[..bytes.len().min(1)])?;
+            if reject && count == 1 {
+                assert_eq!(self.0.inner.reads.pop_back().unwrap(), b"ok\r\n");
+                if !self.1 {
+                    self.0.inner.reads.push_back(b"error:20\r\n".to_vec());
+                }
+            }
+            Ok(count)
+        }
+        fn read(&mut self, buf: &mut [u8]) -> Result<TransportPoll, String> {
+            self.0.read(buf)
+        }
+    }
+    for (stop, target, failed_line) in [
+        (false, &b"G10 "[..], 2),
+        (true, b"G10 ", 2),
+        (false, b"G0 X12", 4),
+    ] {
+        let written = Arc::new(Mutex::new(Vec::new()));
+        let mut runtime = RuntimeHandle::connect(
+            profile(),
+            RejectStep(
+                OriginProbe {
+                    inner: VirtualController::new(),
+                    written: written.clone(),
+                    corrupt_after_origin: false,
+                    pending: vec![],
+                },
+                stop,
+                target,
+            ),
+        )
+        .unwrap();
+        wait_origin_ready(&mut runtime, &profile());
+        runtime
+            .start_macro(
+                ExecutionSnapshot::from_bytes(Arc::new(
+                    b"G21\nG10 L20 P1 X0 Y0\nG21\nG0 X12\nG10 L2 P1 X0 Y0\nG0 X99\n".to_vec(),
+                ))
+                .unwrap(),
+            )
+            .unwrap();
+        if stop {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !String::from_utf8_lossy(&written.lock().unwrap()).contains("G10 L20 P1 X0 Y0\n")
+            {
+                assert!(Instant::now() < deadline);
+                thread::sleep(Duration::from_millis(2));
+            }
+            runtime.stop().unwrap();
+        }
+        let terminal = wait_origin_terminal(&mut runtime);
+        assert_eq!(
+            terminal.state,
+            RuntimeState::Uncertain,
+            "{}",
+            terminal.message
+        );
+        assert!(
+            terminal.message.contains(&format!("Macro L{failed_line}")),
+            "{}",
+            terminal.message
+        );
+        if !stop {
+            assert!(terminal.controller_code.is_some(), "{}", terminal.message);
+        }
+        let trace = written.lock().unwrap();
+        let trace = String::from_utf8_lossy(&trace);
+        assert!(!trace.contains("G10 L2 P1") && !trace.contains("G0 X99"));
+        assert_eq!(trace.contains("G0 X12"), failed_line == 4);
+    }
+}

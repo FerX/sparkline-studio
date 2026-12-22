@@ -1,6 +1,5 @@
 {
   "machine.bed_guidance": "Controlla dispositivo e piano in Posizione. Ripristina il G54 verificato prima di muovere.",
-  "machine.review.console_changed": "Comando modificato o non più abilitato. Rivedilo nella Console.",
   "daily.pin_wait": "Serve una posizione recente a riposo e un piano verificato.",
   "daily.fixed_help": "Usa lo stesso punto anche se sposti la testa.",
   "daily.current_help": "Usa la posizione della testa a ogni avvio.",
@@ -1768,6 +1767,7 @@
   "machine.connect_unavailable": "Configura e seleziona un dispositivo prima di connetterti.",
   "machine.connecting": "Connessione…",
   "machine.console": "Console del controller",
+  "machine.macro_stopped_line": "Macro interrotta alla riga {line}",
   "console.completed": "Comando eseguito",
   "console.hint": "Invio per inviare · ↑ ↓ cronologia · Una riga alla volta",
   "console.locked": "Sola lettura",

@@ -1,4 +1,5 @@
 //! Background machine runtime with explicit handshake and immutable execution.
+mod origin_macro;
 mod plane;
 use super::wire_journal::{WireEvent, WireJournal, WireSession};
 #[cfg(any(test, debug_assertions))]
@@ -254,6 +255,7 @@ impl RuntimeStatus {
 }
 
 enum Command {
+    OriginMacro(Box<origin_macro::Sequence>),
     Parameters(Box<parameter_worker::Request>),
     Start {
         snapshot: ExecutionSnapshot,
@@ -2102,6 +2104,7 @@ fn run<T: MachineTransport>(
     let mut command_refusal: Option<(SessionState, Cause)> = None;
     let mut next_idle_status_ms = 500_u64;
     let mut pending_status_baseline_ms: Option<Option<u64>> = None;
+    let mut sequence: Option<Box<origin_macro::Sequence>> = None;
     let mut waiting_read: Option<(Box<parameter_worker::Request>, Instant)> = None;
     loop {
         if controls.owner_closed.load(Ordering::Acquire) {
@@ -2118,6 +2121,8 @@ fn run<T: MachineTransport>(
                 Command::Disconnect
             } else if controls.stop_requested.swap(false, Ordering::AcqRel) {
                 Command::Stop
+            } else if session.state() == SessionState::Complete && sequence.is_some() {
+                Command::OriginMacro(sequence.take().unwrap())
             } else {
                 match controls.communication.try_command(&commands) {
                     Ok(command) => command,
@@ -2154,6 +2159,39 @@ fn run<T: MachineTransport>(
                 );
                 return;
             }
+            let command = match command {
+                Command::OriginMacro(mut steps) => {
+                    let next = if sequence.is_some()
+                        || !matches!(
+                            session.state(),
+                            SessionState::Ready | SessionState::Complete
+                        )
+                        || controls.cancel_start.load(Ordering::Acquire)
+                    {
+                        Err("Macro interrupted before the next step".into())
+                    } else {
+                        steps.next(&profile, connection_epoch, &session)
+                    };
+                    match next {
+                        Ok(next) => {
+                            sequence = Some(steps);
+                            next
+                        }
+                        Err(reason) => {
+                            let mut cause = Cause::from(reason);
+                            steps.annotate(&mut cause);
+                            command_refusal = Some((session.state(), cause));
+                            last = None;
+                            break;
+                        }
+                    }
+                }
+                Command::Stop => {
+                    sequence = None;
+                    Command::Stop
+                }
+                other => other,
+            };
             let now = clock.elapsed().as_millis() as u64;
             let fresh_operation = matches!(
                 &command,
@@ -2173,6 +2211,7 @@ fn run<T: MachineTransport>(
             }
             // A refusal keeps its cause, text and code together, until it is published.
             let result: Result<(), Cause> = match command {
+                Command::OriginMacro(_) => unreachable!("expanded before admission"),
                 Command::Parameters(request) => {
                     // Let the regular poll finish a fragmented idle report. Never
                     // queue writes or block command admission while waiting.
@@ -2369,6 +2408,13 @@ fn run<T: MachineTransport>(
                                 observation = refreshed;
                                 plan_id = None;
                                 next_idle_status_ms = clock.elapsed().as_millis() as u64 + 500;
+                                if let Some(steps) = sequence.as_mut() {
+                                    steps.verified(&session);
+                                    if steps.remaining() {
+                                        continue;
+                                    }
+                                    sequence = None;
+                                }
                                 let mut verified = status(
                                     &session,
                                     None,
@@ -2379,7 +2425,10 @@ fn run<T: MachineTransport>(
                                 let _ = events.send(verified);
                                 Ok(())
                             }
-                            Err(failure) if failure.uncertain => {
+                            Err(mut failure) if failure.uncertain => {
+                                if let Some(steps) = sequence.take() {
+                                    steps.annotate(&mut failure.message);
+                                }
                                 let mut terminal = status(
                                     &session,
                                     None,
@@ -2394,7 +2443,13 @@ fn run<T: MachineTransport>(
                                 let _ = events.send(terminal);
                                 return;
                             }
-                            Err(failure) => {
+                            Err(mut failure) => {
+                                if let Some(steps) = sequence.take() {
+                                    steps.annotate(&mut failure.message);
+                                    command_refusal = Some((session.state(), failure.message));
+                                    last = None;
+                                    break;
+                                }
                                 let mut refused = status(
                                     &session,
                                     None,
@@ -2525,7 +2580,19 @@ fn run<T: MachineTransport>(
                                 });
                                 return;
                             }
-                            if plane::requires_plane(&snapshot) {
+                            if let Some(steps) = &sequence {
+                                if let Err(message) = steps.validate_segment(
+                                    &controls.plane,
+                                    &profile,
+                                    &refreshed,
+                                    &snapshot,
+                                ) {
+                                    sequence = None;
+                                    command_refusal = Some((session.state(), message.into()));
+                                    last = None;
+                                    break;
+                                }
+                            } else if plane::requires_plane(&snapshot) {
                                 if let Err(message) = controls.plane.verify(&refreshed) {
                                     return send_terminal_error(
                                         &events,
@@ -3150,7 +3217,10 @@ fn run<T: MachineTransport>(
             if fresh_operation && result.is_ok() {
                 interruption = None;
             }
-            if let Err(error) = result {
+            if let Err(mut error) = result {
+                if let Some(steps) = sequence.take() {
+                    steps.annotate(&mut error);
+                }
                 command_refusal = Some((session.state(), error.clone()));
                 let _ = events.send(RuntimeStatus {
                     state: runtime_state(session.state()),
@@ -3217,6 +3287,7 @@ fn run<T: MachineTransport>(
                 &plan_id,
                 &observation,
                 interruption.as_ref(),
+                sequence.as_deref(),
                 &controls.communication,
             );
             let reset = reset_fault_with_monitor(
@@ -3226,11 +3297,14 @@ fn run<T: MachineTransport>(
             );
             // Text and code come from the same cause, and stay together if a
             // verified recovery later replaces the session.
-            let message: Cause = if !matches!(reset, FaultReset::NotRequired) {
+            let mut message: Cause = if !matches!(reset, FaultReset::NotRequired) {
                 session.fault_cause().unwrap_or(error)
             } else {
                 error
             };
+            if let Some(steps) = sequence.take() {
+                steps.annotate_rejection(&mut message, &session);
+            }
             let mut failed = status(
                 &session,
                 plan_id.clone(),
@@ -3306,6 +3380,7 @@ fn run<T: MachineTransport>(
             }
         }
         if let Some(held) = session.take_stop_recovery() {
+            sequence = None;
             let mut recovering = status(
                 &session,
                 None,
@@ -3374,6 +3449,7 @@ fn run<T: MachineTransport>(
                     &plan_id,
                     &observation,
                     interruption.as_ref(),
+                    sequence.as_deref(),
                     &controls.communication,
                 );
             }
@@ -3383,6 +3459,16 @@ fn run<T: MachineTransport>(
                 Some(&controls.communication),
             );
             finish_interruption(&mut interruption, &reset);
+            if let (Some(steps), Some(mut cause)) = (sequence.take(), session.fault_cause()) {
+                steps.annotate_rejection(&mut cause, &session);
+                command_refusal = Some((session.state(), cause));
+            }
+        }
+        if session.state() == SessionState::Complete && sequence.is_some() {
+            if sequence.as_ref().is_some_and(|s| s.remaining()) {
+                continue;
+            }
+            sequence = None;
         }
         if automation.as_ref().is_some_and(|run| run.status().done) {
             automation = None;
@@ -3898,17 +3984,21 @@ fn publish_pending_interruption(
     plan_id: &Option<String>,
     observation: &ControllerObservation,
     evidence: Option<&super::Interruption>,
+    sequence: Option<&origin_macro::Sequence>,
     communication: &communication::Watch,
 ) {
     if let Some(evidence) = evidence {
         if evidence.communication_issue != Some(super::CommunicationIssue::DriverStalled) {
             communication.retain_cause(&evidence.cause);
         }
-        let cause = session.fault_cause().unwrap_or_else(|| Cause {
+        let mut cause = session.fault_cause().unwrap_or_else(|| Cause {
             text: evidence.cause.clone(),
             code: evidence.code,
             communication_issue: evidence.communication_issue,
         });
+        if let Some(steps) = sequence {
+            steps.annotate_rejection(&mut cause, session);
+        }
         let mut pending = status(session, plan_id.clone(), &cause, Some(observation.clone()));
         pending.interruption = Some(evidence.clone());
         let _ = events.send(pending);

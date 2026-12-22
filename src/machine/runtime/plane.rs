@@ -158,3 +158,20 @@ impl RuntimeHandle {
             .then_some(OriginAction::Restore(saved.g54_um))
     }
 }
+
+impl Plane {
+    pub(super) fn macro_shift(
+        &self,
+        coords: CoordinateObservation,
+        obs: &ControllerObservation,
+    ) -> Result<[f64; 2], String> {
+        let reference = self.reference()?.g54_um;
+        let current = g54(obs)?;
+        if current != quantize_frame_point(coords.wco_mm)? {
+            return Err(UNKNOWN.into());
+        }
+        Ok(std::array::from_fn(|i| {
+            (f64::from(current[i]) - f64::from(reference[i])) / 1000.
+        }))
+    }
+}

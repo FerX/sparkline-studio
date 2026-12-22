@@ -71,6 +71,7 @@ pub use operations::{
     OriginAdmission,
 };
 pub use positioning::{anchor_point, selection_envelope, validate_page_target, PositionAnchor};
+pub(crate) use preferences::macro_origin;
 pub use preferences::{
     classify_macro, CommandMacro, MachinePreferences, MachinePreferencesStore, MacroClass, Parking,
     PositionDraft, SavedPosition, PARKING_MARGIN_MM,

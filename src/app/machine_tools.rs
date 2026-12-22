@@ -125,7 +125,11 @@ impl Studio {
                             "machine.run_macro_detail",
                             &[("commands", entry.source.clone())],
                         ),
-                        operation: ReviewedOperation::Program(snapshot),
+                        operation: if snapshot.program.contains_coordinate_write() {
+                            ReviewedOperation::OriginMacro(snapshot)
+                        } else {
+                            ReviewedOperation::Program(snapshot)
+                        },
                         revision: self.revision,
                         profile_id: profile.id,
                         position_guard: None,
@@ -580,7 +584,24 @@ impl Studio {
                                         }
                                     }
                                     Ok(MacroClass::LaserOff | MacroClass::ReviewedXyProgram) => {
-                                        self.open_macro_review(ctx, &entry);
+                                        if let Some(action) =
+                                            crate::machine::macro_origin(entry.source.trim())
+                                        {
+                                            let outcome =
+                                                self.origin_position_guard().and_then(|guard| {
+                                                    let runtime =
+                                                        self.machine_ui.runtime.as_mut().unwrap();
+                                                    let admission =
+                                                        runtime.origin_admission(&guard.profile)?;
+                                                    runtime.change_origin(action, admission)
+                                                });
+                                            match outcome {
+                                                Ok(()) => self.invalidate_daily_preview(),
+                                                Err(error) => self.machine_ui.status = error,
+                                            }
+                                        } else {
+                                            self.open_macro_review(ctx, &entry);
+                                        }
                                     }
                                     Err(error) => self.machine_ui.status = error,
                                 }

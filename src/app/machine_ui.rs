@@ -131,7 +131,6 @@ enum OperationReviewRefusal {
     Selection,
     Device,
     ControllerPosition,
-    Console,
     Frame,
 }
 
@@ -143,7 +142,6 @@ impl OperationReviewRefusal {
             Self::Selection => "machine.review.selection_changed",
             Self::Device => "machine.review.device_changed",
             Self::ControllerPosition => "machine.review.position_changed",
-            Self::Console => "machine.review.console_changed",
             Self::Frame => "machine.review.frame_changed",
         }
     }
@@ -255,11 +253,12 @@ pub(super) struct LaserTargeting {
 #[derive(Clone)]
 enum ReviewedOperation {
     Program(ExecutionSnapshot),
+    OriginMacro(ExecutionSnapshot),
     Jog(ExecutionSnapshot),
     Frame(crate::machine::DirectFrame),
     LowPowerFrame(Box<crate::machine::LowPowerFrame>),
     Home(HomeAdmission),
-    Origin(OriginAction, OriginAdmission, Option<String>),
+    Origin(OriginAction, OriginAdmission),
 }
 
 pub(super) fn localized_anchor(ctx: &egui::Context, anchor: PositionAnchor) -> String {
@@ -427,6 +426,23 @@ impl MachineUi {
     ) -> super::machine_status::StatusPresentation {
         use crate::machine::RuntimeActivity;
         let (mut view, cause) = self.base_status_presentation(ctx);
+        if let Some((line, _)) = cause
+            .and_then(|m| m.strip_prefix("Macro L"))
+            .and_then(|m| m.split_once(" · "))
+        {
+            if let Ok(line) = line.parse::<usize>() {
+                view.summary = localization::text_with(
+                    ctx,
+                    "machine.macro_stopped_line",
+                    &[("line", line.to_string())],
+                );
+                view.detail = cause.map(str::to_owned);
+                if self.bed_blocked() {
+                    view.guidance = Some(localization::text(ctx, "machine.bed_guidance"));
+                }
+                return view;
+            }
+        }
         if self.bed_blocked()
             && self.runtime.as_ref().is_some_and(|rt| {
                 rt.communication_notice().is_none()
@@ -3072,7 +3088,7 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
                         ("area", xy(guard.profile.workspace_mm)),
                     ],
                 ),
-                operation: ReviewedOperation::Origin(action, admission, None),
+                operation: ReviewedOperation::Origin(action, admission),
                 revision: self.revision,
                 profile_id: guard.profile.id.clone(),
                 position_guard: Some(guard),
@@ -3419,19 +3435,7 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
         {
             return Some(OperationReviewRefusal::Frame);
         }
-        if let ReviewedOperation::Origin(_, admission, source) = &review.operation {
-            if source.as_ref().is_some_and(|line| {
-                self.machine_ui.console_input.trim_matches(' ') != line
-                    || self.machine_ui.start_job.is_some()
-                    || self.machine_ui.automation.configuration_blocked()
-                    || !self
-                        .machine_ui
-                        .runtime
-                        .as_ref()
-                        .is_some_and(RuntimeHandle::console_enabled)
-            }) {
-                return Some(OperationReviewRefusal::Console);
-            }
+        if let ReviewedOperation::Origin(_, admission) = &review.operation {
             if !self
                 .machine_ui
                 .runtime
@@ -3461,7 +3465,6 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
         refusal: OperationReviewRefusal,
     ) -> String {
         match refusal {
-            OperationReviewRefusal::Console => "The console draft or command authorization changed.".into(),
             OperationReviewRefusal::Document => format!(
                 "Reviewed revision {}; current revision {}.",
                 review.revision, self.revision
@@ -3550,7 +3553,9 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
             // moves where the retained plan would end.
             let invalidates_daily_finish = matches!(
                 &review.operation,
-                ReviewedOperation::Origin(..) | ReviewedOperation::Home(_)
+                ReviewedOperation::Origin(..)
+                    | ReviewedOperation::Home(_)
+                    | ReviewedOperation::OriginMacro(_)
             );
             let requested_home = matches!(&review.operation, ReviewedOperation::Home(_));
             let jog_profile = self
@@ -3561,20 +3566,15 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
             if let Some(runtime) = &mut self.machine_ui.runtime {
                 let result = match review.operation {
                     ReviewedOperation::Program(snapshot) => runtime.start_manual(snapshot),
+                    ReviewedOperation::OriginMacro(snapshot) => runtime.start_macro(snapshot),
                     ReviewedOperation::Jog(snapshot) => runtime.start_jog(&jog_profile, snapshot),
                     ReviewedOperation::Frame(frame) => runtime.start_frame(frame),
                     ReviewedOperation::LowPowerFrame(frame) => {
                         runtime.start_low_power_frame(*frame)
                     }
                     ReviewedOperation::Home(admission) => runtime.home(admission),
-                    ReviewedOperation::Origin(action, admission, source) => {
-                        let outcome = runtime.change_origin(action, admission);
-                        if let (Ok(()), Some(line)) = (&outcome, source) {
-                            self.machine_ui.console.remember(&line);
-                            self.machine_ui.console_input.clear();
-                            self.machine_ui.last_query_request = None;
-                        }
-                        outcome
+                    ReviewedOperation::Origin(action, admission) => {
+                        runtime.change_origin(action, admission)
                     }
                 };
                 match result {

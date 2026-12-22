@@ -1,6 +1,5 @@
 {
   "machine.bed_guidance": "Check the device and bed in Position. Restore the verified G54 before moving.",
-  "machine.review.console_changed": "The command changed or is no longer enabled. Review it in Console.",
   "daily.pin_wait": "Requires a recent idle position and a verified bed reference.",
   "daily.fixed_help": "Keep the same point when the head moves.",
   "daily.current_help": "Use the head position at each start.",
@@ -1768,6 +1767,7 @@
   "machine.connect_unavailable": "Configure and select a device before connecting.",
   "machine.connecting": "Connecting…",
   "machine.console": "Controller console",
+  "machine.macro_stopped_line": "Macro stopped at line {line}",
   "console.completed": "Command completed",
   "console.hint": "Enter to send · ↑ ↓ history · One line at a time",
   "console.locked": "Read only",

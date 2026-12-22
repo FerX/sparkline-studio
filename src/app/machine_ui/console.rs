@@ -66,32 +66,6 @@ enum Entry {
     Block,
 }
 
-// Exact words, not floating-point comparisons or whitespace removal:
-// neither a tiny non-zero axis nor "G1 0" may turn into a different request.
-fn reviewed_origin(line: &str) -> Option<OriginAction> {
-    let line = line.to_ascii_uppercase();
-    let mut rest = line.as_str();
-    let mut word = |token: &str| {
-        if let Some(tail) = rest.strip_prefix(token) {
-            rest = tail.trim_start_matches(' ');
-            true
-        } else {
-            false
-        }
-    };
-    if !word("G10") {
-        return None;
-    }
-    let action = if word("L20") {
-        OriginAction::Set
-    } else if word("L2") {
-        OriginAction::Clear
-    } else {
-        return None;
-    };
-    (word("P1") && word("X0") && word("Y0") && rest.is_empty()).then_some(action)
-}
-
 fn parse(line: &str) -> Option<Entry> {
     if line.is_empty() || line.len() > 126 || !line.bytes().all(|b| (32..=126).contains(&b)) {
         return None;
@@ -111,7 +85,7 @@ fn parse(line: &str) -> Option<Entry> {
         return crate::machine::parameters::valid(id, value)
             .then(|| Entry::Setting(id, value.to_owned()));
     }
-    if let Some(action) = reviewed_origin(line) {
+    if let Some(action) = crate::machine::macro_origin(line) {
         return Some(Entry::Origin(action));
     }
     // Parse compact words too. No comments, realtime bytes, coordinate writes,
@@ -213,13 +187,18 @@ impl Studio {
             }
             Some(Entry::Origin(action)) => {
                 self.machine_ui.console.pending = None;
-                self.open_origin_review(ctx, action);
-                if let Some(review) = &mut self.machine_ui.operation_review {
-                    if let ReviewedOperation::Origin(_, _, source) = &mut review.operation {
-                        review.detail = format!("Console  ·  {line}\n\n{}", review.detail);
-                        *source = Some(line);
-                        self.machine_ui.tools_open = false;
+                let runtime = self.machine_ui.runtime.as_mut().unwrap();
+                let result = runtime
+                    .origin_admission(runtime.profile())
+                    .and_then(|admission| runtime.change_origin(action, admission));
+                match result {
+                    Ok(()) => {
+                        self.machine_ui.console.remember(&line);
+                        self.machine_ui.console_input.clear();
+                        self.machine_ui.last_query_request = None;
+                        self.invalidate_daily_preview();
                     }
+                    Err(error) => self.machine_ui.status = error,
                 }
             }
             Some(Entry::Block) => self.machine_ui.console.pending = Some((epoch, line)),
@@ -425,7 +404,7 @@ impl Studio {
 mod tests {
     use super::*;
     #[test]
-    fn console_g10_only_exact_origin_requests_can_be_reviewed_and_never_used_as_macros() {
+    fn console_g10_only_exact_origin_requests_are_macro_steps() {
         for (line, action) in [
             ("G10 L20 P1 X0 Y0", OriginAction::Set),
             ("g10l20p1x0y0", OriginAction::Set),
@@ -433,7 +412,7 @@ mod tests {
             ("G10l2P1x0Y0", OriginAction::Clear),
         ] {
             assert_eq!(parse(line), Some(Entry::Origin(action)));
-            assert!(classify_macro(line).is_err());
+            assert_eq!(classify_macro(line), Ok(MacroClass::ReviewedXyProgram));
         }
         for line in [
             "G10 L2 P1 X0",
