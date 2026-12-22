@@ -26,6 +26,15 @@ struct Problem {
 }
 
 impl Problem {
+    fn partial(ctx: &egui::Context) -> Self {
+        Self {
+            code: "partial",
+            phase: Some(ObservationKind::Build),
+            prompt: Prompt::Once,
+            label: localization::text(ctx, "connection_report.recognized"),
+        }
+    }
+
     fn communication(ctx: &egui::Context, issue: CommunicationIssue) -> Self {
         use CommunicationIssue::*;
         let (code, phase, prompt) = match issue {
@@ -135,7 +144,13 @@ impl Problem {
     }
 }
 
+fn mute_path(path: &std::path::Path, profile: &str, firmware: &str) -> PathBuf {
+    use sha2::{Digest, Sha256};
+    let hash = Sha256::digest(format!("{profile:?}:{firmware:?}").as_bytes());
+    path.with_extension(format!("compat-{hash:x}.muted"))
+}
 struct Failure {
+    partial: bool,
     profile: MachineProfile,
     label: String,
     draft: Draft,
@@ -145,6 +160,8 @@ struct Failure {
 #[derive(Default)]
 pub(super) struct Reports {
     capture: Option<ConnectionCapture>,
+    firmware: String,
+    dismissed: bool,
     guided: bool,
     last: Option<Failure>,
     seen: VecDeque<(String, &'static str, Option<ObservationKind>)>,
@@ -157,6 +174,7 @@ pub(super) struct Reports {
 
 impl Reports {
     pub(super) fn begin(&mut self, guided: bool) -> ConnectionCapture {
+        self.dismissed = false;
         self.last = None;
         self.suggest = false;
         self.open = false;
@@ -165,6 +183,9 @@ impl Reports {
         self.guided = guided;
         self.capture = Some(capture.clone());
         capture
+    }
+    pub(super) fn partial(&self) -> bool {
+        self.last.as_ref().is_some_and(|last| last.partial)
     }
     pub(super) fn available(&self, profile: Option<&MachineProfile>) -> bool {
         self.last
@@ -184,12 +205,22 @@ impl Reports {
             self.timeout = None;
             return;
         };
-        let key = (profile.id.clone(), problem.code, problem.phase);
+        let partial = problem.code == "partial";
+        let key = (
+            if partial {
+                format!("{}:{:?}", profile.id, self.firmware)
+            } else {
+                profile.id.clone()
+            },
+            problem.code,
+            problem.phase,
+        );
         let timeout = (profile.id.clone(), problem.phase);
         let repeat = self.timeout.as_ref() == Some(&timeout);
         self.timeout = (problem.prompt == Prompt::Repeated).then_some(timeout);
         self.suggest = !self.guided
             && !self.muted
+            && !(partial && self.dismissed)
             && !self.seen.contains(&key)
             && (problem.prompt == Prompt::Once || (problem.prompt == Prompt::Repeated && repeat));
         if self.suggest {
@@ -208,6 +239,7 @@ impl Reports {
             draft.attach(capture.technical());
         }
         self.last = Some(Failure {
+            partial,
             profile: profile.clone(),
             label,
             draft,
@@ -248,9 +280,33 @@ impl Studio {
                     status.state,
                     RuntimeState::Connecting | RuntimeState::Observing
                 ) {
+                    let mut problem = Problem::from_status(ctx, status);
+                    if status.state == RuntimeState::Ready
+                        && status.readiness_blockers.is_empty()
+                        && status.interruption.is_none()
+                        && status.communication_issue.is_none()
+                        && status.controller_code.is_none()
+                    {
+                        if let Some(build) = status
+                            .observation
+                            .as_ref()
+                            .map(|o| &o.build)
+                            .filter(|b| b.vendor_notice.is_some())
+                        {
+                            machine.reports.firmware =
+                                format!("{}:{:?}", build.version, build.vendor_notice);
+                            machine.reports.dismissed = mute_path(
+                                &self.preferences_path,
+                                &runtime.profile().id,
+                                &machine.reports.firmware,
+                            )
+                            .is_file();
+                            problem = Some(Problem::partial(ctx));
+                        }
+                    }
                     machine.reports.finish(
                         runtime.profile(),
-                        Problem::from_status(ctx, status),
+                        problem,
                         status
                             .observation
                             .as_ref()
@@ -294,7 +350,9 @@ impl Studio {
         if !self.machine_ui.reports.open {
             return;
         }
-        let can_retry = !self.machine_ui.connected()
+        let partial = self.machine_ui.reports.partial();
+        let can_retry = !partial
+            && !self.machine_ui.connected()
             && !self.machine_busy()
             && self.machine_ui.start_job.is_none()
             && self.machine_ui.load_error.is_none()
@@ -310,7 +368,11 @@ impl Studio {
         }
         let busy = reports.job.is_some();
         let text = |key| localization::text(ctx, key);
-        let title = text("connection_report.title");
+        let title = text(if partial {
+            "connection_report.partial"
+        } else {
+            "connection_report.title"
+        });
         let mut retry = false;
         let modal =
             form_controls::named_dialog(ctx, egui::Id::new("connection-report"), &title, |ui| {
@@ -323,16 +385,24 @@ impl Studio {
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.horizontal_wrapped(|ui| {
-                            ui.strong(&last.label);
-                            retry = ui
-                                .add_enabled(
-                                    can_retry && !busy,
-                                    egui::Button::new(text("connection_report.retry")),
-                                )
-                                .clicked();
+                            if partial {
+                                ui.colored_label(ui.visuals().warn_fg_color, &last.label);
+                            } else {
+                                ui.strong(&last.label);
+                                retry = ui
+                                    .add_enabled(
+                                        can_retry && !busy,
+                                        egui::Button::new(text("connection_report.retry")),
+                                    )
+                                    .clicked();
+                            }
                         });
                         ui.separator();
-                        ui.label(text("connection_report.help"));
+                        ui.label(text(if partial {
+                            "connection_report.advice"
+                        } else {
+                            "connection_report.help"
+                        }));
                         ui.add_space(4.);
                         ui.add_enabled_ui(!busy, |ui| {
                             let draft = &mut last.draft;
@@ -396,7 +466,30 @@ impl Studio {
                         ui.horizontal_wrapped(|ui| {
                             ui.hyperlink_to(text("connection_report.github"), ISSUES);
                             ui.separator();
-                            ui.checkbox(&mut reports.muted, text("connection_report.mute"));
+                            if partial {
+                                let mut value = reports.dismissed;
+                                if ui
+                                    .checkbox(&mut value, text("connection_report.mute_partial"))
+                                    .changed()
+                                {
+                                    let path = mute_path(
+                                        &self.preferences_path,
+                                        &last.profile.id,
+                                        &reports.firmware,
+                                    );
+                                    let result = if value {
+                                        std::fs::File::create_new(path).map(drop)
+                                    } else {
+                                        std::fs::remove_file(path)
+                                    };
+                                    match result {
+                                        Ok(()) => reports.dismissed = value,
+                                        Err(e) => last.result = Some(Err(e.to_string())),
+                                    }
+                                }
+                            } else {
+                                ui.checkbox(&mut reports.muted, text("connection_report.mute"));
+                            }
                         });
                     });
                 ui.separator();
@@ -411,7 +504,11 @@ impl Studio {
                     footer.actions_with_text(
                         ui,
                         !busy,
-                        &text("close"),
+                        &text(if partial {
+                            "connection_report.continue"
+                        } else {
+                            "close"
+                        }),
                         &text("connection_report.save"),
                     )
                 })

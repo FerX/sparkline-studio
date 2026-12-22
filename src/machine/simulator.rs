@@ -527,6 +527,18 @@ impl MachineTransport for VirtualController {
                                 ],
                                 "$G" => &["[GC:G0 G54 G17 G21 G90 G94 M5 M9 T0 F0 S0]"],
                                 "$#" => &[],
+                                #[cfg(debug_assertions)]
+                                "$I" if std::env::args().any(|arg| arg == "--automation-dir")
+                                    && std::env::var("SPARKLINE_VIRTUAL_COMPAT").as_deref()
+                                        == Ok("board") =>
+                                {
+                                    &[
+                                        "[V4.00(8M.H35.20230512)]",
+                                        "[VER:1.1h.2023051201:]",
+                                        "[OPT:VMPH,63,256]",
+                                        "[MSG:Using machine:TTS-20 PRO]",
+                                    ]
+                                }
                                 "$I" => &["[VER:1.1h.20261025:]", "[OPT:V,15,128]"],
                                 "$N" => &["$N0=", "$N1="],
                                 _ => &[],

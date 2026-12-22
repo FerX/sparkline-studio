@@ -2504,6 +2504,7 @@ mod tests {
                 connection_epoch: 7,
                 banner_version: "1.1h".into(),
                 build: BuildObservation {
+                    vendor_notice: None,
                     creality_build: None,
                     grblhal_xyz: false,
                     fluidnc_laser: false,

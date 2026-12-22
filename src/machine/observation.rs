@@ -132,6 +132,7 @@ impl From<&str> for OffsetRecordError {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BuildObservation {
+    pub vendor_notice: Option<String>,
     pub version: String,
     pub creality_build: Option<String>,
     pub grblhal_xyz: bool,
@@ -605,6 +606,7 @@ enum OffsetRetry {
 
 #[derive(Clone, Debug)]
 pub(crate) struct ObservationSession {
+    vendor_notice: Option<String>,
     pub(super) diagnostic_cursor: Option<std::sync::Arc<std::sync::atomic::AtomicUsize>>,
     phase: Phase,
     pending: Option<PendingWrite>,
@@ -715,6 +717,7 @@ impl PoweredObservationSession {
 impl ObservationSession {
     pub(crate) fn initial() -> Self {
         Self {
+            vendor_notice: None,
             diagnostic_cursor: None,
             phase: Phase::Banner,
             pending: None,
@@ -1298,6 +1301,12 @@ impl ObservationSession {
                     }
                     return Ok(());
                 }
+                if feedback::board_version(line) {
+                    if self.vendor_notice.replace(line.to_owned()).is_some() {
+                        return Err("duplicate board version".into());
+                    }
+                    return Ok(());
+                }
                 if feedback::build_metadata(line, self.extended_build.or(self.extended_banner)) {
                     return Ok(());
                 }
@@ -1494,6 +1503,13 @@ impl ObservationSession {
                         }
                         self.grblhal_xyz = true;
                     }
+                }
+                if self.vendor_notice.is_some()
+                    && (self.extended_build.is_some()
+                        || self.extended_banner.is_some()
+                        || self.creality_build.is_some())
+                {
+                    return Err("conflicting board identity".into());
                 }
                 if !self.grblhal_xyz && (self.axes.is_some() || self.realtime_options.is_some()) {
                     return Err(
@@ -1780,6 +1796,7 @@ impl ObservationSession {
                 version: self
                     .version
                     .ok_or(ReadinessBlocker::Incomplete(ObservationKind::Build))?,
+                vendor_notice: self.vendor_notice,
                 creality_build: self.creality_build,
                 grblhal_xyz: self.grblhal_xyz,
                 fluidnc_laser: self.fluidnc_laser,

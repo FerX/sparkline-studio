@@ -1548,3 +1548,37 @@ fn reference_d_powered_recheck_closes_with_a_complete_proof_for_every_dialect() 
 
 #[path = "observation_feedback_tests.rs"]
 mod feedback_tests;
+
+#[test]
+fn compat828_only_structured_build_notices_are_advisory() {
+    let v = "[V4.00(8M.H35.20230512)]";
+    for size in [1, 3, 512] {
+        let mut f = fixture("1.1h");
+        f.stages[1].reply.insert_str(0, &format!("{v}\r\n"));
+        let obs = replay(&f, size, 1).finish(7, 42).unwrap();
+        assert_eq!(obs.build.vendor_notice.as_deref(), Some(v));
+        assert!(obs.blockers(&profile("auto"), 7).is_empty());
+        for extra in [
+            v,
+            "[V4.00(8M.H35.ALARM)]",
+            "[unknown]",
+            "ALARM:2",
+            "error:3",
+            "[MSG:Door]",
+            "FF AL L2 1",
+            "ok",
+        ] {
+            let mut bad = f.clone();
+            bad.stages[1]
+                .reply
+                .insert_str(v.len() + 2, &format!("{extra}\n"));
+            assert!(replay(&bad, size, 1).failure().is_some(), "{extra}");
+        }
+        let mut wrong = fixture("1.1h");
+        wrong.stages[2].reply.insert_str(0, &format!("{v}\n"));
+        assert!(replay(&wrong, size, 1).failure().is_some());
+        let mut early = ObservationSession::initial();
+        early.feed(format!("Grbl 1.1h ['$' for help]\n{v}\n").as_bytes());
+        assert!(early.failure().is_some());
+    }
+}

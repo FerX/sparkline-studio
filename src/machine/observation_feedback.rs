@@ -181,6 +181,34 @@ pub(super) fn bracketed(line: &str) -> Option<&str> {
     (!inner.contains(['[', ']'])).then_some(inner)
 }
 
+// An auxiliary board revision is never evidence of GRBL identity or capabilities.
+pub(super) fn board_version(line: &str) -> bool {
+    let Some((version, board)) = line
+        .strip_prefix("[V")
+        .and_then(|s| s.strip_suffix(")]"))
+        .and_then(|s| s.split_once('('))
+    else {
+        return false;
+    };
+    let Some((major, minor)) = version.split_once('.') else {
+        return false;
+    };
+    let mut fields = board.split('.');
+    let (Some(memory), Some(hw), Some(date), None) = (
+        fields.next().and_then(|s| s.strip_suffix('M')),
+        fields.next().and_then(|s| s.strip_prefix('H')),
+        fields.next(),
+        fields.next(),
+    ) else {
+        return false;
+    };
+    date.len() == 8
+        && date.bytes().all(|b| b.is_ascii_digit())
+        && [major, minor, memory, hw]
+            .into_iter()
+            .all(|n| (1..=3).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
 pub(super) fn build_metadata(line: &str, family: Option<ExtendedFamily>) -> bool {
     let Some((tag, value)) = bracketed(line).and_then(|v| v.split_once(':')) else {
         return false;

@@ -268,3 +268,42 @@ fn report826_failed_handshake_keeps_the_manual_action_visible_on_retry() {
         app.machine_ui.runtime.take();
     }
 }
+
+#[test]
+fn compat828_partial_report_continues_without_retry_and_remembers_firmware() {
+    let (mut app, ctx) = offline();
+    let profile = app.machine_ui.active().unwrap().clone();
+    let reports = &mut app.machine_ui.reports;
+    reports
+        .begin(false)
+        .fixture("rx", b"[V4.00(8M.H35.20230512)]\n");
+    reports.finish(&profile, Some(Problem::partial(&ctx)), None);
+    app.poll_connection_report(&ctx);
+    assert!(app.machine_ui.reports.open);
+    click(&mut app, &ctx, "connection_report.continue");
+    assert!(!app.machine_ui.reports.open);
+    assert!(app.machine_ui.runtime.is_none());
+    assert!(app.machine_ui.reports.partial());
+    app.open_connection_report();
+    assert!(app.machine_ui.reports.open);
+}
+
+#[test]
+fn compat828_mute_only_this_profile_firmware_and_never_alarms() {
+    let (mut app, ctx) = offline();
+    let dir = tempfile::tempdir().unwrap();
+    app.preferences_path = dir.path().join("settings.json");
+    let profile = app.machine_ui.active().unwrap().clone();
+    let reports = &mut app.machine_ui.reports;
+    reports.firmware = "build-a".into();
+    reports.begin(false);
+    reports.finish(&profile, Some(Problem::partial(&ctx)), None);
+    app.poll_connection_report(&ctx);
+    click(&mut app, &ctx, "connection_report.mute_partial");
+    assert!(mute_path(&app.preferences_path, &profile.id, "build-a").is_file());
+    assert!(!mute_path(&app.preferences_path, &profile.id, "build-b").exists());
+    assert!(!mute_path(&app.preferences_path, "other", "build-a").exists());
+    assert!(!app.machine_ui.reports.muted);
+    click(&mut app, &ctx, "connection_report.mute_partial");
+    assert!(!mute_path(&app.preferences_path, &profile.id, "build-a").exists());
+}

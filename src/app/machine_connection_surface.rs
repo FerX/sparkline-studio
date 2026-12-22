@@ -132,7 +132,12 @@ impl Studio {
             if self.machine_ui.reports.available(self.machine_ui.active())
                 && !self.machine_busy()
                 && ui
-                    .button(localization::text(ctx, "connection_report.reopen"))
+                    .button(if self.machine_ui.reports.partial() {
+                        egui::RichText::new(localization::text(ctx, "connection_report.partial"))
+                            .color(ui.visuals().warn_fg_color)
+                    } else {
+                        egui::RichText::new(localization::text(ctx, "connection_report.reopen"))
+                    })
                     .clicked()
             {
                 self.open_connection_report();
