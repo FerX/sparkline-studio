@@ -4798,6 +4798,7 @@
   "controller.reason.units": "Le posizioni del controller devono essere espresse in millimetri.",
   "controller.reason.parser": "Manca la modalità richiesta del controller: {mode}.",
   "controller.reason.state": "Il controller non è a riposo: {state}.",
+  "controller.reason.missing_capacity": "Il firmware non indica la capacità dei buffer GRBL. Lavorazione bloccata.",
   "controller.reason.buffer": "La capacità di ricezione del controller non è verificata per l’uso.",
   "controller.reason.stale": "La verifica del controller appartiene a una connessione precedente.",
   "controller.reason.profile": "Il profilo o la porta sono cambiati. Riconnetti per verificare questo dispositivo.",

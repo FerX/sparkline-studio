@@ -98,7 +98,9 @@ impl Problem {
             MalformedResponse { query, detail } => {
                 let safety = detail.contains("ALARM:") || detail.contains("critical [MSG:]");
                 (
-                    if detail.starts_with("unexpected build record ") {
+                    if detail == "Missing GRBL buffer capacities" {
+                        "missing_capacity"
+                    } else if detail.starts_with("unexpected build record ") {
                         "unexpected_build_record"
                     } else if detail.starts_with("unexpected settings record ") {
                         "unexpected_settings_record"

@@ -209,7 +209,9 @@ fn observed_rx_credit(observation: &super::ControllerObservation) -> usize {
         observation.detected_firmware(),
         observation.build.rx_buffer_bytes,
     ) {
-        (Some(dialect), Some(bytes @ 254..=256)) if dialect.spec().extended_rx_credit => {
+        (Some(dialect), Some(bytes @ 254..=256))
+            if dialect.spec().extended_rx_credit && observation.build.vendor_notice.is_none() =>
+        {
             bytes as usize - 1
         }
         _ => RX_CREDIT,

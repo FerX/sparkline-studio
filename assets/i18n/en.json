@@ -4798,6 +4798,7 @@
   "controller.reason.units": "Controller position reports must use millimetres.",
   "controller.reason.parser": "Required controller mode is missing: {mode}.",
   "controller.reason.state": "Controller is not idle: {state}.",
+  "controller.reason.missing_capacity": "The firmware omitted the GRBL buffer sizes. Operation blocked.",
   "controller.reason.buffer": "Controller receive capacity has not been qualified for use.",
   "controller.reason.stale": "Controller verification belongs to an earlier connection.",
   "controller.reason.profile": "The device profile or port changed. Reconnect to verify this device.",

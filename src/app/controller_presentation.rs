@@ -116,6 +116,9 @@ pub(super) fn reason(ctx: &egui::Context, blocker: &ReadinessBlocker) -> String 
             };
             return localization::text_with(ctx, label, &[("phase", phase), ("code", code)]);
         }
+        MalformedResponse { detail, .. } if detail == "Missing GRBL buffer capacities" => {
+            ("missing_capacity", vec![])
+        }
         MalformedResponse { .. } => ("invalid", vec![]),
         CommunicationFailure { issue, .. } => {
             let (summary, _) = super::super::machine_status::issue_keys(*issue);

@@ -539,6 +539,17 @@ impl MachineTransport for VirtualController {
                                         "[MSG:Using machine:TTS-20 PRO]",
                                     ]
                                 }
+                                #[cfg(debug_assertions)]
+                                "$I" if std::env::args().any(|arg| arg == "--automation-dir")
+                                    && std::env::var("SPARKLINE_VIRTUAL_COMPAT").as_deref()
+                                        == Ok("missing") =>
+                                {
+                                    &[
+                                        "[VER:1.1.2022051001:]",
+                                        "[OPT:PHSW]",
+                                        "[MSG:Using machine:MKS DLC32]",
+                                    ]
+                                }
                                 "$I" => &["[VER:1.1h.20261025:]", "[OPT:V,15,128]"],
                                 "$N" => &["$N0=", "$N1="],
                                 _ => &[],

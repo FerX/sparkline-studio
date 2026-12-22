@@ -606,6 +606,7 @@ enum OffsetRetry {
 
 #[derive(Clone, Debug)]
 pub(crate) struct ObservationSession {
+    machine_notice: bool,
     vendor_notice: Option<String>,
     pub(super) diagnostic_cursor: Option<std::sync::Arc<std::sync::atomic::AtomicUsize>>,
     phase: Phase,
@@ -718,6 +719,7 @@ impl ObservationSession {
     pub(crate) fn initial() -> Self {
         Self {
             vendor_notice: None,
+            machine_notice: false,
             diagnostic_cursor: None,
             phase: Phase::Banner,
             pending: None,
@@ -1104,6 +1106,17 @@ impl ObservationSession {
         }
         if line.contains("[MSG:") {
             self.feedback(line);
+            if self.failure.is_none()
+                && self.phase == Phase::Query(ObservationKind::Build)
+                && self.pending.is_none()
+                && self.version.is_some()
+                && line
+                    .strip_prefix("[MSG:Using machine:")
+                    .and_then(|v| v.strip_suffix(']'))
+                    .is_some_and(|s| !s.trim().is_empty())
+            {
+                self.machine_notice = true;
+            }
             return;
         }
         if line.starts_with('<') {
@@ -1525,7 +1538,19 @@ impl ObservationSession {
                 if self.fluidnc_laser {
                     validate_fluidnc_options(options)?;
                 } else {
-                    parse_build_options(options, self.grblhal_xyz)?;
+                    let (flags, _, _) = parse_build_options(options, self.grblhal_xyz)?;
+                    if self.creality_build.is_none()
+                        && !self.grblhal_xyz
+                        && self.vendor_notice.is_none()
+                    {
+                        if self.machine_notice {
+                            self.vendor_notice = Some("machine metadata".into());
+                        } else if flags.is_empty() {
+                            self.vendor_notice = Some("empty flags".into());
+                        }
+                    } else if flags.is_empty() {
+                        return Err("missing vendor options".into());
+                    }
                 }
                 if self.is_initial_falcon() || self.startup_home_reported {
                     self.begin_startup_status();
@@ -1904,6 +1929,9 @@ fn validate_fluidnc_options(options: &str) -> Result<(), String> {
 fn parse_build_options(value: &str, grblhal_xyz: bool) -> Result<(String, u32, u32), String> {
     let mut fields = value.split(',');
     let flags = fields.next().unwrap_or_default();
+    if !grblhal_xyz && !value.is_empty() && value.bytes().all(|b| b.is_ascii_alphabetic()) {
+        return Err("Missing GRBL buffer capacities".into());
+    }
     let planner = parse_u32(fields.next(), "planner capacity")?;
     let rx = parse_u32(fields.next(), "receive capacity")?;
     if grblhal_xyz && (fields.next() != Some("3") || fields.next() != Some("0") || planner == 0) {
@@ -1911,7 +1939,13 @@ fn parse_build_options(value: &str, grblhal_xyz: bool) -> Result<(String, u32, u
             "grblHAL XYZ requires a five-field OPT report with three axes and zero tools".into(),
         );
     }
-    if fields.next().is_some() || flags.is_empty() || !flags.is_ascii() {
+    if fields.next().is_some()
+        || planner == 0
+        || (flags.is_empty() && grblhal_xyz)
+        || !flags
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"+*$#".contains(&c))
+    {
         return Err("invalid [OPT:] record".into());
     }
     Ok((flags.into(), planner, rx))
@@ -1919,6 +1953,7 @@ fn parse_build_options(value: &str, grblhal_xyz: bool) -> Result<(String, u32, u
 
 fn parse_u32(value: Option<&str>, label: &str) -> Result<u32, String> {
     value
+        .filter(|s| s.bytes().all(|c| c.is_ascii_digit()))
         .ok_or_else(|| format!("missing {label}"))?
         .parse::<u32>()
         .map_err(|_| format!("invalid {label}"))

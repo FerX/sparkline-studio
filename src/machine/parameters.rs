@@ -51,8 +51,10 @@ pub(crate) struct Snapshot {
 }
 impl ControllerObservation {
     pub(super) fn supports_parameter_writes(&self, profile: &MachineProfile) -> bool {
-        self.detected_firmware()
-            .is_some_and(|d| d.spec().parameter_writes && profile.firmware_expectation().accepts(d))
+        self.build.vendor_notice.is_none()
+            && self.detected_firmware().is_some_and(|d| {
+                d.spec().parameter_writes && profile.firmware_expectation().accepts(d)
+            })
     }
 }
 

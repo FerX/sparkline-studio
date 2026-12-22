@@ -1582,3 +1582,54 @@ fn compat828_only_structured_build_notices_are_advisory() {
         assert!(early.failure().is_some());
     }
 }
+
+#[test]
+fn compat829_board_and_standard_variants_require_complete_grbl_evidence() {
+    for (release,records) in [
+      ("1.1h","[V4.00(8M.H35.20230512)]\r\n[VER:1.1h.2023051201:]\r\n[OPT:VMPH,63,256]\r\n[MSG:Using machine:TTS-20 PRO_20230512]\r\n[MSG:Mode=AP:SSDI=test:IP=1.2.3.4:MAC=AA-BB-CC-DD-EE-FF]\r\nok\r\n"),
+      ("1.1f","[VER:1.1f.20170801:]\n[OPT:,15,128]\nok\n"),
+      ("1.1f","[VER:1.1f.20170801:]\n[OPT:VI,15,128]\nok\n"),
+      ("1.1h","[VER:1.1h.2022051001:]\n[OPT:V,15,128]\n[MSG:Using machine:MKS DLC32]\nok\n")
+    ]{
+        let mut f=fixture(release);
+        f.stages[1].reply=records.into();
+        let p=profile("auto");
+        for chunk in [1,11,512]{
+            let obs=replay_from(ObservationSession::for_profile(&p),&f,chunk,1).finish(1,0).unwrap();
+            assert!(obs.blockers(&p,1).is_empty());
+            assert_eq!(obs.build.vendor_notice.is_some(),!records.contains("OPT:VI"));
+            assert_eq!(obs.supports_parameter_writes(&p),obs.build.vendor_notice.is_none());
+            let mut repeat=f.clone();repeat.stages.remove(0);
+            let fresh=replay_from(ObservationSession::recheck(&obs),&repeat,chunk,1).finish(1,5).unwrap();
+            assert_eq!(fresh.build,obs.build);
+        }
+        f.stages[2].reply=f.stages[2].reply.replace("$32=1","$32=0");
+        let o=replay(&f,1,1).finish(1,0).unwrap();
+        assert!(o.blockers(&p,1).contains(&ReadinessBlocker::LaserModeDisabled));
+    }
+}
+
+#[test]
+fn compat829_no_fallback_to_fluidnc_or_invented_buffer() {
+    let mut f = fixture("1.1h");
+    f.stages[1].reply =
+        "[VER:1.1.2022051001:]\n[OPT:PHSW]\n[MSG:Using machine:MKS DLC32]\nok\n".into();
+    let result = replay(&f, 1, 1);
+    assert!(
+        matches!(result.failure(),Some(ReadinessBlocker::MalformedResponse{query:ObservationKind::Build,detail}) if detail=="Missing GRBL buffer capacities")
+    );
+    for flags in [
+        ",0,128",
+        ",15",
+        "PHSW",
+        "",
+        ",,128",
+        "V,15,128,",
+        "V,not-a-number,128",
+        "V,15,+128",
+        "ALARM:1,15,128",
+    ] {
+        f.stages[1].reply = format!("[VER:1.1h.2022051001:]\n[OPT:{flags}]\nok\n");
+        assert!(replay(&f, 1, 1).failure().is_some(), "{flags}");
+    }
+}
