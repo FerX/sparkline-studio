@@ -53,7 +53,16 @@ with capture.open('wb') as stream:
                     '$#': '[G54:0,0,0]\r\n[G92:0,0,0]\r\n[TLO:0]\r\n',
                     '$N': '$N0=\r\n$N1=\r\n',
                 }
-                if command in replies:
+                if command == '$I' and fault == 'board':
+                    # Split after a 24-byte board notice and six bytes of VER.
+                    first = b'[V4.00(8M.H35.20230512)]\r\n[VER:1'
+                    assert len(first) == 32
+                    reply(first)
+                    time.sleep(0.045)
+                    reply(b'.1h.2023051201:]\r\n[OPT:VMPH,63,256]\r\n'
+                          b'[MSG:Using machine:TTS-20 PRO_20230512]\r\n'
+                          b'[MSG:Mode=AP:SSDI=test:IP=1.2.3.4:MAC=12-34-56-78-90-AB]\r\n')
+                elif command in replies:
                     reply(replies[command].encode())
                 elif command.startswith('G1 '):
                     for word in command.split():

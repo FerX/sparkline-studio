@@ -227,7 +227,7 @@ mod tests {
     #[test]
     #[ignore = "explicit Unix PTY adapter qualification; Python required, no physical ports"]
     fn independent_pty_process_streams_exact_job_through_os_serial_adapter() {
-        for fault in ["healthy", "lost-ack", "disconnect"] {
+        for fault in ["healthy", "lost-ack", "disconnect", "board"] {
             let directory = tempfile::tempdir().unwrap();
             let capture = directory.path().join("wire.gcode");
             let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -278,13 +278,26 @@ mod tests {
             let mut runtime = RuntimeHandle::connect(profile.clone(), transport).unwrap();
             let deadline = Instant::now() + Duration::from_secs(10);
             wait_until_ready(&mut runtime, deadline);
+            if fault == "board" {
+                assert_eq!(
+                    runtime
+                        .status()
+                        .observation
+                        .as_ref()
+                        .unwrap()
+                        .build
+                        .vendor_notice
+                        .as_deref(),
+                    Some("[V4.00(8M.H35.20230512)]")
+                );
+            }
             let bytes = b"G1 X1 F100 S0\nG1 X2 F100 S0\nG1 X0 F100 S0\n";
             runtime
                 .start(ExecutionSnapshot::from_bytes(Arc::new(bytes.to_vec())).unwrap())
                 .unwrap();
             loop {
                 let status = runtime.poll();
-                if fault == "healthy" {
+                if matches!(fault, "healthy" | "board") {
                     assert!(
                         !matches!(
                             status.state,
@@ -316,7 +329,7 @@ mod tests {
             } else {
                 assert_eq!(captured, bytes);
             }
-            if fault == "healthy" {
+            if matches!(fault, "healthy" | "board") {
                 let old_epoch = runtime
                     .status()
                     .observation
