@@ -4167,6 +4167,7 @@
   "machine.execution_cancelled": "Operazione annullata · Pronta",
   "machine.stop_rechecking": "Arresto in corso · Verifica del controller",
   "machine.jog_cancelled": "Movimento manuale annullato",
+  "machine.final_position_uncertain": "Posizione finale non confermata. Verifica la macchina prima di proseguire.",
   "machine.jog_complete": "Movimento manuale completato",
   "machine.controller_status_timeout": "Il controller non ha risposto alla richiesta di stato.",
   "machine.controller_ack_timeout": "Manca la conferma dei comandi da parte del controller.",

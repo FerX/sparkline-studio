@@ -135,6 +135,8 @@ fn protocol_summary_key(raw: &str) -> Option<&'static str> {
         Some("machine.execution_cancelled")
     } else if raw == "Rechecking controller after Stop…" {
         Some("machine.stop_rechecking")
+    } else if raw.starts_with("Final position ") {
+        Some("machine.final_position_uncertain")
     } else if raw == "Manual movement cancelled" {
         Some("machine.jog_cancelled")
     } else if raw == "Manual movement complete" {
@@ -681,6 +683,13 @@ mod tests {
                 position_blocker_key(Some(RuntimeState::Ready), false, false),
                 Some("machine.position_unavailable")
             );
+            let raw = "Final position differs from the requested target; target_um=[5000, 0]; observed_um=[0, 0]";
+            let view = presentation(&ctx, raw, None, Some((RuntimeState::Uncertain, raw)));
+            assert_eq!(
+                view.summary,
+                localization::text(&ctx, "machine.final_position_uncertain")
+            );
+            assert_eq!(view.detail.as_deref(), Some(raw));
             let raw = "Direct Frame did not reach the reviewed entry position; target_um=[1912,4891]; observed_um=[1910,4890]; bound_um=[0,0]";
             let view = presentation(&ctx, raw, None, Some((RuntimeState::Uncertain, raw)));
             assert_eq!(

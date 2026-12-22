@@ -4245,6 +4245,7 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
         let daily = self.daily.accepted.clone();
         let live = Some(preview.clone());
         let plan_motions = preview.plan.count;
+        let final_position = preview.plan.final_position;
         let revision = self.revision;
         let profile_id = profile.id.clone();
         let export_profile = crate::processing::MachineExportProfile {
@@ -4299,6 +4300,13 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
                 if snapshot.program_sha256 != bound.program_sha256 {
                     return Err("Machine export program digest changed before adoption".into());
                 }
+                // Match the native G54 coordinates emitted by the reviewed serializer,
+                // including the optional parking move already in the finalized plan.
+                let snapshot = snapshot.with_plan_end(
+                    profile
+                        .origin
+                        .map_um(final_position, profile.workspace_mm)?,
+                );
                 // Display only: a missing table never blocks the job.
                 let _ = map_tx.send(
                     crate::machine::LineMap::build(&snapshot.program, plan_motions, &worker_cancel)

@@ -4167,6 +4167,7 @@
   "machine.execution_cancelled": "Operation cancelled · Ready",
   "machine.stop_rechecking": "Stopping · Verifying controller",
   "machine.jog_cancelled": "Manual movement cancelled",
+  "machine.final_position_uncertain": "Final position not confirmed. Check the machine before continuing.",
   "machine.jog_complete": "Manual movement completed",
   "machine.controller_status_timeout": "Controller status response is missing.",
   "machine.controller_ack_timeout": "Controller command acknowledgement is missing.",

@@ -68,9 +68,16 @@ pub(super) fn perform_jog<T: MachineTransport>(
 
     let plan_id = admission.snapshot().plan_id.clone();
     let timeout = jog_timeout(&admission)?;
+    let target =
+        crate::machine::quantize_frame_point(admission.target_mm()).map_err(|message| {
+            JogFailure {
+                message: message.into(),
+                uncertain: false,
+            }
+        })?;
     session
         .start_coordinate_operation(
-            admission.into_snapshot(),
+            admission.into_snapshot().with_jog_end(target, coordinates),
             clock.elapsed().as_millis() as u64,
             &controls.cancel_start,
         )

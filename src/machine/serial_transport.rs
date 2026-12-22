@@ -201,6 +201,8 @@ mod tests {
         );
     }
 
+    mod nova;
+
     struct Controller(Child);
     impl Drop for Controller {
         fn drop(&mut self) {

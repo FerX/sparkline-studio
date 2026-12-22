@@ -23,9 +23,36 @@ pub struct ExecutionSnapshot {
     pub program_sha256: String,
     pub program: ProgramSource,
     pub(crate) automation: Option<Run>,
+    end_check: Option<Arc<EndCheck>>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct EndCheck {
+    target_um: [i32; 2],
+    jog_start: Option<CoordinateObservation>,
 }
 
 impl ExecutionSnapshot {
+    pub(crate) fn with_plan_end(mut self, target_um: [i32; 2]) -> Self {
+        self.end_check = Some(Arc::new(EndCheck {
+            target_um,
+            jog_start: None,
+        }));
+        self
+    }
+
+    pub(super) fn with_jog_end(
+        mut self,
+        target_um: [i32; 2],
+        start: CoordinateObservation,
+    ) -> Self {
+        self.end_check = Some(Arc::new(EndCheck {
+            target_um,
+            jog_start: Some(start),
+        }));
+        self
+    }
+
     pub fn new(plan_id: String, bytes: Arc<Vec<u8>>) -> Result<Self, String> {
         Self::new_cancellable(plan_id, bytes, &AtomicBool::new(false))
     }
@@ -52,6 +79,7 @@ impl ExecutionSnapshot {
             program_sha256,
             program,
             automation: None,
+            end_check: None,
         })
     }
 
@@ -63,6 +91,7 @@ impl ExecutionSnapshot {
             plan_id,
             program,
             automation: None,
+            end_check: None,
         })
     }
 }
@@ -2004,6 +2033,30 @@ impl GrblSession {
                 && self.acknowledged_lines == self.total_lines
                 && self.work_offset_barrier.is_none()
             {
+                // Only the solicited terminal record can prove a typed destination.
+                // Never fall back to a cached position or infer one from arbitrary G-code.
+                if let Some(check) = self.snapshot.as_ref().and_then(|s| s.end_check.as_deref()) {
+                    let Some(end) = coherent_coordinates.filter(|end| solicited && end.idle) else {
+                        return self
+                            .protocol_fault("Final position missing from requested idle report");
+                    };
+                    if check.jog_start.is_some_and(|start| {
+                        !start.basis_compatible(end) || end.sequence <= start.sequence
+                    }) {
+                        return self
+                            .protocol_fault("Final position has a different Jog coordinate basis");
+                    }
+                    let Ok(observed) = super::quantize_frame_point(end.work_mm) else {
+                        return self.protocol_fault("Final position outside the supported range");
+                    };
+                    if !self.frame_position_matches(check.target_um, observed) {
+                        return self.frame_position_fault(
+                            "Final position differs from the requested target",
+                            check.target_um,
+                            observed,
+                        );
+                    }
+                }
                 let frame_start = self
                     .direct_frame
                     .as_ref()
@@ -2865,6 +2918,57 @@ mod tests {
             execution,
             "idle monitoring must not evict the final execution evidence"
         );
+    }
+
+    #[test]
+    fn verify835_jog_cannot_confirm_a_matching_target_on_a_changed_basis() {
+        let mut s = GrblSession::new(profile(), 1000).unwrap();
+        s.receive(b"<Idle|WPos:0,0,0|WCO:0,0,0>\n", 0).unwrap();
+        let start = s.latest_coordinates().unwrap();
+        let jog = snapshot(b"$J=G21 G90 X5 Y0 F1000\n").with_jog_end([5000, 0], start);
+        s.start_coordinate_operation(jog, 1, &AtomicBool::new(false))
+            .unwrap();
+        write_pending(&mut s, 2);
+        s.receive(b"ok\n", 3).unwrap();
+        assert_eq!(write_pending(&mut s, 4).kind, WriteKind::Status);
+        let reason = s.receive(b"<Idle|WPos:5,0,0|WCO:1,0,0>\n", 5).unwrap_err();
+        assert!(reason.contains("basis"), "{reason}");
+        assert_eq!(s.state(), SessionState::Uncertain);
+    }
+
+    #[test]
+    fn verify835_final_report_must_itself_prove_both_axes() {
+        for (report, success) in [
+            ("<Idle|WPos:3.008,3.997,0>", true),
+            ("<Idle|WPos:3.009,4,0>", false),
+            ("<Idle|WPos:3,4.004,0>", false),
+            ("<Idle|WPos:0,0,0>", false),
+            ("<Idle|FS:0,0>", false),
+        ] {
+            let mut s = GrblSession::new(profile(), 1000).unwrap();
+            s.seed_parameter_wco([0.; 3]).unwrap();
+            s.frame_position_tolerance_um = [8, 3];
+            s.receive(b"<Idle|WPos:3,4,0>\n", 0).unwrap();
+            s.start(snapshot(b"G1 X3 Y4 S0\n").with_plan_end([3000, 4000]), 1)
+                .unwrap();
+            write_pending(&mut s, 2);
+            s.receive(b"ok\n", 3).unwrap();
+            assert_eq!(write_pending(&mut s, 4).kind, WriteKind::Status);
+            s.receive(&report.as_bytes()[..4], 5).unwrap();
+            assert_ne!(s.state(), SessionState::Complete);
+            assert_eq!(
+                s.receive(format!("{}\n", &report[4..]).as_bytes(), 6)
+                    .is_ok(),
+                success,
+                "{report}"
+            );
+            if success {
+                assert_eq!(s.state(), SessionState::Complete);
+            } else {
+                assert_eq!(s.state(), SessionState::Uncertain);
+                assert!(s.latest_coordinates().is_none());
+            }
+        }
     }
 
     #[test]

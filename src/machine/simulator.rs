@@ -42,6 +42,8 @@ pub(super) struct VirtualController {
     #[cfg(debug_assertions)]
     pub(super) invalid_offsets: bool,
     #[cfg(debug_assertions)]
+    stationary_fixture: bool,
+    #[cfg(debug_assertions)]
     nova: Option<&'static [u8]>,
     #[cfg(debug_assertions)]
     incident_fixture_at: Option<Instant>,
@@ -152,7 +154,9 @@ impl VirtualController {
                 controller.s_max = 255;
             }
             if std::env::args().any(|arg| arg == "--automation-dir") {
-                controller.nova = match std::env::var("SPARKLINE_VIRTUAL_NOVA").as_deref() {
+                let scenario = std::env::var("SPARKLINE_VIRTUAL_NOVA");
+                controller.stationary_fixture = scenario.as_deref() == Ok("no-motion");
+                controller.nova = match scenario.as_deref() {
                     Ok("notices") => Some(b"FF LD 0\r\nFF AL M2 0\r\n"),
                     Ok("cover") => Some(b"FF LD 1\r\n"),
                     Ok("fire") => Some(b"FF AL L2 1\r\n"),
@@ -193,6 +197,8 @@ impl VirtualController {
             xy_steps_per_mm: None,
             #[cfg(debug_assertions)]
             invalid_offsets: false,
+            #[cfg(debug_assertions)]
+            stationary_fixture: false,
             #[cfg(debug_assertions)]
             nova: None,
             #[cfg(debug_assertions)]
@@ -464,6 +470,10 @@ impl MachineTransport for VirtualController {
                                         / steps[axis]
                                         - self.work_offset[axis];
                                 }
+                            }
+                            #[cfg(debug_assertions)]
+                            if self.stationary_fixture {
+                                target = self.work_position;
                             }
                             if line.starts_with("$J=") {
                                 self.jog = Some((self.work_position, target, Instant::now()));
