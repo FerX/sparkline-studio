@@ -3019,21 +3019,6 @@ fn connection_test_connects_read_only_and_prepares_the_report() {
 
 #[test]
 fn processing_pause_resume_stop_keep_exact_targets_and_dispatch_once_467() {
-    fn wait_state(app: &mut Studio, ctx: &egui::Context, state: RuntimeState) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(4);
-        loop {
-            app.poll_machine(ctx);
-            if app.machine_ui.runtime.as_ref().unwrap().status().state == state {
-                break;
-            }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "waiting {state:?}: {:?}",
-                app.machine_ui.runtime.as_ref().unwrap().status()
-            );
-            std::thread::sleep(std::time::Duration::from_millis(2));
-        }
-    }
     let (mut app, ctx) = fixture();
     ctx.enable_accesskit();
     app.machine_ui.sidebar_tab = MachineTab::Processing;
@@ -3078,7 +3063,7 @@ fn processing_pause_resume_stop_keep_exact_targets_and_dispatch_once_467() {
                 .unwrap(),
         )
         .unwrap();
-    wait_state(&mut app, &ctx, RuntimeState::Running);
+    wait_motion_state(&mut app, &ctx, RuntimeState::Running);
     app.select_single(Some(doc.objects[0].id));
     assert!(app.machine_busy());
     assert!(app.rotation_context().is_none());
@@ -3123,7 +3108,7 @@ fn processing_pause_resume_stop_keep_exact_targets_and_dispatch_once_467() {
                 modifiers: egui::Modifiers::NONE,
             }],
         );
-        wait_state(&mut app, &ctx, wanted);
+        wait_motion_state(&mut app, &ctx, wanted);
     }
     render(&mut app, vec![]);
     assert_eq!(geometry(), initial);
@@ -4375,5 +4360,169 @@ fn macro_g10_single_click_and_mixed_program_use_the_expected_ui_paths() {
             );
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
+    }
+}
+
+#[test]
+fn console832_confirmed_block_keeps_the_console_and_stop_available() {
+    let (mut app, ctx) = fixture();
+    ctx.enable_accesskit();
+    app.open_machine_tool(MachineToolsTab::Console);
+    app.machine_ui
+        .runtime
+        .as_mut()
+        .unwrap()
+        .enable_console(true);
+    app.machine_ui.console_input = "G0 X3 Y5".into();
+    app.send_console_line(&ctx);
+    assert!(app.machine_ui.console.pending.is_some());
+    app.confirm_console_line();
+    assert!(app.machine_ui.tools_open);
+    assert!(app.machine_ui.console.pending.is_none());
+    assert!(app.console_session().is_none());
+    for _ in 0..3 {
+        let _ = manager_frame(&ctx, vec![], |ctx| app.machine_tools_modal(ctx));
+    }
+    let out = manager_frame(&ctx, vec![], |ctx| app.machine_tools_modal(ctx));
+    let stop = named_buttons(&out, &localization::text(&ctx, "machine.stop"));
+    assert_eq!(stop.len(), 1);
+    assert!(!stop[0].1);
+    assert!(!named_buttons(&out, &localization::text(&ctx, "machine.hold")).is_empty());
+    assert!(
+        named_buttons(&out, &localization::text(&ctx, "machine.send_query"))
+            .iter()
+            .all(|b| b.1)
+    );
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while app.console_session().is_none() {
+        app.poll_machine(&ctx);
+        assert!(std::time::Instant::now() < until);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert!(app.machine_ui.tools_open);
+    assert!(app.machine_ui.runtime.as_ref().unwrap().console_enabled());
+    let out = manager_frame(&ctx, vec![], |ctx| app.machine_tools_modal(ctx));
+    let idle = named_buttons(&out, &localization::text(&ctx, "machine.stop"));
+    assert_eq!(idle, vec![(stop[0].0, true)]);
+}
+
+#[test]
+fn console832_quick_reads_input_and_footer_fit_short_windows() {
+    for locale in [
+        localization::UiLocale::English,
+        localization::UiLocale::Italian,
+    ] {
+        let (mut app, ctx) = fixture();
+        ctx.enable_accesskit();
+        super::super::typography::configure(&ctx);
+        localization::set_locale(&ctx, locale);
+        app.open_machine_tool(MachineToolsTab::Console);
+        for size in [
+            Vec2::new(1366., 768.),
+            Vec2::new(1024., 600.),
+            Vec2::new(800., 480.),
+        ] {
+            let screen = Rect::from_min_size(Pos2::ZERO, size);
+            for _ in 0..5 {
+                let _ = ctx.run(
+                    egui::RawInput {
+                        screen_rect: Some(screen),
+                        ..Default::default()
+                    },
+                    |ctx| app.machine_tools_modal(ctx),
+                );
+            }
+            let rect = |name| {
+                ctx.data(|d| d.get_temp::<Rect>(egui::Id::new(name)))
+                    .unwrap()
+            };
+            let modal = rect("machine-tool-bounds-462");
+            assert!(screen.contains_rect(modal), "{size:?} {modal:?}");
+            let entry = rect("console832-input");
+            assert!(entry.width() >= 450. && entry.height() >= 35., "{entry:?}");
+            assert!(modal.contains_rect(rect("machine-tool-close-462")));
+            let stop = rect("console832-stop");
+            assert!(modal.contains_rect(stop) && stop.bottom() < entry.top());
+            if size.y >= 768. {
+                let log = rect("console832-log");
+                assert!(log.height() >= 230., "{log:?}");
+                assert!(log.bottom() < rect("machine-tool-close-462").top());
+            }
+        }
+    }
+}
+
+fn wait_motion_state(app: &mut Studio, ctx: &egui::Context, state: RuntimeState) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(4);
+    loop {
+        app.poll_machine(ctx);
+        if app.machine_ui.runtime.as_ref().unwrap().status().state == state {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "waiting {state:?}: {:?}",
+            app.machine_ui.runtime.as_ref().unwrap().status()
+        );
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+}
+
+#[test]
+fn console832_pause_resume_stop_keep_their_slots_and_dispatch_in_both_views() {
+    for console in [true, false] {
+        let (mut app, ctx) = fixture();
+        ctx.enable_accesskit();
+        let show = |app: &mut Studio, ctx: &egui::Context| {
+            if console {
+                app.machine_tools_modal(ctx)
+            } else {
+                egui::SidePanel::right("motion-panel")
+                    .exact_width(350.)
+                    .show(ctx, |ui| app.position_machine_strip(ui));
+            }
+        };
+        if console {
+            app.open_machine_tool(MachineToolsTab::Console);
+        }
+        let doc = app.doc.clone();
+        let controls = |app: &mut Studio, key: &str| {
+            let frame = manager_frame(&ctx, vec![], |ctx| show(app, ctx));
+            let btn = |k| named_buttons(&frame, &localization::text(&ctx, k))[0];
+            (btn(key), btn("machine.stop"))
+        };
+        for _ in 0..3 {
+            let _ = manager_frame(&ctx, vec![], |ctx| show(&mut app, ctx));
+        }
+        let (pause, stop) = controls(&mut app, "machine.hold");
+        assert!(pause.1 && stop.1 && pause.0.right() < stop.0.left());
+        let snapshot =
+            ExecutionSnapshot::from_bytes(Arc::new("G1 X1 F1000 S0\n".repeat(65_536).into_bytes()))
+                .unwrap();
+        app.machine_ui
+            .runtime
+            .as_mut()
+            .unwrap()
+            .start_manual(snapshot)
+            .unwrap();
+        wait_motion_state(&mut app, &ctx, RuntimeState::Running);
+        for (key, next) in [
+            ("machine.hold", RuntimeState::Holding),
+            ("machine.resume", RuntimeState::Running),
+            ("machine.hold", RuntimeState::Ready),
+        ] {
+            let (left, right) = controls(&mut app, key);
+            assert_eq!(left, (pause.0, false));
+            assert_eq!(right, (stop.0, false));
+            let target = if next == RuntimeState::Ready {
+                right.0
+            } else {
+                left.0
+            };
+            pointer_click(&ctx, target.center(), |ctx| show(&mut app, ctx));
+            wait_motion_state(&mut app, &ctx, next);
+        }
+        assert_eq!(app.doc, doc);
+        assert_eq!(app.machine_ui.tools_open, console);
     }
 }

@@ -232,46 +232,76 @@ impl Studio {
                 self.machine_ui.console.remember(&line);
                 self.machine_ui.console_input.clear();
                 self.machine_ui.last_query_request = None;
-                self.machine_ui.tools_open = false;
                 self.invalidate_daily_preview();
             }
             Err(error) => self.machine_ui.status = error,
         }
     }
 
+    pub(super) fn console_header(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, title: &str) {
+        let available = self.console_session().is_some();
+        let enabled = self.console_unlocked();
+        // Keep the action row stationary when the session toggle disappears.
+        ui.allocate_ui_with_layout(
+            Vec2::new(ui.available_width(), 32.),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                ui.set_min_height(32.);
+                ui.heading(title);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let key = if enabled {
+                        "console.lock"
+                    } else {
+                        "console.enable"
+                    };
+                    if !self.machine_busy()
+                        && ui
+                            .add_enabled(
+                                available,
+                                egui::Button::new(tr(ctx, key)).min_size(Vec2::new(72., 28.)),
+                            )
+                            .clicked()
+                    {
+                        self.machine_ui.console.pending = None;
+                        if let Some(r) = &mut self.machine_ui.runtime {
+                            r.enable_console(!enabled);
+                        }
+                    }
+                    let description = if self.machine_busy() {
+                        "console.busy"
+                    } else if enabled {
+                        "console.enabled"
+                    } else {
+                        "console.locked"
+                    };
+                    let text = tr(ctx, description);
+                    ui.add(egui::Label::new(egui::RichText::new(&text).weak()).truncate())
+                        .on_hover_text(text);
+                });
+            },
+        );
+        if ui.available_width() < 440. {
+            ui.horizontal(|ui| self.motion_status(ui, false));
+            ui.horizontal(|ui| self.motion_actions(ui, false));
+        } else {
+            ui.horizontal(|ui| {
+                let gap = ui.spacing().item_spacing.x;
+                let width = ui.available_width() - 228. - gap;
+                ui.allocate_ui_with_layout(
+                    Vec2::new(width, 32.),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| self.motion_status(ui, false),
+                );
+                self.motion_actions(ui, false);
+            });
+        }
+        ui.separator();
+    }
+
     pub(super) fn console_controls(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let available = self.console_session().is_some();
         let enabled = self.console_unlocked();
-        ui.horizontal_wrapped(|ui| {
-            ui.strong(tr(
-                ctx,
-                if enabled {
-                    "console.enabled"
-                } else {
-                    "console.locked"
-                },
-            ));
-            if ui
-                .add_enabled(
-                    available,
-                    egui::Button::new(tr(
-                        ctx,
-                        if enabled {
-                            "console.lock"
-                        } else {
-                            "console.enable"
-                        },
-                    )),
-                )
-                .clicked()
-            {
-                self.machine_ui.console.pending = None;
-                if let Some(r) = &mut self.machine_ui.runtime {
-                    r.enable_console(!enabled);
-                }
-            }
-        });
-        if !available {
+        if !available && !self.machine_busy() {
             ui.weak(tr(ctx, "machine.console_unavailable"));
         }
         if !self.console_unlocked() {
@@ -290,10 +320,29 @@ impl Studio {
             });
             return;
         }
-        ui.horizontal_wrapped(|ui| self.console_input_row(ui, ctx, available, enabled));
-        if available {
-            ui.weak(tr(ctx, "console.hint"));
-        }
+        let command = enabled || self.machine_busy();
+        ui.strong(tr(
+            ctx,
+            if command {
+                "console.entry"
+            } else {
+                "machine.console_query"
+            },
+        ));
+        ui.horizontal(|ui| self.console_input_row(ui, ctx, available, command));
+        ui.horizontal_wrapped(|ui| {
+            let hint = tr(ctx, "console.hint");
+            ui.allocate_ui_with_layout(
+                Vec2::new(ui.available_width() - 132., 28.),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    ui.set_min_width(ui.available_width());
+                    ui.add(egui::Label::new(egui::RichText::new(&hint).weak()).truncate())
+                        .on_hover_text(hint);
+                },
+            );
+            self.console_macro_button(ui, ctx, available);
+        });
     }
 
     pub(super) fn macro_draft_available(&self, line: &str) -> bool {
@@ -339,13 +388,20 @@ impl Studio {
                 m.set_semantic_status(ctx, "console.invalid", &[]);
             }
         }
+        let send_width = if enabled { 88. } else { 106. };
+        let width = (ui.available_width() - send_width - ui.spacing().item_spacing.x).max(40.);
         let input = ui.add_enabled(
             available,
             egui::TextEdit::singleline(&mut self.machine_ui.console_input)
                 .id(id)
-                .font(egui::TextStyle::Monospace)
-                .desired_width((ui.available_width() - 215.).max(40.)),
+                .font(egui::FontId::monospace(15.))
+                .vertical_align(egui::Align::Center)
+                .margin(egui::Margin::symmetric(10, 4))
+                .min_size(Vec2::new(width, 36.))
+                .desired_width(width - 20.),
         );
+        #[cfg(test)]
+        ctx.data_mut(|d| d.insert_temp(egui::Id::new("console832-input"), input.interact_rect));
         if input.changed() {
             self.machine_ui.console.cursor = None;
         }
@@ -359,31 +415,40 @@ impl Studio {
         );
         ctx.accesskit_node_builder(input.id, |node| node.set_label(label));
         let enter = input.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        if ui
-            .add_enabled(
-                available,
-                egui::Button::new(tr(
-                    ctx,
-                    if enabled {
-                        "console.send"
-                    } else {
-                        "machine.send_query"
-                    },
-                )),
-            )
-            .clicked()
-            || (available && enter)
-        {
+        let send = tr(
+            ctx,
+            if enabled {
+                "console.send"
+            } else {
+                "machine.send_query"
+            },
+        );
+        let mut button = egui::Button::new(egui::RichText::new(send).color(if available {
+            Color32::WHITE
+        } else {
+            ui.visuals().text_color()
+        }))
+        .min_size(Vec2::new(send_width, 36.));
+        if available {
+            button = button.fill(BLUE);
+        }
+        if ui.add_enabled(available, button).clicked() || (available && enter) {
             self.send_console_line(ctx);
             if enter {
                 input.request_focus();
             }
         }
+    }
+
+    fn console_macro_button(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, available: bool) {
         let line = self.machine_ui.console_input.trim();
         let valid = classify_macro(line).is_ok() && parse(line).is_some();
         let draft = self.macro_draft_available(line);
         if ui
-            .add_enabled(valid && draft, egui::Button::new(tr(ctx, "console.macro")))
+            .add_enabled(
+                available && valid && draft,
+                egui::Button::new(tr(ctx, "console.macro")).min_size(Vec2::new(124., 28.)),
+            )
             .on_disabled_hover_text(tr(
                 ctx,
                 if draft {
@@ -397,6 +462,190 @@ impl Studio {
             self.machine_ui.macro_source = line.to_owned();
             self.open_machine_tool(MachineToolsTab::Macros);
         }
+    }
+}
+
+impl Studio {
+    pub(super) fn console_queries(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let available =
+            self.console_session().is_some() && self.machine_ui.console.pending.is_none();
+        ui.horizontal_wrapped(|ui| {
+            ui.strong(tr(ctx, "console.quick"));
+            ui.weak(tr(ctx, "console.read_only"));
+        });
+        let queries = [
+            ("?", "machine.query.status"),
+            ("$I", "machine.query.build"),
+            ("$$", "machine.query.settings"),
+            ("$G", "machine.query.modes"),
+            ("$#", "machine.query.offsets"),
+            ("$N", "machine.query.startup"),
+        ];
+        let columns = if ui.available_width() >= 590. {
+            6
+        } else if ui.available_width() >= 310. {
+            3
+        } else {
+            2
+        };
+        for row in queries.chunks(columns) {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 5.;
+                let width = (ui.available_width() + 5.) / columns as f32 - 5.;
+                for &(query, key) in row {
+                    let label = tr(ctx, key);
+                    let response = ui
+                        .add_enabled_ui(available, |ui| {
+                            let response = ui.add_sized([width, 46.], egui::Button::new(""));
+                            let center = response.rect.center();
+                            let painter = ui.painter_at(response.rect);
+                            for (dy, text, font, color) in [
+                                (
+                                    -9.,
+                                    label.as_str(),
+                                    egui::FontId::proportional(13.),
+                                    ui.visuals().text_color(),
+                                ),
+                                (
+                                    9.,
+                                    query,
+                                    egui::FontId::monospace(13.),
+                                    ui.visuals().hyperlink_color,
+                                ),
+                            ] {
+                                painter.text(
+                                    center + Vec2::new(0., dy),
+                                    egui::Align2::CENTER_CENTER,
+                                    text,
+                                    font,
+                                    color,
+                                );
+                            }
+                            ctx.accesskit_node_builder(response.id, |node| {
+                                node.set_label(format!("{label} {query}"))
+                            });
+                            response
+                        })
+                        .inner
+                        .on_hover_text(format!("{label} · {query}"));
+                    if response.clicked() {
+                        self.submit_console_query(ctx, query);
+                    }
+                }
+            });
+        }
+    }
+
+    pub(super) fn console_log(
+        &mut self,
+        ui: &mut egui::Ui,
+        ctx: &egui::Context,
+        viewport_height: f32,
+        top: f32,
+    ) {
+        let records = self
+            .machine_ui
+            .runtime
+            .as_ref()
+            .map(|r| r.status().console_records.clone())
+            .unwrap_or_default();
+        ui.horizontal_wrapped(|ui| {
+            ui.strong(tr(ctx, "console.log"));
+            if let Some(query) = self.machine_ui.last_query_request.as_ref() {
+                ui.label(
+                    egui::RichText::new(query)
+                        .monospace()
+                        .color(ui.visuals().hyperlink_color),
+                )
+                .on_hover_text(localization::text_with(
+                    ctx,
+                    "machine.query_requested",
+                    &[("query", query.clone())],
+                ));
+            }
+            ui.add_space((ui.available_width() - 329.).max(0.));
+            ui.checkbox(
+                &mut self.machine_ui.console.show_all,
+                tr(ctx, "console.all"),
+            );
+            if ui
+                .add_enabled(
+                    !records.is_empty(),
+                    egui::Button::new(tr(ctx, "machine.copy_console")),
+                )
+                .on_hover_text(tr(ctx, "machine.copy_console_hint"))
+                .on_disabled_hover_text(tr(ctx, "machine.console_empty"))
+                .clicked()
+            {
+                ui.ctx().copy_text(records.join("\n"));
+            }
+            if ui
+                .add_enabled(
+                    self.console_session().is_some(),
+                    egui::Button::new(tr(ctx, "machine.clear_console")),
+                )
+                .on_disabled_hover_text(tr(ctx, "machine.console_unavailable"))
+                .clicked()
+            {
+                if let Some(runtime) = self.machine_ui.runtime.as_mut() {
+                    if let Err(error) = runtime.clear_console() {
+                        self.machine_ui.status = error;
+                    }
+                }
+            }
+        });
+        let height = (viewport_height - (ui.next_widget_position().y - top) - 22.).max(70.);
+        let log = egui::Frame::new()
+            .fill(ui.visuals().extreme_bg_color)
+            .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+            .corner_radius(4.)
+            .inner_margin(9.)
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.set_min_height(height);
+                ui.spacing_mut().item_spacing.y = 4.;
+                egui::ScrollArea::vertical()
+                    .id_salt("machine-console-rx")
+                    .min_scrolled_height(height)
+                    .max_height(height)
+                    .auto_shrink([false, false])
+                    .stick_to_bottom(true)
+                    .show(ui, |ui| {
+                        let mut visible = false;
+                        for record in &records {
+                            if !self.machine_ui.console.show_all
+                                && self.machine_ui.last_query_request.as_deref() != Some("?")
+                                && routine(record)
+                            {
+                                continue;
+                            }
+                            visible = true;
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(record)
+                                        .monospace()
+                                        .color(record_color(ui, record)),
+                                )
+                                .selectable(true)
+                                .wrap(),
+                            );
+                        }
+                        if !visible {
+                            ui.weak(tr(
+                                ctx,
+                                if records.is_empty() {
+                                    "machine.console_empty"
+                                } else {
+                                    "console.filtered"
+                                },
+                            ));
+                        }
+                    });
+            });
+        #[cfg(test)]
+        ctx.data_mut(|d| d.insert_temp(egui::Id::new("console832-log"), log.response.rect));
+        #[cfg(not(test))]
+        let _ = log;
     }
 }
 

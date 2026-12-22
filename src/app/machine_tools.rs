@@ -170,10 +170,24 @@ impl Studio {
             super::super::form_controls::dialog_frame(ctx).fill(super::super::ui::panel_fill(ctx)),
         );
         let response = super::super::form_controls::named_modal(ctx, modal, &title, |ui| {
-            ui.set_width((ctx.screen_rect().width() - 64.).clamp(260., 620.));
-            ui.heading(&title);
-            ui.add_space(8.);
-            let height = (ctx.screen_rect().height() - 200.).clamp(160., 540.);
+            let console = self.machine_ui.tools_tab == MachineToolsTab::Console;
+            let max_width = if console { 638. } else { 620. };
+            ui.set_width((ctx.screen_rect().width() - 64.).clamp(260., max_width));
+            let height = if console {
+                ui.spacing_mut().item_spacing = Vec2::new(8., 7.);
+                ui.spacing_mut().interact_size.y = 28.;
+                self.console_header(ui, ctx, &title);
+                let reserve = if ui.available_width() < 440. {
+                    221.
+                } else {
+                    182.
+                };
+                (ctx.screen_rect().height() - reserve).clamp(90., 505.)
+            } else {
+                ui.heading(&title);
+                ui.add_space(8.);
+                (ctx.screen_rect().height() - 200.).clamp(160., 540.)
+            };
             let macros = self.machine_ui.tools_tab == MachineToolsTab::Macros;
             if macros {
                 // A bar that is visible at rest says the saved list continues.
@@ -185,9 +199,13 @@ impl Studio {
                 .min_scrolled_height(height)
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    ui.add_enabled_ui(!self.machine_busy(), |ui| {
-                        self.machine_tools_contents(ui, ctx, height)
-                    });
+                    if console {
+                        self.machine_tools_contents(ui, ctx, height);
+                    } else {
+                        ui.add_enabled_ui(!self.machine_busy(), |ui| {
+                            self.machine_tools_contents(ui, ctx, height)
+                        });
+                    }
                 });
             ui.separator();
             ui.allocate_ui_with_layout(
@@ -208,6 +226,24 @@ impl Studio {
                         data.insert_temp(egui::Id::new("machine-tool-close-462"), button.rect)
                     });
                     close = button.clicked();
+                    if console {
+                        if let Some(profile) = self.machine_ui.active() {
+                            let name = if profile.serial_port == "virtual://grbl" {
+                                localization::text(ctx, "devices.virtual_grbl")
+                            } else {
+                                profile.name.clone()
+                            };
+                            ui.with_layout(
+                                egui::Layout::left_to_right(egui::Align::Center),
+                                |ui| {
+                                    ui.add(
+                                        egui::Label::new(egui::RichText::new(name).weak())
+                                            .truncate(),
+                                    );
+                                },
+                            );
+                        }
+                    }
                     if macros {
                         // The outcome of Save and Run stays in view beside Close,
                         // outside everything that scrolls.
@@ -277,111 +313,9 @@ impl Studio {
         }
         if self.machine_ui.tools_tab == MachineToolsTab::Console {
             self.console_controls(ui, ctx);
-            let console_available =
-                self.console_session().is_some() && self.machine_ui.console.pending.is_none();
-            ui.horizontal_wrapped(|ui| {
-                for (query, key) in [
-                    ("?", "machine.query.status"),
-                    ("$I", "machine.query.build"),
-                    ("$$", "machine.query.settings"),
-                    ("$G", "machine.query.modes"),
-                    ("$#", "machine.query.offsets"),
-                    ("$N", "machine.query.startup"),
-                ] {
-                    if ui
-                        .add_enabled(
-                            console_available,
-                            egui::Button::new(localization::text(ctx, key)),
-                        )
-                        .on_hover_text(query)
-                        .clicked()
-                    {
-                        self.submit_console_query(ctx, query);
-                    }
-                }
-            });
-            if let Some(query) = &self.machine_ui.last_query_request {
-                ui.colored_label(
-                    ui.visuals().hyperlink_color,
-                    localization::text_with(
-                        ctx,
-                        "machine.query_requested",
-                        &[("query", query.clone())],
-                    ),
-                );
-            }
-            ui.add_space(8.0);
+            self.console_queries(ui, ctx);
             ui.separator();
-            let records = self
-                .machine_ui
-                .runtime
-                .as_ref()
-                .map(|runtime| runtime.status().console_records.clone())
-                .unwrap_or_default();
-            ui.horizontal(|ui| {
-                if ui
-                    .add_enabled(
-                        self.machine_ui.runtime.is_some(),
-                        egui::Button::new(localization::text(ctx, "machine.clear_console")),
-                    )
-                    .on_disabled_hover_text(localization::text(ctx, "machine.console_unavailable"))
-                    .clicked()
-                {
-                    if let Some(runtime) = self.machine_ui.runtime.as_mut() {
-                        if let Err(error) = runtime.clear_console() {
-                            self.machine_ui.status = error;
-                        }
-                    }
-                }
-                if ui
-                    .add_enabled(
-                        !records.is_empty(),
-                        egui::Button::new(localization::text(ctx, "machine.copy_console")),
-                    )
-                    .on_hover_text(localization::text(ctx, "machine.copy_console_hint"))
-                    .on_disabled_hover_text(localization::text(ctx, "machine.console_empty"))
-                    .clicked()
-                {
-                    ui.ctx().copy_text(records.join("\n"));
-                }
-                ui.checkbox(
-                    &mut self.machine_ui.console.show_all,
-                    localization::text(ctx, "console.all"),
-                );
-            });
-            ui.separator();
-            self.machine_status_line(ui, ctx);
-            let used = ui.next_widget_position().y - content_top;
-            let log_height =
-                (viewport_height - used - ui.spacing().item_spacing.y).clamp(70., 220.);
-            egui::ScrollArea::vertical()
-                .id_salt("machine-console-rx")
-                .min_scrolled_height(log_height)
-                .max_height(log_height)
-                .auto_shrink([false, false])
-                .stick_to_bottom(true)
-                .show(ui, |ui| {
-                    if records.is_empty() {
-                        ui.weak(localization::text(ctx, "machine.console_empty"));
-                    } else {
-                        for record in &records {
-                            if !self.machine_ui.console.show_all
-                                && self.machine_ui.last_query_request.as_deref() != Some("?")
-                                && super::console::routine(record)
-                            {
-                                continue;
-                            }
-                            let color = super::console::record_color(ui, record);
-                            ui.add(
-                                egui::Label::new(
-                                    egui::RichText::new(record).monospace().color(color),
-                                )
-                                .selectable(true)
-                                .wrap(),
-                            );
-                        }
-                    }
-                });
+            self.console_log(ui, ctx, viewport_height, content_top);
         }
         if self.machine_ui.tools_tab == MachineToolsTab::Macros {
             ui.label(super::super::typography::emphasis(

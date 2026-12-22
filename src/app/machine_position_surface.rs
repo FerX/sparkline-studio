@@ -34,12 +34,65 @@ impl PositionMetrics {
 
 impl Studio {
     pub(in crate::app) fn position_machine_strip(&mut self, ui: &mut egui::Ui) {
+        let width = ui.available_width();
+        let height = super::super::machine_status::position_strip_height(ui, width).max(62.);
+        let gap = ui.spacing().item_spacing.y.min(4.);
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.y = gap;
+            ui.allocate_ui_with_layout(
+                Vec2::new(width, height - 32. - gap),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| self.motion_status(ui, true),
+            );
+            ui.horizontal(|ui| self.motion_actions(ui, true));
+        });
+    }
+
+    pub(super) fn motion_status(&self, ui: &mut egui::Ui, position: bool) {
+        let ctx = ui.ctx().clone();
+        let state = self.machine_ui.runtime.as_ref().map(|r| r.status().state);
+        let mut status = self.machine_ui.status_presentation(&ctx);
+        if position && !self.machine_busy() {
+            let fresh = self.machine_ui.runtime.as_ref().is_some_and(|r| {
+                r.fresh_work_position(std::time::Duration::from_secs(2))
+                    .is_some()
+            });
+            if let Some(key) = super::super::machine_status::position_blocker_key(
+                state,
+                self.machine_ui.start_job.is_some(),
+                fresh,
+            ) {
+                status.summary = localization::text(&ctx, key);
+            }
+        }
+        let failure = self.machine_ui.status_is_failure() || self.machine_ui.bed_blocked();
+        let color = if failure {
+            ui.visuals().error_fg_color
+        } else {
+            match state {
+                Some(RuntimeState::Holding) => ui.visuals().warn_fg_color,
+                Some(RuntimeState::Ready | RuntimeState::Complete) => {
+                    Color32::from_rgb(65, 182, 143)
+                }
+                Some(RuntimeState::Running) => ui.visuals().hyperlink_color,
+                _ => ui.visuals().weak_text_color(),
+            }
+        };
+        let (dot, _) = ui.allocate_exact_size(Vec2::splat(8.), egui::Sense::hover());
+        ui.painter().circle_filled(dot.center(), 4., color);
+        super::super::machine_status::compact(ui, status, failure);
+    }
+
+    // The two surfaces share admission and dispatch. A jog and a Home have
+    // different cancellation paths even though they occupy the same stop slot.
+    pub(super) fn motion_actions(&mut self, ui: &mut egui::Ui, position: bool) {
         let ctx = ui.ctx().clone();
         let state = self
             .machine_ui
             .runtime
             .as_ref()
-            .map(|runtime| runtime.status().state);
+            .filter(|r| !r.disconnect_requested())
+            .map(|r| r.status().state);
         let jogging = matches!(
             state,
             Some(RuntimeState::JogStarting | RuntimeState::Jogging)
@@ -56,103 +109,86 @@ impl Studio {
                 )
             );
         let holding = state == Some(RuntimeState::Holding);
-        let mut error = None;
-        ui.allocate_ui_with_layout(
-            Vec2::new(
-                ui.available_width(),
-                super::super::machine_status::position_strip_height(ui, ui.available_width()),
-            ),
-            egui::Layout::left_to_right(egui::Align::Center),
-            |ui| {
-                let stop = icons::canvas_button(
-                    ui,
-                    "chat-stop",
-                    &localization::text(
-                        &ctx,
-                        if jogging || !stopping {
-                            "machine.cancel_jog"
-                        } else {
-                            "machine.stop"
-                        },
-                    ),
-                    stopping,
-                    false,
-                    ORANGE,
-                    Vec2::splat(32.),
-                );
-                #[cfg(test)]
-                ctx.data_mut(|data| {
-                    data.insert_temp(egui::Id::new("position-cancel-test-rect"), stop.rect)
-                });
-                if stop.clicked() {
-                    if let Some(runtime) = &self.machine_ui.runtime {
-                        error = (if jogging {
-                            runtime.cancel_jog()
-                        } else if state == Some(RuntimeState::Homing) {
-                            runtime.stop_home()
-                        } else {
-                            runtime.stop()
-                        })
-                        .err();
-                    }
-                }
-                if icons::canvas_button(
-                    ui,
-                    if holding { "play" } else { "pause" },
-                    &localization::text(
-                        &ctx,
-                        if holding {
-                            "machine.resume"
-                        } else {
-                            "machine.hold"
-                        },
-                    ),
-                    matches!(state, Some(RuntimeState::Running | RuntimeState::Holding)),
-                    false,
-                    BLUE,
-                    Vec2::splat(32.),
-                )
-                .clicked()
-                {
-                    if let Some(runtime) = &self.machine_ui.runtime {
-                        error = (if holding {
-                            runtime.resume()
-                        } else {
-                            runtime.hold()
-                        })
-                        .err();
-                    }
-                }
-                let fresh = self
-                    .machine_ui
-                    .runtime
-                    .as_ref()
-                    .and_then(|runtime| {
-                        runtime.fresh_work_position(std::time::Duration::from_secs(2))
-                    })
-                    .is_some();
-                let mut status = self.machine_ui.status_presentation(&ctx);
-                if let Some(key) = super::super::machine_status::position_blocker_key(
-                    state,
-                    self.machine_ui.start_job.is_some(),
-                    fresh,
-                ) {
-                    status.summary = localization::text(&ctx, key);
-                }
-                super::super::machine_status::footer(
-                    ui,
-                    &status,
-                    self.machine_ui.bed_blocked()
-                        || matches!(
-                            state,
-                            Some(
-                                RuntimeState::Alarm | RuntimeState::Uncertain | RuntimeState::Error
-                            )
-                        ),
-                );
+        let width = ((ui.available_width() - ui.spacing().item_spacing.x) / 2.).max(1.);
+        let size = Vec2::new(width, 32.);
+        let pause_label = localization::text(
+            &ctx,
+            if holding {
+                "machine.resume"
+            } else {
+                "machine.hold"
             },
         );
-        if let Some(error) = error {
+        let pause = icons::sized_labeled_action(
+            ui,
+            if holding { "play" } else { "pause" },
+            &pause_label,
+            matches!(state, Some(RuntimeState::Running | RuntimeState::Holding)),
+            BLUE,
+            size,
+            holding,
+        );
+        let stop_label = localization::text(&ctx, "machine.stop");
+        let stop = ui
+            .scope(|ui| {
+                if stopping {
+                    let v = ui.visuals_mut();
+                    v.override_text_color = Some(Color32::WHITE);
+                    v.widgets.inactive.weak_bg_fill = Color32::from_rgb(152, 62, 59);
+                    v.widgets.hovered.weak_bg_fill = Color32::from_rgb(178, 64, 61);
+                    v.widgets.active.weak_bg_fill = Color32::from_rgb(129, 46, 43);
+                }
+                icons::sized_labeled_action(
+                    ui,
+                    "chat-stop",
+                    &stop_label,
+                    stopping,
+                    Color32::WHITE,
+                    size,
+                    false,
+                )
+            })
+            .inner
+            .on_hover_text(localization::text(
+                &ctx,
+                match state {
+                    Some(RuntimeState::Homing) => "machine.stop_home",
+                    _ if jogging => "machine.cancel_jog",
+                    _ => "machine.stop",
+                },
+            ));
+        #[cfg(test)]
+        ctx.data_mut(|data| {
+            let id = if position {
+                "position-cancel-test-rect"
+            } else {
+                "console832-stop"
+            };
+            data.insert_temp(egui::Id::new(id), stop.rect)
+        });
+        #[cfg(not(test))]
+        let _ = position;
+        let Some(runtime) = &self.machine_ui.runtime else {
+            return;
+        };
+        let result = if stop.clicked() {
+            if jogging {
+                runtime.cancel_jog()
+            } else if state == Some(RuntimeState::Homing) {
+                runtime.stop_home()
+            } else {
+                runtime.stop()
+            }
+        } else if pause.clicked() {
+            if holding {
+                runtime.resume()
+            } else {
+                runtime.hold()
+            }
+        } else {
+            return;
+        };
+        if let Err(error) = result {
             self.fail_notice("machine.notice.action_failed", error);
         }
     }
