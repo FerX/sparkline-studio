@@ -1633,3 +1633,6 @@ fn compat829_no_fallback_to_fluidnc_or_invented_buffer() {
         assert!(replay(&f, 1, 1).failure().is_some(), "{flags}");
     }
 }
+
+#[path = "compat_replay.rs"]
+mod compat_replay;

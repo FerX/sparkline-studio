@@ -220,10 +220,9 @@ impl Reports {
         let timeout = (profile.id.clone(), problem.phase);
         let repeat = self.timeout.as_ref() == Some(&timeout);
         self.timeout = (problem.prompt == Prompt::Repeated).then_some(timeout);
-        self.suggest = !self.guided
-            && !self.muted
-            && !(partial && self.dismissed)
-            && !self.seen.contains(&key)
+        let suppressed =
+            self.guided || self.muted || (partial && self.dismissed) || self.seen.contains(&key);
+        self.suggest = !suppressed
             && (problem.prompt == Prompt::Once || (problem.prompt == Prompt::Repeated && repeat));
         if self.suggest {
             if self.seen.len() == 32 {

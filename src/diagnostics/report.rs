@@ -235,7 +235,7 @@ pub fn write_report(mut report: Report, target: &Path, cancel: &AtomicBool) -> R
 }
 
 /// No access to application state, the full report or the raw wire journal.
-pub(super) fn write_connection(
+pub(crate) fn write_connection(
     preview: &str,
     target: &Path,
     cancel: &AtomicBool,

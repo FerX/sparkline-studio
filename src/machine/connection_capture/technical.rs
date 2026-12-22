@@ -87,32 +87,36 @@ fn mask(line: &mut [u8]) {
             }
         }
     }
-    if [
-        "ssid",
-        "ssdi",
-        "wifi",
-        "wi-fi",
-        "password",
-        "passwd",
-        "pwd",
-        "pass=",
-        "pass:",
-        "token",
-        "secret",
-        "auth",
-        "psk",
-        "api_key",
-        "apikey",
-        "api-key",
-        "credential",
-        "mac=",
-        "mac:",
-        "mac ",
-        "mac_address",
-        "network=",
-    ]
-    .iter()
-    .any(|k| contains(k.as_bytes()))
+    // FluidNC reports the transport type in its banner, not an SSID.
+    let transport_marker = lower.starts_with(b"grbl ")
+        && lower.ends_with(b" (wifi) '$' for help]")
+        && lower.windows(4).filter(|w| *w == b"wifi").count() == 1;
+    if (contains(b"wifi") && !transport_marker)
+        || [
+            "ssid",
+            "ssdi",
+            "wi-fi",
+            "password",
+            "passwd",
+            "pwd",
+            "pass=",
+            "pass:",
+            "token",
+            "secret",
+            "auth",
+            "psk",
+            "api_key",
+            "apikey",
+            "api-key",
+            "credential",
+            "mac=",
+            "mac:",
+            "mac ",
+            "mac_address",
+            "network=",
+        ]
+        .iter()
+        .any(|k| contains(k.as_bytes()))
     {
         line.fill(b'*');
         if lower.starts_with(b"[msg:") {
