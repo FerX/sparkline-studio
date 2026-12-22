@@ -681,7 +681,7 @@
   "connection_report.model": "Model",
   "connection_report.notes": "Optional notes",
   "connection_report.privacy": "GitHub issues and attachments are public. Avoid personal details and serial numbers.",
-  "connection_report.summary": "The ZIP includes your entries, app version, platform and a connection summary. Nothing is sent automatically.",
+  "connection_report.summary": "The ZIP may include replies, coordinates and machine settings. Recognized MAC addresses, Wi-Fi details and credentials are masked. Review before sharing. Nothing is sent automatically.",
   "connection_report.details": "Show ZIP contents",
   "connection_report.github": "Open GitHub",
   "connection_report.save": "Save ZIP…",

@@ -1412,8 +1412,10 @@ fn worker<T: MachineTransport>(
     let (result, transport_failed) = {
         let mut observed =
             super::connection_capture::ObservationTransport::new(&mut transport, capture.clone());
+        let mut session = ObservationSession::for_profile(&profile);
+        session.diagnostic_cursor = capture.as_ref().and_then(super::ConnectionCapture::cursor);
         let result = drive_observation_for(
-            ObservationSession::for_profile(&profile),
+            session,
             &mut observed,
             &commands,
             connection_epoch,

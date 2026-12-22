@@ -38,6 +38,12 @@ impl Draft {
             ..Self::default()
         }
     }
+    pub fn attach(&mut self, trace: Option<serde_json::Value>) {
+        if let Some(trace) = trace {
+            self.diagnostics["schema"] = 2.into();
+            self.diagnostics["trace"] = trace;
+        }
+    }
     pub fn json(&self) -> String {
         serde_json::to_string_pretty(self).expect("only strings and JSON data")
     }

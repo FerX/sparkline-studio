@@ -681,7 +681,7 @@
   "connection_report.model": "Modello",
   "connection_report.notes": "Note facoltative",
   "connection_report.privacy": "Le segnalazioni e gli allegati su GitHub sono pubblici. Evita dati personali e numeri di serie.",
-  "connection_report.summary": "Lo ZIP contiene i campi compilati, la versione dell’app, il sistema e una sintesi della connessione. Nessun invio automatico.",
+  "connection_report.summary": "Lo ZIP può includere risposte, coordinate e parametri della macchina. Filtriamo MAC, Wi-Fi e credenziali riconoscibili. Controlla l’anteprima prima di condividere. Nessun invio automatico.",
   "connection_report.details": "Mostra contenuto dello ZIP",
   "connection_report.github": "Apri GitHub",
   "connection_report.save": "Salva ZIP…",

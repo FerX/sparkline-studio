@@ -1,4 +1,5 @@
 //! Bounded memory-only capture of the initial read-only handshake.
+mod technical;
 use super::{MachineTransport, TransportPoll};
 use serde::Serialize;
 use std::{
@@ -28,6 +29,8 @@ pub struct ConnectionSnapshot {
     pub redacted_bytes: usize,
 }
 struct State {
+    consumed: Arc<std::sync::atomic::AtomicUsize>,
+    trace: technical::Trace,
     started: Instant,
     snapshot: ConnectionSnapshot,
     mask: super::controller_text::FeedbackMask,
@@ -43,6 +46,8 @@ impl ConnectionCapture {
     pub fn new() -> Self {
         Self(Arc::new(Mutex::new(State {
             started: Instant::now(),
+            consumed: Default::default(),
+            trace: Default::default(),
             mask: Default::default(),
             snapshot: ConnectionSnapshot {
                 schema: 1,
@@ -64,6 +69,20 @@ impl ConnectionCapture {
             state.snapshot.transport = "virtual";
         }
     }
+    pub(super) fn cursor(&self) -> Option<Arc<std::sync::atomic::AtomicUsize>> {
+        self.0.lock().ok().map(|s| s.consumed.clone())
+    }
+    pub(crate) fn technical(&self) -> Option<serde_json::Value> {
+        self.0
+            .lock()
+            .ok()
+            .filter(|s| s.snapshot.captured_bytes > 0)
+            .map(|s| {
+                let mut trace = s.trace.export();
+                trace["rx_consumed"] = s.consumed.load(std::sync::atomic::Ordering::Relaxed).into();
+                trace
+            })
+    }
     pub fn snapshot(&self) -> Option<ConnectionSnapshot> {
         self.0.lock().ok().map(|s| s.snapshot.clone())
     }
@@ -83,11 +102,15 @@ impl ConnectionCapture {
         if let Ok(mut state) = self.0.lock() {
             let elapsed_ms = state.started.elapsed().as_millis() as u64;
             let State {
-                snapshot: s, mask, ..
+                snapshot: s,
+                mask,
+                trace,
+                ..
             } = &mut *state;
             if s.outcome != "observing" {
                 return;
             }
+            trace.append(elapsed_ms, direction, bytes);
             let merge =
                 s.dropped_bytes == 0 && s.records.last().is_some_and(|r| r.direction == direction);
             let count = if s.records.len() >= MAX_RECORDS && !merge {
@@ -300,4 +323,32 @@ fn nova825_capture_masks_metadata_across_reads_and_interleaved_tx() {
         assert!(text.contains("FF AL L2 1") && text.contains("ok"));
         assert_eq!(s.redacted_bytes, 16);
     }
+}
+
+#[test]
+fn compat827_replay_preserves_reads_and_filters_secrets_before_encoding() {
+    let c = ConnectionCapture::new();
+    let input=b"[V4.00(8M.H35.20230512)]\r\n[MSG:Mode=AP:SSDI=myhome:IP=1.2.3.4:MAC=12-34-56-78-90-AB]\r\n[MSG:Using machine:TTS-20 PRO]\npassword:secret\ntoken=private\nFF F1 private\nAA:BB:CC:DD:EE:FF\n";
+    for (i, b) in input.iter().enumerate() {
+        c.record("rx", &[*b]);
+        if i == 45 {
+            c.record("tx", b"?")
+        }
+    }
+    let trace = c.technical().unwrap();
+    let blocks = trace["blocks"].as_array().unwrap();
+    assert_eq!(blocks.len(), input.len() + 1);
+    let joined = blocks
+        .iter()
+        .filter(|v| v[1] == "rx")
+        .map(|v| u8::from_str_radix(v[2].as_str().unwrap(), 16).unwrap())
+        .collect::<Vec<_>>();
+    let text = String::from_utf8(joined).unwrap();
+    assert_eq!(text.len(), input.len());
+    for secret in ["myhome", "12-34", "secret", "private", "AA:BB"] {
+        assert!(!text.contains(secret), "{text}");
+    }
+    assert!(
+        text.contains("V4.00") && text.contains("Using machine:TTS") && text.contains("1.2.3.4")
+    );
 }

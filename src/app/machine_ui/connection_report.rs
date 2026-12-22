@@ -89,7 +89,17 @@ impl Problem {
             MalformedResponse { query, detail } => {
                 let safety = detail.contains("ALARM:") || detail.contains("critical [MSG:]");
                 (
-                    "malformed",
+                    if detail.starts_with("unexpected build record ") {
+                        "unexpected_build_record"
+                    } else if detail.starts_with("unexpected settings record ") {
+                        "unexpected_settings_record"
+                    } else if detail.contains("before the query") {
+                        "early_response"
+                    } else if detail.starts_with("duplicate ") {
+                        "duplicate_record"
+                    } else {
+                        "malformed"
+                    },
                     Some(*query),
                     if safety { Prompt::Manual } else { Prompt::Once },
                 )
@@ -193,10 +203,14 @@ impl Reports {
             Some(cmd) if !problem.label.contains(cmd) => format!("{cmd} · {}", problem.label),
             _ => problem.label,
         };
+        let mut draft = Draft::new(profile, capture.snapshot(), problem.code, command, detected);
+        if command.is_some() {
+            draft.attach(capture.technical());
+        }
         self.last = Some(Failure {
             profile: profile.clone(),
             label,
-            draft: Draft::new(profile, capture.snapshot(), problem.code, command, detected),
+            draft,
             result: None,
         });
     }

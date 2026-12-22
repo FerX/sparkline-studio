@@ -605,6 +605,7 @@ enum OffsetRetry {
 
 #[derive(Clone, Debug)]
 pub(crate) struct ObservationSession {
+    pub(super) diagnostic_cursor: Option<std::sync::Arc<std::sync::atomic::AtomicUsize>>,
     phase: Phase,
     pending: Option<PendingWrite>,
     receive: Vec<u8>,
@@ -714,6 +715,7 @@ impl PoweredObservationSession {
 impl ObservationSession {
     pub(crate) fn initial() -> Self {
         Self {
+            diagnostic_cursor: None,
             phase: Phase::Banner,
             pending: None,
             receive: vec![],
@@ -973,6 +975,9 @@ impl ObservationSession {
             return;
         }
         for (index, &byte) in bytes.iter().enumerate() {
+            if let Some(cursor) = &self.diagnostic_cursor {
+                cursor.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
             if matches!(byte, b'\r' | b'\n') {
                 if std::mem::take(&mut self.discarding_record) {
                     self.discard_restart_residue();
