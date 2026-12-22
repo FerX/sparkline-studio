@@ -135,6 +135,7 @@ fn machine_tool_dialog_groups_its_controls_and_closes_through_accesskit() {
             (MachineToolsTab::Diagnostics, "connection.diagnostics"),
         ] {
             app.machine_ui.tools_tab = tool;
+            app.machine_ui.library.editing = tool == MachineToolsTab::Macros;
             app.machine_ui.tools_open = true;
             let _ = frame(&mut app, vec![]);
             let visible = frame(&mut app, vec![]);
@@ -674,7 +675,11 @@ fn named_buttons(output: &egui::FullOutput, label: &str) -> Vec<(Rect, bool)> {
             (rect, node.is_disabled())
         })
         .collect();
-    found.sort_by(|a, b| a.0.top().total_cmp(&b.0.top()));
+    found.sort_by(|a, b| {
+        a.0.top()
+            .total_cmp(&b.0.top())
+            .then_with(|| a.0.left().total_cmp(&b.0.left()))
+    });
     found
 }
 
@@ -727,7 +732,7 @@ fn macro_outcome_stays_in_view_and_only_the_saved_list_scrolls() {
             app.machine_ui.preferences = MachinePreferences {
                 automations: Default::default(),
                 positions: vec![],
-                macros: (0..20)
+                macros: (0..40)
                     .map(|index| CommandMacro {
                         id: format!("macro-{index}"),
                         name: format!("Macro {index}"),
@@ -789,31 +794,34 @@ fn macro_outcome_stays_in_view_and_only_the_saved_list_scrolls() {
                 assert!(!elided, "{locale:?} {size:?} {wanted}");
                 assert!(clip.expand(0.5).contains_rect(text), "{text:?} {clip:?}");
                 assert!(modal.contains_rect(text), "{text:?} {modal:?}");
-                // Beside Close, on its centre line.
-                assert!(text.right() < close.left(), "{text:?} {close:?}");
-                assert!(
-                    (text.center().y - close.center().y).abs() <= 2.,
-                    "{text:?} {close:?}"
-                );
+                // Feedback stays in the fixed status strip, above the scrolling list.
+                assert!(text.bottom() < modal.top() + 110. && text.bottom() < close.top());
                 assert!(Rect::from_min_size(Pos2::ZERO, size).contains_rect(modal));
             };
             assert!(app.open_macro_manager());
+            app.machine_ui.library.editing = true;
             let output = settle(&mut app);
             let modal = rect_of("machine-tool-bounds-462");
             let save = localization::text(&ctx, "machine.save_macro");
-            let load = localization::text(&ctx, "machine.load_macro");
+            let run = localization::text(&ctx, "machine.run_macro");
             let save_rect = named_buttons(&output, &save)[0].0;
 
             // A refused Save writes nothing and says why, without scrolling.
             click(&mut app, save_rect.center());
             let output = settle(&mut app);
-            assert_outcome(&output, "machine.macro_source_refused");
+            let refusal = localization::text(&ctx, "machine.macro_source_refused");
+            assert!(output.shapes.iter().any(|e|matches!(&e.shape,egui::Shape::Text(t) if t.galley.text()==refusal && !t.galley.elided && e.clip_rect.expand(1.).contains_rect(t.galley.rect.translate(t.pos.to_vec2())))));
             assert_eq!(app.machine_ui.preferences, before);
             assert_eq!(std::fs::read(&path).unwrap(), stored);
             assert_eq!(rect_of("machine-tool-bounds-462"), modal);
 
             // The wheel over the saved list moves its rows and nothing else.
-            let first = named_buttons(&output, &load)[0].0;
+            let cancel = named_buttons(&output, &localization::text(&ctx, "settings_cancel"))[0].0;
+            click(&mut app, cancel.center());
+            let output = settle(&mut app);
+            let first = named_buttons(&output, &run)[0].0;
+            let new = localization::text(&ctx, "library.new");
+            let header = named_buttons(&output, &new)[0].0;
             let wheel = |delta: f32| egui::Event::MouseWheel {
                 unit: egui::MouseWheelUnit::Point,
                 delta: Vec2::new(0., delta),
@@ -824,43 +832,19 @@ fn macro_outcome_stays_in_view_and_only_the_saved_list_scrolls() {
                 vec![egui::Event::PointerMoved(first.center()), wheel(-60.)],
             );
             let output = settle(&mut app);
-            assert!(named_buttons(&output, &load)[0].0.top() < first.top() - 20.);
-            assert_eq!(named_buttons(&output, &save)[0].0, save_rect);
-
-            // The wheel over the editor moves nothing.
-            let rows = named_buttons(&output, &load);
-            let _ = frame(
-                &mut app,
-                vec![
-                    egui::Event::PointerMoved(save_rect.right_center() + Vec2::new(40., 0.)),
-                    wheel(-60.),
-                ],
-            );
+            assert!(named_buttons(&output, &run)[0].0.top() < first.top() - 20.);
+            assert_eq!(named_buttons(&output, &new)[0].0, header);
+            assert_eq!(rect_of("machine-tool-bounds-462"), modal);
+            click(&mut app, header.center());
             let output = settle(&mut app);
-            assert_eq!(named_buttons(&output, &load), rows);
-            assert_eq!(named_buttons(&output, &save)[0].0, save_rect);
-
-            // Load copies exactly that macro into the editor.
-            let row = named_buttons(&output, &load)
-                .into_iter()
-                .position(|(rect, _)| rect.top() > first.top() - 1.)
-                .unwrap();
-            let target = named_buttons(&output, &load)[row].0;
-            click(&mut app, target.center());
-            let _ = settle(&mut app);
-            assert!(before.macros.iter().any(|entry| {
-                entry.name == app.machine_ui.macro_name
-                    && entry.source == app.machine_ui.macro_source
-            }));
-
-            // An accepted Save stores the draft and says so in the same place.
+            let save_rect = named_buttons(&output, &save)[0].0;
             app.machine_ui.macro_name = "New".into();
             app.machine_ui.macro_source = "M5\nS0".into();
             let _ = settle(&mut app);
             click(&mut app, save_rect.center());
             let output = settle(&mut app);
-            assert_eq!(app.machine_ui.preferences.macros.len(), 21);
-            assert_eq!(app.machine_ui.preferences.macros[20].source, "M5\nS0");
+            assert_eq!(app.machine_ui.preferences.macros.len(), 41);
+            assert_eq!(app.machine_ui.preferences.macros[40].source, "M5\nS0");
             assert!(app.machine_ui.macro_name.is_empty());
             assert_eq!(
                 app.machine_ui.preferences_store.load().unwrap(),
@@ -1102,43 +1086,44 @@ fn macro_bin_click_removes_only_that_macro_and_runs_nothing() {
         }
         let output = manager_frame(&ctx, vec![], |ctx| app.machine_tools_modal(ctx));
         let label = localization::text(&ctx, "machine.remove_saved_macro");
-        let bins = named_buttons(&output, &label);
-        let loads = named_buttons(&output, &localization::text(&ctx, "machine.load_macro"));
-        assert_eq!(bins.len(), 3);
-        assert_eq!(loads.len(), 3);
+        let menus = named_buttons(&output, "…");
         let runs = named_buttons(&output, &localization::text(&ctx, "machine.run_macro"));
+        assert_eq!(menus.len(), 3);
         assert_eq!(runs.len(), 3);
-        assert!(loads
-            .iter()
-            .all(|(rect, _)| (rect.left() - loads[0].0.left()).abs() < 0.5));
-        for (((bin, disabled), (load, _)), (run, _)) in bins.iter().zip(&loads).zip(&runs) {
-            assert!(!disabled);
-            assert_eq!(bin.size(), Vec2::splat(32.));
-            // On the command row, centred with it and well away from Run.
-            assert!((bin.center().y - load.center().y).abs() <= 0.5);
-            assert!((bin.center().y - run.center().y).abs() <= 0.5);
-            assert!(bin.left() > run.right() + 100., "{bin:?} {run:?}");
+        for ((menu, _), (run, _)) in menus.iter().zip(&runs) {
+            assert!(menu.left() > run.right() + 100.);
         }
-
-        // The trailing edge is where a floating scroll bar would intercept.
-        let target = Pos2::new(bins[1].0.right() - 2., bins[1].0.center().y);
+        let target = menus[1].0.center();
+        let ask = |app: &mut Studio| {
+            for _ in 0..3 {
+                let _ = manager_frame(&ctx, vec![], |ctx| app.machine_tools_modal(ctx));
+            }
+            pointer_click(&ctx, target, |ctx| app.machine_tools_modal(ctx));
+            let _ = manager_frame(&ctx, vec![], |ctx| app.machine_tools_modal(ctx));
+            let output = manager_frame(&ctx, vec![], |ctx| app.machine_tools_modal(ctx));
+            let bin = named_buttons(&output, &label);
+            assert_eq!(bin.len(), 1);
+            pointer_click(&ctx, bin[0].0.center(), |ctx| app.machine_tools_modal(ctx));
+        };
         let confirm = localization::text(&ctx, "machine.remove_macro_confirmed");
         let cancel = localization::text(&ctx, "settings_cancel");
         let stored = std::fs::read(&path).unwrap();
-        // The bin only asks; a second click in the same place cancels.
-        pointer_click(&ctx, target, |ctx| app.machine_tools_modal(ctx));
+        // Deleting through the menu requires a separate confirmation.
+        ask(&mut app);
         let _ = manager_frame(&ctx, vec![], |ctx| app.machine_tools_modal(ctx));
         assert_eq!(app.machine_ui.preferences.macros, before.macros);
         assert_eq!(
             app.machine_ui.macro_remove_pending.as_deref(),
             Some("macro-2")
         );
-        pointer_click(&ctx, target, |ctx| app.machine_tools_modal(ctx));
-        let _ = manager_frame(&ctx, vec![], |ctx| app.machine_tools_modal(ctx));
+        let output = manager_frame(&ctx, vec![], |ctx| app.machine_tools_modal(ctx));
+        pointer_click(&ctx, named_buttons(&output, &cancel)[0].0.center(), |ctx| {
+            app.machine_tools_modal(ctx)
+        });
         assert!(app.machine_ui.macro_remove_pending.is_none(), "{locale:?}");
         assert_eq!(app.machine_ui.preferences.macros, before.macros);
         // Escape leaves the question first and keeps the window open.
-        pointer_click(&ctx, target, |ctx| app.machine_tools_modal(ctx));
+        ask(&mut app);
         let _ = manager_frame(&ctx, vec![], |ctx| app.machine_tools_modal(ctx));
         let escape = egui::Event::Key {
             key: egui::Key::Escape,
@@ -1152,7 +1137,7 @@ fn macro_bin_click_removes_only_that_macro_and_runs_nothing() {
         assert!(app.machine_ui.tools_open);
         assert_eq!(std::fs::read(&path).unwrap(), stored);
         // Only the explicit Delete removes.
-        pointer_click(&ctx, target, |ctx| app.machine_tools_modal(ctx));
+        ask(&mut app);
         let _ = manager_frame(&ctx, vec![], |ctx| app.machine_tools_modal(ctx));
         let output = manager_frame(&ctx, vec![], |ctx| app.machine_tools_modal(ctx));
         assert_eq!(named_buttons(&output, &cancel).len(), 1);
@@ -1182,7 +1167,7 @@ fn macro_bin_click_removes_only_that_macro_and_runs_nothing() {
         assert_eq!(after.state, machine.state);
         assert_eq!(app.doc, doc);
         let output = manager_frame(&ctx, vec![], |ctx| app.machine_tools_modal(ctx));
-        assert_eq!(named_buttons(&output, &label).len(), 2);
+        assert_eq!(named_buttons(&output, "…").len(), 2);
         std::fs::remove_file(path).unwrap();
     }
 }
@@ -4525,4 +4510,57 @@ fn console832_pause_resume_stop_keep_their_slots_and_dispatch_in_both_views() {
         assert_eq!(app.doc, doc);
         assert_eq!(app.machine_ui.tools_open, console);
     }
+}
+
+#[test]
+fn macro_833_dragging_names_reorders_without_execution() {
+    let (mut app, ctx) = fixture();
+    let dir = tempfile::tempdir().unwrap();
+    app.machine_ui.preferences_store = MachinePreferencesStore::new(dir.path().join("prefs.json"));
+    let p = &mut app.machine_ui.preferences;
+    p.macros = ["First", "Second"]
+        .iter()
+        .map(|name| CommandMacro {
+            id: name.to_string(),
+            name: name.to_string(),
+            source: "?".into(),
+        })
+        .collect();
+    assert!(app.open_macro_manager());
+    let frame =
+        |app: &mut Studio, events| manager_frame(&ctx, events, |ctx| app.machine_tools_modal(ctx));
+    let settle = |app: &mut Studio| {
+        for _ in 0..5 {
+            frame(app, vec![]);
+        }
+        frame(app, vec![])
+    };
+    let drag = |app: &mut Studio, from: Pos2, to: Pos2| {
+        let press = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            pressed,
+            button: egui::PointerButton::Primary,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(
+            app,
+            vec![egui::Event::PointerMoved(from), press(from, true)],
+        );
+        frame(app, vec![egui::Event::PointerMoved(from.lerp(to, 0.5))]);
+        frame(app, vec![egui::Event::PointerMoved(to)]);
+        frame(app, vec![press(to, false)]);
+    };
+    let output = settle(&mut app);
+    let at = |s| painted_text(&output, s).unwrap().0.center();
+    drag(&mut app, at("First"), at("Second"));
+    assert_eq!(app.machine_ui.preferences.macros[0].name, "Second");
+    assert_eq!(
+        app.machine_ui.preferences_store.load().unwrap(),
+        app.machine_ui.preferences
+    );
+    assert!(app.machine_ui.operation_review.is_none());
+    assert_eq!(
+        app.machine_ui.runtime.as_mut().unwrap().poll().state,
+        RuntimeState::Ready
+    );
 }

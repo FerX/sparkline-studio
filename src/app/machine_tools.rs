@@ -2,10 +2,6 @@
 use super::*;
 use crate::machine::MacroClass;
 
-/// The saved list keeps at least this height; a window too short for it scrolls
-/// as a whole instead.
-const MACRO_LIST_MIN_HEIGHT: f32 = 120.;
-
 impl Studio {
     pub(in crate::app) fn machine_tools_buttons(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let width = ((ui.available_width() - ui.spacing().item_spacing.x) / 2.).max(1.);
@@ -95,6 +91,7 @@ impl Studio {
     pub(in crate::app) fn show_macro_save_refusal(&mut self) -> bool {
         self.machine_ui.macro_name = "Diagnostic draft".into();
         self.machine_ui.macro_source = "M3 S100".into();
+        self.machine_ui.library.editing = true;
         let refusal = crate::machine::classify_macro(&self.machine_ui.macro_source).err();
         let refused = refusal.is_some();
         if let Some(error) = refusal {
@@ -103,8 +100,46 @@ impl Studio {
         refused
     }
 
-    /// Open the confirmation of a program macro; the machine receives nothing
-    /// until it is confirmed there. Without an active device nothing happens.
+    /// Use the same typed operations as the Console. Programs still require review.
+    pub(super) fn run_saved_macro(&mut self, ctx: &egui::Context, entry: CommandMacro) {
+        if self.machine_busy() || self.console_session().is_none() {
+            return;
+        }
+        match entry.validate() {
+            Ok(MacroClass::Status | MacroClass::Observation) => {
+                match self.machine_ui.runtime.as_mut() {
+                    Some(runtime) => match runtime.query(&entry.source) {
+                        Ok(()) => self.machine_ui.set_semantic_status(
+                            ctx,
+                            "machine.query_queued",
+                            &[("query", entry.source.trim().to_owned())],
+                        ),
+                        Err(error) => self.machine_ui.status = error,
+                    },
+                    None => {
+                        self.machine_ui
+                            .set_semantic_status(ctx, "machine.console_unavailable", &[])
+                    }
+                }
+            }
+            Ok(MacroClass::LaserOff | MacroClass::ReviewedXyProgram) => {
+                if let Some(action) = crate::machine::macro_origin(entry.source.trim()) {
+                    let outcome = self.origin_position_guard().and_then(|guard| {
+                        let runtime = self.machine_ui.runtime.as_mut().unwrap();
+                        let admission = runtime.origin_admission(&guard.profile)?;
+                        runtime.change_origin(action, admission)
+                    });
+                    match outcome {
+                        Ok(()) => self.invalidate_daily_preview(),
+                        Err(error) => self.machine_ui.status = error,
+                    }
+                } else {
+                    self.open_macro_review(ctx, &entry);
+                }
+            }
+            Err(error) => self.machine_ui.status = error,
+        }
+    }
     fn open_macro_review(&mut self, ctx: &egui::Context, entry: &CommandMacro) {
         let mut bytes = entry.source.as_bytes().to_vec();
         if !bytes.ends_with(b"\n") {
@@ -135,6 +170,7 @@ impl Studio {
                         position_guard: None,
                         frame_guard: None,
                     });
+                    self.machine_ui.library.reviewing = true;
                     self.machine_ui.tools_open = false;
                 }
             }
@@ -143,6 +179,10 @@ impl Studio {
     }
 
     pub(in crate::app) fn machine_tools_modal(&mut self, ctx: &egui::Context) {
+        if self.machine_ui.library.reviewing && self.machine_ui.operation_review.is_none() {
+            self.machine_ui.library.reviewing = false;
+            self.open_machine_tool(MachineToolsTab::Macros);
+        }
         if !self.machine_ui.tools_open {
             return;
         }
@@ -170,13 +210,16 @@ impl Studio {
             super::super::form_controls::dialog_frame(ctx).fill(super::super::ui::panel_fill(ctx)),
         );
         let response = super::super::form_controls::named_modal(ctx, modal, &title, |ui| {
-            let console = self.machine_ui.tools_tab == MachineToolsTab::Console;
+            let console = matches!(
+                self.machine_ui.tools_tab,
+                MachineToolsTab::Console | MachineToolsTab::Macros
+            );
             let max_width = if console { 638. } else { 620. };
             ui.set_width((ctx.screen_rect().width() - 64.).clamp(260., max_width));
             let height = if console {
                 ui.spacing_mut().item_spacing = Vec2::new(8., 7.);
                 ui.spacing_mut().interact_size.y = 28.;
-                self.console_header(ui, ctx, &title);
+                self.console_header(ui, ctx);
                 let reserve = if ui.available_width() < 440. {
                     221.
                 } else {
@@ -226,7 +269,7 @@ impl Studio {
                         data.insert_temp(egui::Id::new("machine-tool-close-462"), button.rect)
                     });
                     close = button.clicked();
-                    if console {
+                    if console && !macros {
                         if let Some(profile) = self.machine_ui.active() {
                             let name = if profile.serial_port == "virtual://grbl" {
                                 localization::text(ctx, "devices.virtual_grbl")
@@ -245,13 +288,18 @@ impl Studio {
                         }
                     }
                     if macros {
-                        // The outcome of Save and Run stays in view beside Close,
-                        // outside everything that scrolls.
-                        let beside = egui::Layout::left_to_right(egui::Align::Center);
-                        ui.with_layout(beside, |ui| {
-                            ui.add_enabled_ui(!self.machine_busy(), |ui| {
-                                self.machine_ui.machine_status_wrapped(ui, ctx)
-                            });
+                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                            let key = if self.machine_ui.library.editing {
+                                "library.draft"
+                            } else {
+                                "library.hint"
+                            };
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(localization::text(ctx, key)).weak(),
+                                )
+                                .truncate(),
+                            );
                         });
                     }
                 },
@@ -265,6 +313,7 @@ impl Studio {
             )
         });
         if close || response.should_close() {
+            self.machine_ui.library.active = None;
             self.machine_ui.console.pending = None;
             self.machine_ui.macro_remove_pending = None;
             self.machine_ui.tools_open = false;
@@ -318,264 +367,7 @@ impl Studio {
             self.console_log(ui, ctx, viewport_height, content_top);
         }
         if self.machine_ui.tools_tab == MachineToolsTab::Macros {
-            ui.label(super::super::typography::emphasis(
-                ui,
-                localization::text(ctx, "ui_review.macro_editor"),
-            ));
-            ui.label(localization::text(ctx, "machine.macros_help"));
-            let name = ui.label(localization::text(ctx, "machine.macro_name"));
-            ui.add(
-                egui::TextEdit::singleline(&mut self.machine_ui.macro_name)
-                    .desired_width(f32::INFINITY),
-            )
-            .labelled_by(name.id);
-            let commands = ui.label(localization::text(ctx, "machine.reviewed_commands"));
-            super::super::form_controls::bounded_multiline(
-                ui,
-                "machine-macro-source-scroll",
-                130.,
-                egui::TextEdit::multiline(&mut self.machine_ui.macro_source)
-                    .desired_rows(5)
-                    .desired_width(f32::INFINITY),
-            )
-            .labelled_by(commands.id);
-            if ui
-                .button(localization::text(ctx, "machine.save_macro"))
-                .clicked()
-            {
-                let entry = CommandMacro {
-                    id: format!(
-                        "macro-{}",
-                        std::time::SystemTime::now()
-                            .duration_since(std::time::UNIX_EPOCH)
-                            .unwrap_or_default()
-                            .as_millis()
-                    ),
-                    name: self.machine_ui.macro_name.trim().to_owned(),
-                    source: self.machine_ui.macro_source.clone(),
-                };
-                match entry.validate() {
-                    Ok(_) => {
-                        let mut next = self.machine_ui.preferences.clone();
-                        next.macros.push(entry);
-                        match self.machine_ui.preferences_store.save(&next) {
-                            Ok(()) => {
-                                self.machine_ui.preferences = next;
-                                self.machine_ui.macro_name.clear();
-                                self.machine_ui.set_semantic_status(
-                                    ctx,
-                                    "machine.macro_saved",
-                                    &[],
-                                );
-                            }
-                            Err(error) => self.machine_ui.status = error,
-                        }
-                    }
-                    Err(error) => self.machine_ui.status = error,
-                }
-            }
-            ui.add_space(8.0);
-            ui.separator();
-            ui.label(super::super::typography::emphasis(
-                ui,
-                localization::text(ctx, "ui_review.saved_macros"),
-            ));
-            let entries = self.machine_ui.preferences.macros.clone();
-            if entries.is_empty() {
-                ui.weak(localization::text(ctx, "machine.macros_empty"));
-            }
-            let mut remove = None;
-            let remove_label = localization::text(ctx, "machine.remove_saved_macro");
-            // The saved list is the one scrolling part: it takes the height the
-            // editor above leaves, so the editor stays in view while browsing.
-            let used = ui.next_widget_position().y - content_top;
-            let list_height =
-                (viewport_height - used - ui.spacing().item_spacing.y).max(MACRO_LIST_MIN_HEIGHT);
-            egui::ScrollArea::vertical()
-                .id_salt("saved-macro-catalog")
-                .max_height(list_height)
-                .min_scrolled_height(list_height)
-                .auto_shrink([false, true])
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 5.;
-                    for entry in entries {
-                        let id = ui.make_persistent_id(("macro-details", &entry.id));
-                        let mut details =
-                            egui::collapsing_header::CollapsingState::load_with_default_open(
-                                ui.ctx(),
-                                id,
-                                false,
-                            );
-                        let confirming =
-                            self.machine_ui.macro_remove_pending.as_deref() == Some(&entry.id);
-                        let stacked = ui.available_width() < 400.;
-                        if stacked {
-                            ui.add(egui::Label::new(&entry.name).truncate())
-                                .on_hover_text(&entry.name);
-                        }
-                        let row = Vec2::new(ui.available_width(), 32.);
-                        let centred = egui::Layout::left_to_right(egui::Align::Center);
-                        ui.allocate_ui_with_layout(row, centred, |ui| {
-                            // Removal is immediate and permanent, so the bin
-                            // asks first, in the same row.
-                            if confirming {
-                                let warning =
-                                    localization::text(ctx, "machine.confirm_remove_macro");
-                                let room = (ui.available_width() - 172.).max(40.);
-                                ui.allocate_ui_with_layout(Vec2::new(room, 32.), centred, |ui| {
-                                    ui.add(
-                                        egui::Label::new(
-                                            egui::RichText::new(&warning)
-                                                .color(ui.visuals().warn_fg_color),
-                                        )
-                                        .wrap(),
-                                    );
-                                    if !stacked {
-                                        ui.add(egui::Label::new(&entry.name).truncate())
-                                            .on_hover_text(&entry.name);
-                                    }
-                                });
-                                let trailing = egui::Layout::right_to_left(egui::Align::Center);
-                                ui.with_layout(trailing, |ui| {
-                                    // Cancel sits where the bin was: a second
-                                    // click in place never deletes.
-                                    if ui
-                                        .button(localization::text(ctx, "settings_cancel"))
-                                        .clicked()
-                                    {
-                                        self.machine_ui.macro_remove_pending = None;
-                                    }
-                                    if ui
-                                        .button(localization::text(
-                                            ctx,
-                                            "machine.remove_macro_confirmed",
-                                        ))
-                                        .clicked()
-                                    {
-                                        self.machine_ui.macro_remove_pending = None;
-                                        remove = Some(entry.id.clone());
-                                    }
-                                });
-                                return;
-                            }
-                            let hint = localization::text(ctx, "machine.macro_details");
-                            let toggle = details.show_toggle_button(
-                                ui,
-                                egui::collapsing_header::paint_default_icon,
-                            );
-                            if !details.is_open() {
-                                toggle.clone().on_hover_text(&hint);
-                            }
-                            toggle.ctx.accesskit_node_builder(toggle.id, |node| {
-                                node.set_role(egui::accesskit::Role::Button);
-                                node.set_label(format!("{hint} · {}", entry.name));
-                                node.set_expanded(details.is_open());
-                            });
-                            if !stacked {
-                                let width = (ui.available_width() - 286.).max(60.);
-                                ui.allocate_ui_with_layout(Vec2::new(width, 32.), centred, |ui| {
-                                    ui.set_min_width(width);
-                                    if ui
-                                        .add(
-                                            egui::Label::new(&entry.name)
-                                                .truncate()
-                                                .sense(egui::Sense::click()),
-                                        )
-                                        .on_hover_text(&entry.name)
-                                        .clicked()
-                                    {
-                                        details.toggle(ui);
-                                    }
-                                });
-                            }
-                            if ui
-                                .button(localization::text(ctx, "machine.load_macro"))
-                                .clicked()
-                            {
-                                self.machine_ui.macro_name = entry.name.clone();
-                                self.machine_ui.macro_source = entry.source.clone();
-                            }
-                            if ui
-                                .button(localization::text(ctx, "machine.run_macro"))
-                                .clicked()
-                            {
-                                match entry.validate() {
-                                    Ok(MacroClass::Status | MacroClass::Observation) => {
-                                        match self.machine_ui.runtime.as_mut() {
-                                            Some(runtime) => match runtime.query(&entry.source) {
-                                                Ok(()) => self.machine_ui.set_semantic_status(
-                                                    ctx,
-                                                    "machine.query_queued",
-                                                    &[("query", entry.source.trim().to_owned())],
-                                                ),
-                                                Err(error) => self.machine_ui.status = error,
-                                            },
-                                            None => self.machine_ui.set_semantic_status(
-                                                ctx,
-                                                "machine.console_unavailable",
-                                                &[],
-                                            ),
-                                        }
-                                    }
-                                    Ok(MacroClass::LaserOff | MacroClass::ReviewedXyProgram) => {
-                                        if let Some(action) =
-                                            crate::machine::macro_origin(entry.source.trim())
-                                        {
-                                            let outcome =
-                                                self.origin_position_guard().and_then(|guard| {
-                                                    let runtime =
-                                                        self.machine_ui.runtime.as_mut().unwrap();
-                                                    let admission =
-                                                        runtime.origin_admission(&guard.profile)?;
-                                                    runtime.change_origin(action, admission)
-                                                });
-                                            match outcome {
-                                                Ok(()) => self.invalidate_daily_preview(),
-                                                Err(error) => self.machine_ui.status = error,
-                                            }
-                                        } else {
-                                            self.open_macro_review(ctx, &entry);
-                                        }
-                                    }
-                                    Err(error) => self.machine_ui.status = error,
-                                }
-                            }
-                            // The same bin that removes a saved position, at the
-                            // far end of the row, away from Load and Run.
-                            let trailing = egui::Layout::right_to_left(egui::Align::Center);
-                            ui.with_layout(trailing, |ui| {
-                                if icons::compact_button(ui, "delete", &remove_label, true)
-                                    .clicked()
-                                {
-                                    self.machine_ui.macro_remove_pending = Some(entry.id.clone());
-                                }
-                            });
-                        });
-                        details.show_body_unindented(ui, |ui| {
-                            egui::ScrollArea::vertical()
-                                .id_salt(("saved-macro-source", &entry.id))
-                                .max_height(100.)
-                                .auto_shrink([false, true])
-                                .show(ui, |ui| {
-                                    ui.add(
-                                        egui::Label::new(
-                                            egui::RichText::new(&entry.source).monospace(),
-                                        )
-                                        .selectable(true)
-                                        .wrap(),
-                                    );
-                                });
-                        });
-                    }
-                });
-            if let Some(id) = remove {
-                let mut next = self.machine_ui.preferences.clone();
-                next.macros.retain(|entry| entry.id != id);
-                match self.machine_ui.preferences_store.save(&next) {
-                    Ok(()) => self.machine_ui.preferences = next,
-                    Err(error) => self.machine_ui.status = error,
-                }
-            }
+            self.macro_library(ui, ctx, viewport_height);
         }
         if self.machine_ui.tools_tab == MachineToolsTab::Diagnostics {
             self.machine_ui.compatibility_tools(ui, ctx);

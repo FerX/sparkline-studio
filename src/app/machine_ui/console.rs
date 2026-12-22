@@ -238,7 +238,7 @@ impl Studio {
         }
     }
 
-    pub(super) fn console_header(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, title: &str) {
+    pub(super) fn console_header(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let available = self.console_session().is_some();
         let enabled = self.console_unlocked();
         // Keep the action row stationary when the session toggle disappears.
@@ -247,7 +247,36 @@ impl Studio {
             egui::Layout::left_to_right(egui::Align::Center),
             |ui| {
                 ui.set_min_height(32.);
-                ui.heading(title);
+                for (tab, key) in [
+                    (MachineToolsTab::Console, "connection.console"),
+                    (MachineToolsTab::Macros, "machine.macros"),
+                ] {
+                    if ui
+                        .add_sized(
+                            [100., 30.],
+                            egui::Button::new(egui::RichText::new(tr(ctx, key)).strong())
+                                .selected(self.machine_ui.tools_tab == tab),
+                        )
+                        .clicked()
+                        && self.machine_ui.tools_tab != tab
+                    {
+                        self.machine_ui.console.pending = None;
+                        self.open_machine_tool(tab);
+                    }
+                }
+                if self.machine_ui.tools_tab == MachineToolsTab::Macros {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if let Some(profile) = self.machine_ui.active() {
+                            let name = if profile.serial_port == "virtual://grbl" {
+                                tr(ctx, "devices.virtual_grbl")
+                            } else {
+                                profile.name.clone()
+                            };
+                            ui.add(egui::Label::new(egui::RichText::new(name).weak()).truncate());
+                        }
+                    });
+                    return;
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let key = if enabled {
                         "console.lock"
@@ -347,6 +376,9 @@ impl Studio {
 
     pub(super) fn macro_draft_available(&self, line: &str) -> bool {
         let m = &self.machine_ui;
+        if m.library.editing {
+            return false;
+        }
         m.macro_source == line
             || (m.macro_name.is_empty()
                 && (m.macro_source.is_empty()
@@ -459,6 +491,7 @@ impl Studio {
             ))
             .clicked()
         {
+            self.machine_ui.library.editing = true;
             self.machine_ui.macro_source = line.to_owned();
             self.open_machine_tool(MachineToolsTab::Macros);
         }
@@ -542,7 +575,8 @@ impl Studio {
         ctx: &egui::Context,
         viewport_height: f32,
         top: f32,
-    ) {
+    ) -> bool {
+        let mut collapse = false;
         let records = self
             .machine_ui
             .runtime
@@ -550,7 +584,13 @@ impl Studio {
             .map(|r| r.status().console_records.clone())
             .unwrap_or_default();
         ui.horizontal_wrapped(|ui| {
-            ui.strong(tr(ctx, "console.log"));
+            if self.machine_ui.tools_tab == MachineToolsTab::Macros {
+                collapse = ui
+                    .button(format!("−  {}", tr(ctx, "console.log")))
+                    .clicked();
+            } else {
+                ui.strong(tr(ctx, "console.log"));
+            }
             if let Some(query) = self.machine_ui.last_query_request.as_ref() {
                 ui.label(
                     egui::RichText::new(query)
@@ -563,7 +603,7 @@ impl Studio {
                     &[("query", query.clone())],
                 ));
             }
-            ui.add_space((ui.available_width() - 329.).max(0.));
+            ui.add_space((ui.available_width() - 365.).max(0.));
             ui.checkbox(
                 &mut self.machine_ui.console.show_all,
                 tr(ctx, "console.all"),
@@ -646,6 +686,7 @@ impl Studio {
         ctx.data_mut(|d| d.insert_temp(egui::Id::new("console832-log"), log.response.rect));
         #[cfg(not(test))]
         let _ = log;
+        collapse
     }
 }
 

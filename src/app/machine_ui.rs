@@ -42,6 +42,7 @@ mod connection_report;
 mod connection_surface;
 mod diagnostics;
 mod job_setup;
+mod library;
 #[path = "machine_parking.rs"]
 mod parking;
 #[path = "machine_position_surface.rs"]
@@ -357,6 +358,7 @@ pub(super) struct MachineUi {
     park_after_home: Option<parking::PendingPark>,
     macro_name: String,
     macro_source: String,
+    library: library::LibraryUi,
     /// Saved macro whose bin was pressed and still awaits confirmation.
     pub(super) macro_remove_pending: Option<String>,
     console_input: String,
@@ -404,12 +406,6 @@ impl MachineUi {
                     | RuntimeState::NotReady
             )
         })
-    }
-    /// The status line whole, on as many lines as its text needs, in a row the
-    /// caller owns.
-    pub(super) fn machine_status_wrapped(&self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        let status = self.status_presentation(ctx);
-        super::machine_status::footer(ui, &status, self.status_is_failure());
     }
     fn bed_blocked(&self) -> bool {
         self.runtime.as_ref().is_some_and(|rt| {
@@ -672,6 +668,7 @@ impl MachineUi {
             park_after_home: None,
             macro_name: String::new(),
             macro_source: MACRO_EXAMPLE.into(),
+            library: Default::default(),
             macro_remove_pending: None,
             console_input: "$G".into(),
             console: Default::default(),
