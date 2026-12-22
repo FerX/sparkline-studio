@@ -1,4 +1,5 @@
 //! A single initial attempt, independent of the detailed opt-in diagnostic log.
+mod guide;
 use super::*;
 use crate::{
     diagnostics::{connection::Draft, report::ExportJob},
@@ -152,6 +153,8 @@ fn mute_path(path: &std::path::Path, profile: &str, firmware: &str) -> PathBuf {
     path.with_extension(format!("compat-{hash:x}.muted"))
 }
 struct Failure {
+    probe_available: Option<ConnectionCapture>,
+    guide: guide::Guide,
     partial: bool,
     profile: MachineProfile,
     label: String,
@@ -186,6 +189,13 @@ impl Reports {
         self.capture = Some(capture.clone());
         capture
     }
+    pub(super) fn begin_probe(&mut self) -> Option<ConnectionCapture> {
+        let capture = self.last.as_mut()?.probe_available.take()?;
+        self.capture = Some(capture.clone());
+        self.open = false;
+        self.suggest = false;
+        Some(capture)
+    }
     pub(super) fn partial(&self) -> bool {
         self.last.as_ref().is_some_and(|last| last.partial)
     }
@@ -203,6 +213,15 @@ impl Reports {
         let Some(capture) = self.capture.take() else {
             return;
         };
+        let probe = capture.is_probe();
+        let problem = problem.or_else(|| {
+            probe.then(|| Problem {
+                code: "interrupted",
+                phase: Some(ObservationKind::Build),
+                prompt: Prompt::Manual,
+                label: String::new(),
+            })
+        });
         let Some(problem) = problem else {
             self.timeout = None;
             return;
@@ -239,7 +258,34 @@ impl Reports {
         if command.is_some() {
             draft.attach(capture.technical());
         }
+        let mut guide = guide::Guide::default();
+        if probe {
+            self.suggest = true;
+            let complete = capture
+                .snapshot()
+                .is_some_and(|s| s.outcome == "read_only_complete");
+            guide.read = Some(complete);
+            draft.annotate(
+                "result",
+                if complete {
+                    "read_only_complete"
+                } else {
+                    "interrupted"
+                },
+            );
+            if let Some(old) = self.last.take().filter(|l| &l.profile == profile) {
+                draft.brand = old.draft.brand;
+                draft.model = old.draft.model;
+                draft.notes = old.draft.notes;
+            }
+        }
         self.last = Some(Failure {
+            probe_available: if !probe && problem.code == "missing_capacity" {
+                capture.read_only_probe()
+            } else {
+                None
+            },
+            guide,
             partial,
             profile: profile.clone(),
             label,
@@ -358,6 +404,27 @@ impl Studio {
             && self.machine_ui.start_job.is_none()
             && self.machine_ui.load_error.is_none()
             && self.machine_ui.reports.available(self.machine_ui.active());
+        let jog = if partial
+            && self.machine_execution_ready()
+            && self.machine_ui.reports.available(self.machine_ui.active())
+        {
+            self.position_guard().ok().and_then(|g| {
+                crate::machine::build_incremental_jog(
+                    &g.profile,
+                    g.current,
+                    g.profile.origin.map_vector([1., 0.]),
+                    self.machine_ui.jog_feed_mm_min.min(300.),
+                )
+                .ok()
+            })
+        } else {
+            None
+        };
+        let runtime = self
+            .machine_ui
+            .runtime
+            .as_mut()
+            .filter(|r| !r.disconnect_requested());
         let reports = &mut self.machine_ui.reports;
         let Some(last) = reports.last.as_mut() else {
             reports.open = false;
@@ -367,22 +434,42 @@ impl Studio {
             reports.job = None;
             last.result = Some(result);
         }
-        let busy = reports.job.is_some();
+        let busy = reports.job.is_some() || last.guide.busy();
+        let mut probe = false;
         let text = |key| localization::text(ctx, key);
-        let title = text(if partial {
-            "connection_report.partial"
-        } else {
-            "connection_report.title"
-        });
+        let title = text(
+            if last.guide.read.is_some() || last.probe_available.is_some() {
+                "guide.title"
+            } else if partial {
+                "connection_report.partial"
+            } else {
+                "connection_report.title"
+            },
+        );
         let mut retry = false;
         let modal =
             form_controls::named_dialog(ctx, egui::Id::new("connection-report"), &title, |ui| {
                 ui.set_width((ctx.screen_rect().width() - 56.).clamp(270., 560.));
                 ui.heading(&title);
                 ui.add_space(6.);
+                let top = ui.cursor().min.y;
+                if last.probe_available.is_some() {
+                    ui.label(text("guide.intro"));
+                    probe = ui
+                        .add_enabled(can_retry && !busy, egui::Button::new(text("guide.probe")))
+                        .clicked();
+                }
+                if reports.job.is_none() {
+                    last.guide
+                        .header(ui, &mut last.draft, runtime, jog, partial);
+                }
+                let busy = busy || last.guide.busy();
                 egui::ScrollArea::vertical()
                     .id_salt("connection-report-body")
-                    .max_height((ctx.screen_rect().height() - 162.).clamp(110., 550.))
+                    .max_height(
+                        (ctx.screen_rect().height() - 162. - (ui.cursor().min.y - top))
+                            .clamp(110., 550.),
+                    )
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.horizontal_wrapped(|ui| {
@@ -399,11 +486,16 @@ impl Studio {
                             }
                         });
                         ui.separator();
-                        ui.label(text(if partial {
-                            "connection_report.advice"
-                        } else {
-                            "connection_report.help"
-                        }));
+                        ui.label(text(
+                            if last.guide.read.is_some()
+                                || last.probe_available.is_some()
+                                || partial
+                            {
+                                "guide.help"
+                            } else {
+                                "connection_report.help"
+                            },
+                        ));
                         ui.add_space(4.);
                         ui.add_enabled_ui(!busy, |ui| {
                             let draft = &mut last.draft;
@@ -436,9 +528,13 @@ impl Studio {
                                 .changed();
                             if changed {
                                 last.result = None;
+                                last.guide.reset_preview();
                             }
                         });
                         ui.add_space(4.);
+                        if reports.job.is_none() {
+                            last.guide.send_panel(ui, &last.draft);
+                        }
                         ui.label(text("connection_report.summary"));
                         ui.collapsing(text("connection_report.details"), |ui| {
                             egui::ScrollArea::both()
@@ -505,7 +601,7 @@ impl Studio {
                     footer.actions_with_text(
                         ui,
                         !busy,
-                        &text(if partial {
+                        &text(if partial && !last.guide.unconfirmed() {
                             "connection_report.continue"
                         } else {
                             "close"
@@ -514,7 +610,22 @@ impl Studio {
                     )
                 })
             });
+        if last.guide.busy() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(50));
+            return;
+        }
+        if probe && can_retry {
+            self.machine_ui.retire_ended_connection();
+            if self.machine_ui.runtime.is_none()
+                && self.machine_ui.reports.available(self.machine_ui.active())
+            {
+                self.connect_selected(ctx, true);
+            }
+            return;
+        }
         if modal.should_close() || modal.inner.cancel || retry {
+            last.guide.reset_preview();
+            last.guide.disarm();
             reports.open = false;
             if let Some(job) = reports.job.take() {
                 job.cancel();

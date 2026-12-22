@@ -606,6 +606,7 @@ enum OffsetRetry {
 
 #[derive(Clone, Debug)]
 pub(crate) struct ObservationSession {
+    pub(super) guided_read: Option<(String, String)>,
     machine_notice: bool,
     vendor_notice: Option<String>,
     pub(super) diagnostic_cursor: Option<std::sync::Arc<std::sync::atomic::AtomicUsize>>,
@@ -718,6 +719,7 @@ impl PoweredObservationSession {
 impl ObservationSession {
     pub(crate) fn initial() -> Self {
         Self {
+            guided_read: None,
             vendor_notice: None,
             machine_notice: false,
             diagnostic_cursor: None,
@@ -1535,6 +1537,24 @@ impl ObservationSession {
                 if self.version.is_none() {
                     return Err("$I did not return both [VER:] and [OPT:]".into());
                 }
+                if let Some((version, flags)) = &self.guided_read {
+                    // A second, explicitly requested read must never upgrade a controller.
+                    if self.creality_build.is_some()
+                        || self.extended_build.is_some()
+                        || self.extended_banner.is_some()
+                        || self.startup_home_reported
+                        || options != flags
+                        || self.version.as_ref() != Some(version)
+                        || options.len() > 32
+                        || options.is_empty()
+                        || !options.bytes().all(|b| b.is_ascii_alphabetic())
+                        || !self.version.as_deref().is_some_and(probe_version)
+                    {
+                        return Err("Unexpected identity during read-only diagnostics".into());
+                    }
+                    self.begin_query(ObservationKind::Settings);
+                    return Ok(());
+                }
                 if self.fluidnc_laser {
                     validate_fluidnc_options(options)?;
                 } else {
@@ -1713,6 +1733,11 @@ impl ObservationSession {
         }
         if !self.is_complete() {
             return Err(ReadinessBlocker::Incomplete(self.current_kind()));
+        }
+        if self.guided_read.is_some() {
+            return Err(ReadinessBlocker::UnsupportedBuild {
+                observed: self.version.unwrap_or_default(),
+            });
         }
         if self.startup_locked && self.state.as_deref() != Some("Alarm") {
             return Err(ReadinessBlocker::NotIdle {
@@ -1919,6 +1944,20 @@ fn parse_banner(line: &str) -> Option<String> {
         .map(|(version, _)| version.to_owned())
 }
 
+pub(super) fn probe_version(value: &str) -> bool {
+    let Some((release, build)) = value
+        .split_once('.')
+        .and_then(|(major, rest)| (major == "1").then(|| rest.split_once('.')).flatten())
+    else {
+        return false;
+    };
+    release.len() == 2
+        && release.as_bytes()[0].is_ascii_digit()
+        && release.as_bytes()[1].is_ascii_lowercase()
+        && (1..=16).contains(&build.len())
+        && build.bytes().all(|b| b.is_ascii_digit())
+}
+
 fn validate_fluidnc_options(options: &str) -> Result<(), String> {
     if options.is_empty() || !options.bytes().all(|byte| byte.is_ascii_alphabetic()) {
         return Err("FluidNC requires a flags-only OPT record".into());
@@ -2093,6 +2132,36 @@ mod tests {
             .contains(&ReadinessBlocker::LaserModeDisabled));
     }
 
+    #[test]
+    fn guided836_reads_only_and_never_qualifies() {
+        let mut s = ObservationSession::initial();
+        s.guided_read = Some(("1.3a.202506201830".into(), "PHBW".into()));
+        s.feed(b"Grbl 1.1h ['$' for help]\r\n");
+        for (command, reply) in [
+            ("$I\n", "[VER:1.3a.202506201830:]\r\n[OPT:PHBW]\r\nok\r\n"),
+            ("$$\n", "$13=0\n$22=1\n$30=1000\n$31=0\n$32=1\nok\n"),
+            ("$G\n", "[GC:G0 G54 G17 G21 G90 G94 M5 M9 T0 F0 S0]\nok\n"),
+            ("$#\n", "[G54:0,0,0]\n[G92:0,0,0]\n[TLO:0]\nok\n"),
+            ("?", "<Idle|WPos:0,0,0|FS:0,0>\n"),
+        ] {
+            assert_eq!(
+                s.next_write(),
+                Some(command.as_bytes()),
+                "{:?}",
+                s.failure()
+            );
+            s.written(command.len()).unwrap();
+            for byte in reply.as_bytes() {
+                s.feed(&[*byte]);
+            }
+        }
+        assert!(s.is_complete());
+        assert!(s.next_write().is_none());
+        assert!(matches!(
+            s.finish(1, 0),
+            Err(ReadinessBlocker::UnsupportedBuild { .. })
+        ));
+    }
     fn compatible() -> ObservationSession {
         drive(&[
             b"Grbl 1.1h ['$' for help]\r\n",
@@ -2515,5 +2584,25 @@ mod startup548_tests {
         let mut s = delayed();
         s.feed(b"ok\n");
         assert!(s.failure().is_some());
+    }
+}
+
+#[test]
+fn guided836_ambiguous_fault_or_different_controller_stops_probe() {
+    for reply in [
+        "[VER:1.3a.202506201831:]\n[OPT:PHBW]\nok\n",
+        "[VER:1.3a.202506201830:]\n[OPT:PHBW]\nALARM:1\nok\n",
+        "[VER:1.3a.202506201830:]\n[OPT:PHBW]\n[MSG:***]\nok\n",
+        "[VER:1.1h.20190101:]\n[OPT:V,15,128]\nok\n",
+        "[VER:foo:]\n[OPT:ABC]\nok\n",
+        "error:2\n",
+    ] {
+        let mut s = ObservationSession::initial();
+        s.guided_read = Some(("1.3a.202506201830".into(), "PHBW".into()));
+        s.probe_running_controller();
+        s.written(3).unwrap();
+        s.feed(reply.as_bytes());
+        assert!(s.failure().is_some(), "{reply}");
+        assert!(s.next_write().is_none());
     }
 }

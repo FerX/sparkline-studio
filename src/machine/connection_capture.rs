@@ -36,7 +36,7 @@ struct State {
     mask: super::controller_text::FeedbackMask,
 }
 #[derive(Clone)]
-pub struct ConnectionCapture(Arc<Mutex<State>>);
+pub struct ConnectionCapture(Arc<Mutex<State>>, Option<(String, String)>);
 impl Default for ConnectionCapture {
     fn default() -> Self {
         Self::new()
@@ -44,25 +44,38 @@ impl Default for ConnectionCapture {
 }
 impl ConnectionCapture {
     pub fn new() -> Self {
-        Self(Arc::new(Mutex::new(State {
-            started: Instant::now(),
-            consumed: Default::default(),
-            trace: Default::default(),
-            mask: Default::default(),
-            snapshot: ConnectionSnapshot {
-                schema: 1,
-                transport: "serial",
-                started_unix_ms: SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_millis() as u64,
-                outcome: "observing".into(),
-                records: vec![],
-                captured_bytes: 0,
-                dropped_bytes: 0,
-                redacted_bytes: 0,
-            },
-        })))
+        Self(
+            Arc::new(Mutex::new(State {
+                started: Instant::now(),
+                consumed: Default::default(),
+                trace: Default::default(),
+                mask: Default::default(),
+                snapshot: ConnectionSnapshot {
+                    schema: 1,
+                    transport: "serial",
+                    started_unix_ms: SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_millis() as u64,
+                    outcome: "observing".into(),
+                    records: vec![],
+                    captured_bytes: 0,
+                    dropped_bytes: 0,
+                    redacted_bytes: 0,
+                },
+            })),
+            None,
+        )
+    }
+    pub(crate) fn read_only_probe(&self) -> Option<Self> {
+        let identity = self.0.lock().ok()?.trace.probe_identity()?;
+        Some(Self(Self::new().0, Some(identity)))
+    }
+    pub(super) fn expected_build(&self) -> Option<(String, String)> {
+        self.1.clone()
+    }
+    pub(crate) fn is_probe(&self) -> bool {
+        self.1.is_some()
     }
     pub(super) fn mark_simulator(&self) {
         if let Ok(mut state) = self.0.lock() {

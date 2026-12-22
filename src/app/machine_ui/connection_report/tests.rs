@@ -307,3 +307,32 @@ fn compat828_mute_only_this_profile_firmware_and_never_alarms() {
     click(&mut app, &ctx, "connection_report.mute_partial");
     assert!(!mute_path(&app.preferences_path, &profile.id, "build-a").exists());
 }
+
+#[test]
+fn guided836_probe_returns_to_report_without_promoting_or_losing_fields() {
+    let (mut app, ctx) = offline();
+    let profile = app.machine_ui.active().unwrap().clone();
+    let r = &mut app.machine_ui.reports;
+    r.begin(false)
+        .fixture("rx", b"[VER:1.3a.202506201830:]\r\n[OPT:PHBW]\r\n");
+    let problem = || {
+        Some(Problem {
+            code: "missing_capacity",
+            phase: Some(ObservationKind::Build),
+            prompt: Prompt::Once,
+            label: "test".into(),
+        })
+    };
+    r.finish(&profile, problem(), None);
+    r.last.as_mut().unwrap().draft.brand = "Synthetic".into();
+    assert!(r.last.as_ref().unwrap().probe_available.is_some());
+    let capture = r.begin_probe().unwrap();
+    assert!(capture.is_probe());
+    r.finish(&profile, problem(), None);
+    assert!(r.suggest);
+    let f = r.last.as_ref().unwrap();
+    assert_eq!(f.draft.brand, "Synthetic");
+    assert!(!f.partial && f.probe_available.is_none());
+    assert!(f.draft.summary().contains("interrupted"));
+    app.poll_connection_report(&ctx);
+}

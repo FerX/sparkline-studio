@@ -4,6 +4,7 @@ use crate::machine::{
     ConnectionSnapshot, ControllerDialect, FirmwareExpectation, MachineProfile, ObservationKind,
 };
 use serde::Serialize;
+pub(crate) mod submission;
 
 #[derive(Default, Serialize)]
 pub(crate) struct Draft {
@@ -173,4 +174,39 @@ fn summarize(trace: ConnectionSnapshot) -> serde_json::Value {
     first.extend(last);
     serde_json::json!({"bytes":trace.captured_bytes,"dropped_bytes":trace.dropped_bytes,"omitted_rows":omitted,
         "columns":["batch_ms","direction","kind","length"],"rows":first})
+}
+
+#[test]
+fn guided836_summary_has_no_raw_feedback_or_notes() {
+    let mut d = Draft {
+        notes: "private".into(),
+        ..Default::default()
+    };
+    d.diagnostics = serde_json::json!({"problem":"missing_capacity","transport":"serial","trace":{
+        "blocks":[[0,"tx","24"],[1,"tx","490a24240a3f"]],
+        "rx_text":"[VER:1.3a.202506201830:private]\r\n[OPT:PHBW]\r\n[MSG:private]\r\n$32=1\r\n$987=123\n$30=NaN\n"
+    }});
+    let body = d.summary();
+    assert!(!body.contains("private") && !body.contains("987") && !body.contains("NaN"));
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["steps"], serde_json::json!(["$I", "$$", "?"]));
+    assert_eq!(v["version"], "1.3a.202506201830");
+    assert_eq!(v["options"], "PHBW");
+    assert_eq!(v["settings"]["32"], 1.0);
+}
+
+#[test]
+fn guided836_keep_release_without_exposing_masked_suffix() {
+    let capture = crate::machine::ConnectionCapture::new();
+    capture.fixture("rx", b"[VER:1.3a.202506201830:]\r\n[OPT:PHBW]\r\n");
+    let mut d = Draft {
+        diagnostics: serde_json::json!({}),
+        ..Default::default()
+    };
+    d.attach(capture.technical());
+    assert!(!d.summary().contains("202506201830"));
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&d.summary()).unwrap()["version"],
+        "1.3a"
+    );
 }

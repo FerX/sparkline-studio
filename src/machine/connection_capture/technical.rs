@@ -28,6 +28,39 @@ impl Trace {
         }
     }
 
+    pub(super) fn probe_identity(&self) -> Option<(String, String)> {
+        if self.dropped != 0 {
+            return None;
+        }
+        let mut version = None;
+        let mut options = None;
+        for row in self.rx.split(|b| matches!(*b, b'\r' | b'\n')) {
+            let Ok(row) = std::str::from_utf8(row) else {
+                continue;
+            };
+            if let Some(v) = row
+                .strip_prefix("[VER:")
+                .and_then(|v| v.strip_suffix(']'))
+                .and_then(|v| v.split(':').next())
+            {
+                if !super::super::observation::probe_version(v)
+                    || version.replace(v.to_owned()).is_some()
+                {
+                    return None;
+                }
+            }
+            if let Some(v) = row.strip_prefix("[OPT:").and_then(|v| v.strip_suffix(']')) {
+                if v.is_empty()
+                    || v.len() > 32
+                    || !v.bytes().all(|b| b.is_ascii_alphabetic())
+                    || options.replace(v.to_owned()).is_some()
+                {
+                    return None;
+                }
+            }
+        }
+        Some((version?, options?))
+    }
     pub(super) fn export(&self) -> serde_json::Value {
         let mut rx = self.rx.clone();
         for line in rx.split_mut(|b| matches!(b, b'\r' | b'\n')) {

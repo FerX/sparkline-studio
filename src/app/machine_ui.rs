@@ -4076,7 +4076,7 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
             }
             return;
         }
-        self.connect_selected(ctx);
+        self.connect_selected(ctx, false);
     }
 
     fn disconnect_now(&mut self) {
@@ -4093,7 +4093,7 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
         }
     }
 
-    fn connect_selected(&mut self, ctx: &egui::Context) {
+    fn connect_selected(&mut self, ctx: &egui::Context, probe: bool) {
         let Some(profile) = self.machine_ui.active().cloned() else {
             return;
         };
@@ -4104,10 +4104,16 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
         }
         self.machine_ui.remember_port_identity(&profile);
         let capture = std::mem::take(&mut self.machine_ui.capture_next_connection);
-        let trace = self
-            .machine_ui
-            .reports
-            .begin(self.machine_ui.connection_test);
+        let trace = if probe {
+            let Some(trace) = self.machine_ui.reports.begin_probe() else {
+                return;
+            };
+            trace
+        } else {
+            self.machine_ui
+                .reports
+                .begin(self.machine_ui.connection_test)
+        };
         // Only the explicit detailed capture may enter a private feedback report.
         self.machine_ui.connection_capture = capture.then(|| trace.clone());
         let result = RuntimeHandle::connect_profile(

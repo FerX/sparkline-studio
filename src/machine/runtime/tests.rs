@@ -1017,6 +1017,7 @@ fn typed_jog_cancel_returns_fresh_idle_without_hold_reset_or_replay() {
         assert!(Instant::now() < deadline, "{}", runtime.status().message);
         thread::sleep(Duration::from_millis(2));
     }
+    let cancelled_id = runtime.status().jog_request.unwrap();
     runtime.cancel_jog().unwrap();
     runtime.cancel_jog().unwrap();
     loop {
@@ -1035,6 +1036,7 @@ fn typed_jog_cancel_returns_fresh_idle_without_hold_reset_or_replay() {
         ));
         thread::sleep(Duration::from_millis(2));
     }
+    assert!(!runtime.jog_completed(cancelled_id));
     let wire = written.lock().unwrap()[baseline..].to_vec();
     assert_eq!(wire.iter().filter(|&&b| b == 0x85).count(), 1);
     for byte in [b'!', b'~', 0x18] {
@@ -3333,4 +3335,74 @@ fn macro_g10_rejection_and_stop_never_release_the_next_segment() {
         assert!(!trace.contains("G10 L2 P1") && !trace.contains("G0 X99"));
         assert_eq!(trace.contains("G0 X12"), failed_line == 4);
     }
+}
+
+#[test]
+fn guided836_fragmented_probe_closes_and_never_admits_commands() {
+    struct Flags(Virtual);
+    impl MachineTransport for Flags {
+        fn write(&mut self, bytes: &[u8]) -> Result<usize, String> {
+            let n = self.0.write(bytes)?;
+            for row in &mut self.0.reads {
+                if row.starts_with(b"[VER:1.1h") {
+                    *row = b"[VER:1.3a.202506201830:]\r\n[OPT:PHBW]\r\n".to_vec();
+                }
+            }
+            Ok(n)
+        }
+        fn read(&mut self, bytes: &mut [u8]) -> Result<TransportPoll, String> {
+            self.0.read(&mut bytes[..1])
+        }
+    }
+    let original = crate::machine::ConnectionCapture::new();
+    original.fixture("rx", b"[VER:1.3a.202506201830:]\r\n[OPT:PHBW]\r\n");
+    let trace = original.read_only_probe().unwrap();
+    let mut runtime = RuntimeHandle::connect_factory_with_capture(
+        profile(),
+        || {
+            Ok(Flags(Virtual {
+                reads: VecDeque::new(),
+                written: vec![],
+                line: vec![],
+                partial: 1,
+            }))
+        },
+        Some(trace.clone()),
+        None,
+    )
+    .unwrap();
+    let status = wait_terminal(&mut runtime);
+    assert_eq!(status.state, RuntimeState::Error, "{status:?}");
+    assert!(status.observation.is_none() && status.coordinates.is_none());
+    let snapshot = trace.snapshot().unwrap();
+    assert_eq!(snapshot.outcome, "read_only_complete", "{status:?}");
+    let tx: String = snapshot
+        .records
+        .into_iter()
+        .filter(|r| r.direction == "tx")
+        .map(|r| r.bytes_hex)
+        .collect();
+    assert_eq!(tx, "24490a24240a24470a24230a3f");
+}
+
+#[test]
+fn guided836_result_survives_later_position_refresh_only_for_same_request() {
+    let profile = profile();
+    let mut r = RuntimeHandle::connect_virtual(profile.clone()).unwrap();
+    wait_origin_ready(&mut r, &profile);
+    let jog = super::super::build_incremental_jog(&profile, [0., 0.], [1., 0.], 300.).unwrap();
+    r.start_jog(&profile, jog).unwrap();
+    let id = r.status().jog_request.unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !matches!(r.poll().state, RuntimeState::Ready | RuntimeState::Complete) {
+        assert!(Instant::now() < deadline, "{:?}", r.status());
+        thread::sleep(Duration::from_millis(4));
+    }
+    // A later position update can replace the visible text and request number.
+    r.status.jog_request = None;
+    r.status.note("Idle position refreshed");
+    assert!(r.jog_completed(id));
+    assert!(!r.jog_completed(id + 1));
+    r.status.state = RuntimeState::Alarm;
+    assert!(!r.jog_completed(id));
 }

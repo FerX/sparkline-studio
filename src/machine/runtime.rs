@@ -284,6 +284,8 @@ enum Command {
 
 #[derive(Clone, Default)]
 struct WorkerControls {
+    // Successful jogs are correlated independently of subsequent status refreshes.
+    completed_jog: Arc<AtomicU64>,
     reference_generation: Arc<AtomicU64>,
     plane: plane::Plane,
     cancel_start: Arc<AtomicBool>,
@@ -636,6 +638,17 @@ impl RuntimeHandle {
         self.status
             .note("Rechecking controller before manual movement…");
         Ok(())
+    }
+    pub(crate) fn jog_completed(&self, request: u64) -> bool {
+        request != 0
+            && self.pending_jog.is_none()
+            && self.connection_alive()
+            && !self.disconnect_requested()
+            && matches!(
+                self.status.state,
+                RuntimeState::Ready | RuntimeState::Complete
+            )
+            && self.controls.completed_jog.load(Ordering::Acquire) == request
     }
     pub fn cancel_jog(&self) -> Result<(), String> {
         self.controls.require_admission()?;
@@ -1414,7 +1427,14 @@ fn worker<T: MachineTransport>(
     let (result, transport_failed) = {
         let mut observed =
             super::connection_capture::ObservationTransport::new(&mut transport, capture.clone());
-        let mut session = ObservationSession::for_profile(&profile);
+        let probe = capture.as_ref().filter(|c| c.is_probe());
+        let mut session = if let Some(c) = probe {
+            let mut session = ObservationSession::initial();
+            session.guided_read = c.expected_build();
+            session
+        } else {
+            ObservationSession::for_profile(&profile)
+        };
         session.diagnostic_cursor = capture.as_ref().and_then(super::ConnectionCapture::cursor);
         let result = drive_observation_for(
             session,
@@ -1423,10 +1443,28 @@ fn worker<T: MachineTransport>(
             connection_epoch,
             &clock,
             &controls,
-            ObservationPurpose::Initial(&publish_phase),
+            probe.map_or(
+                ObservationPurpose::Initial(&publish_phase),
+                ObservationPurpose::Probe,
+            ),
         );
         (result, observed.transport_failed)
     };
+    if capture
+        .as_ref()
+        .is_some_and(super::ConnectionCapture::is_probe)
+    {
+        // Never hand the transport to a ready, retry or recovery worker.
+        drop(transport);
+        send_observation_failure(
+            &events,
+            result.err().unwrap_or(ObservationFailure::Blocker(
+                ReadinessBlocker::StaleConnection,
+            )),
+            None,
+        );
+        return;
+    }
     if let Some(capture) = capture {
         capture.finish(if result.is_ok() {
             "observation_complete"
@@ -1624,6 +1662,7 @@ fn drive_observation<T: MachineTransport>(
 
 #[derive(Clone, Copy)]
 enum ObservationPurpose<'a> {
+    Probe(&'a super::ConnectionCapture),
     Parameters(&'a std::cell::RefCell<super::parameters::Values>),
     Initial(&'a dyn Fn(ObservationKind)),
     Recheck,
@@ -1779,6 +1818,9 @@ fn drive_observation_for<T: MachineTransport>(
             return Err(ObservationFailure::Blocker(failure.clone()));
         }
         if read_queue_empty && observation.is_complete() {
+            if let ObservationPurpose::Probe(capture) = purpose {
+                capture.finish("read_only_complete");
+            }
             if let ObservationPurpose::Parameters(values) = purpose {
                 values.replace(observation.parameter_values().clone());
             }
@@ -2309,6 +2351,10 @@ fn run<T: MachineTransport>(
                                         "Manual movement complete"
                                     },
                                     Some(observation.clone()),
+                                );
+                                controls.completed_jog.store(
+                                    if result.cancelled { 0 } else { request },
+                                    Ordering::Release,
                                 );
                                 completed.jog_request = Some(request);
                                 let _ = events.send(completed);

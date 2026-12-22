@@ -539,6 +539,13 @@ impl MachineTransport for VirtualController {
                                 "$#" => &[],
                                 #[cfg(debug_assertions)]
                                 "$I" if std::env::args().any(|arg| arg == "--automation-dir")
+                                    && std::env::var("SPARKLINE_VIRTUAL_NOVA").as_deref()
+                                        == Ok("flags-only") =>
+                                {
+                                    &["[VER:1.3a.202506201830:]", "[OPT:PHBW]"]
+                                }
+                                #[cfg(debug_assertions)]
+                                "$I" if std::env::args().any(|arg| arg == "--automation-dir")
                                     && std::env::var("SPARKLINE_VIRTUAL_COMPAT").as_deref()
                                         == Ok("board") =>
                                 {
