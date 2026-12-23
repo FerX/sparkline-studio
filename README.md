@@ -5,7 +5,7 @@
 
 English · [Italiano](README.it.md)
 
-**v0.2.0 Stable · Build 796** · Desktop CAD for laser cutting and engraving on macOS, Windows and Linux.
+**v0.3.0 · Build 838** · Desktop CAD for laser cutting and engraving on macOS, Windows and Linux.
 
 Draw or import artwork, design boxes, arrange parts with nesting and review the job
 preview. AI connections are optional. The drawing tools work offline.
@@ -16,14 +16,13 @@ processing settings before use.
 
 Try the [30-part nesting example](https://sparkline.studio/en/projects/#series) and preview the job with the built-in GRBL simulator, even without a laser. If SparkLine helps you, select **Star** on GitHub.
 
-**Before saving**, keep your original projects. Build 796 writes schema 40.
-Beta 783 cannot reopen these files.
+**Before saving**, keep your original projects. Older versions may be unable to reopen new files.
 
 Look below Curves for **Joinery** and **CAD construction**. Press **G** then
 **F** for a finger joint or **P** for a parallel line. F3 toggles snapping.
 Use **Measure → Object** for dimensions.
 
-[Release notes](https://github.com/FerX/sparkline-studio/releases/tag/v0.2.0) · [Exact build source](https://github.com/FerX/sparkline-studio/tree/v0.2.0)
+[Release notes](https://github.com/FerX/sparkline-studio/releases/tag/v0.3.0) · [Exact build source](https://github.com/FerX/sparkline-studio/tree/v0.3.0)
 
 ![Plywood layout with a clock face, lettering and vector shapes in SparkLine Studio](https://sparkline.studio/static/img/screens/en/light/main.jpg)
 
@@ -75,9 +74,7 @@ cargo +1.96.0-x86_64-pc-windows-gnu run --locked --target x86_64-pc-windows-gnu 
 
 The demo uses a temporary preferences file. For PDF import, scripting or
 dictation, build a [complete package](packaging/README.md) with its workers.
-Build 796 saves `.spark` files in container 5 with document
-schema 40. Beta 783 reads up to schema 39. Use **Save As** and keep the
-original if you need to reopen it in the beta.
+Use **Save As** to keep an original for older versions.
 
 ## License
 

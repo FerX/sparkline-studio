@@ -289,3 +289,18 @@ fn notes_of_current_stable_do_not_offer_an_update_or_invent_news() {
     assert_eq!(notes.summary(true).released.len(), 6);
     assert_eq!(notes.summary(false).released[0].chars().count(), 241);
 }
+
+#[test]
+fn unified_release_upgrades_both_installed_versions() {
+    let mut p = policy("Windows-x64");
+    for (version, revision, beta) in [([0, 2, 0], 796, false), ([0, 2, 1], 837, true)] {
+        p.version = version;
+        p.revision = revision;
+        p.beta = beta;
+        let mut item = release(p.target, 838);
+        item["tag_name"] = json!("v0.3.0");
+        item["prerelease"] = json!(false);
+        assert_eq!(choose(&p, json!([item])).unwrap().unwrap().revision, 838);
+        assert!(!p.accepts("v0.3.0", revision));
+    }
+}

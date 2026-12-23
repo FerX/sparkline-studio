@@ -5,7 +5,7 @@
 
 [English](README.md) · Italiano
 
-**v0.2.0 Stable · Build 796** · Applicazione CAD per taglio e incisione laser su macOS, Windows e Linux.
+**v0.3.0 · Build 838** · Applicazione CAD per taglio e incisione laser su macOS, Windows e Linux.
 
 Disegna o importa un progetto, genera scatole, disponi i pezzi sul foglio con il
 nesting e controlla l’anteprima. Le connessioni AI sono facoltative e il disegno
@@ -16,14 +16,13 @@ originali e verifica i livelli e le lavorazioni dopo ogni importazione.
 
 Prova il [nesting di 30 pezzi](https://sparkline.studio/progetti/#series) e controlla l’anteprima con il simulatore GRBL integrato, anche senza laser. Se SparkLine ti è utile, seleziona **Star** su GitHub.
 
-**Prima di salvare** conserva gli originali. La build 796 salva con schema 40.
-La beta 783 non può riaprire questi file.
+**Prima di salvare** conserva gli originali. Le versioni precedenti potrebbero non riaprire i nuovi progetti.
 
 Sotto Curve trovi **Incastri e giunzioni** e **Costruzioni CAD**. Premi **G**
 seguito da **F** per il pettine o **P** per una parallela. F3 attiva e disattiva
 gli agganci. Per le quote scegli **Misura → Oggetto**.
 
-[Note di rilascio](https://github.com/FerX/sparkline-studio/releases/tag/v0.2.0) · [Sorgenti della build](https://github.com/FerX/sparkline-studio/tree/v0.2.0)
+[Note di rilascio](https://github.com/FerX/sparkline-studio/releases/tag/v0.3.0) · [Sorgenti della build](https://github.com/FerX/sparkline-studio/tree/v0.3.0)
 
 ![Disegno di una targa con orologio, testo e forme su un foglio di compensato](https://sparkline.studio/static/img/screens/it/light/main.jpg)
 
@@ -75,9 +74,7 @@ cargo +1.96.0-x86_64-pc-windows-gnu run --locked --target x86_64-pc-windows-gnu 
 
 La demo utilizza preferenze temporanee. Per importare PDF, usare script o
 dettatura compila il [pacchetto completo](packaging/README.it.md) con i processi
-di supporto. La build 796 salva i file `.spark` nel contenitore 5
-con schema 40. La beta 783 legge fino allo schema 39. Usa **Salva con nome**
-e conserva l’originale se vuoi riaprirlo con la beta.
+di supporto. Usa **Salva con nome** per conservare una copia compatibile con le versioni precedenti.
 
 ## Licenza
 
