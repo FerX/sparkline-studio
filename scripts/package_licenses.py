@@ -259,6 +259,12 @@ def assemble(destination, target):
                     files += [ROOT / "pdf-runtime/vendor/patch-provenance.json", ROOT / "pdf-runtime/vendor/preserve-import.patch"]
                     if not all((base / name) in files for name in ["LICENSE-MIT", "LICENSE-APACHE"]):
                         raise ValueError("PDF vendor license evidence is incomplete")
+                if key == "accesskit_macos@0.18.1":
+                    origin = "vendored-kvo-backport"
+                    base = ROOT / "vendor/accesskit_macos"
+                    if Path(package["manifest_path"]).parent.resolve() != base.resolve():
+                        raise ValueError("Unexpected AccessKit license origin")
+                    files = [base / "LICENSE-MIT", base / "README.md"]
                 if key == "i_tree@0.8.3":
                     origin = "vendored-security-backport"
                     files.append(ROOT / "vendor/i_tree/patch-provenance.json")

@@ -209,6 +209,8 @@ fn main() -> eframe::Result {
     let created_in_callback = created.clone();
     let after_close = updates::AfterClose::default();
     let restart = after_close.clone();
+    let session = diagnostics::interruption::Session::start(&Studio::preferences_for(&args));
+    let marker = session.handle();
     let result = eframe::run_native(
         "SparkLine Studio",
         options,
@@ -216,11 +218,15 @@ fn main() -> eframe::Result {
             #[cfg(windows)]
             created_in_callback.store(true, std::sync::atomic::Ordering::Relaxed);
             let mut studio = Studio::new(cc, demo, automation);
+            studio.attach_session(session);
             studio.initialize_updates(restart);
             Ok(Box::new(studio))
         }),
     );
     if result.is_ok() {
+        if let Some(file) = marker {
+            let _ = file.set_len(0);
+        }
         after_close.run();
     }
     #[cfg(windows)]

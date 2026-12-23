@@ -56,6 +56,7 @@ mod icons;
 mod image_editor;
 mod image_tone_controls;
 mod independence;
+mod interruption;
 mod job_transfer;
 mod layer_clipboard;
 mod layer_editor;
@@ -402,6 +403,7 @@ pub(crate) struct Studio {
     code_job: Option<code_editor::CodeJob>,
     node_editor: Option<node_editor::NodeEditor>,
     machine_ui: machine_ui::MachineUi,
+    interruption: interruption::Review,
     feedback: feedback::FeedbackState,
     diagnostics: crate::diagnostics::Recorder,
     settings_editor: Option<settings_editor::SettingsEditor>,
@@ -430,6 +432,23 @@ pub(crate) struct Studio {
     modifier_job: Option<modifiers::ModifierJob>,
 }
 impl Studio {
+    pub(crate) fn preferences_for(args: &[String]) -> PathBuf {
+        if let Some(path) = args
+            .iter()
+            .position(|a| a == "--preferences-file")
+            .and_then(|i| args.get(i + 1))
+        {
+            PathBuf::from(path)
+        } else if cfg!(test) {
+            std::env::temp_dir().join(format!(
+                "sparkline-test-preferences-{}.json",
+                std::process::id()
+            ))
+        } else {
+            crate::preferences::default_preferences_path()
+                .unwrap_or_else(|_| std::env::temp_dir().join("sparkline-studio-preferences.json"))
+        }
+    }
     pub(crate) fn new(
         cc: &eframe::CreationContext<'_>,
         demo: bool,
@@ -474,21 +493,7 @@ impl Studio {
             .position(|a| a == "--project")
             .and_then(|i| args.get(i + 1))
             .map(PathBuf::from);
-        let preferences_path = if let Some(path) = args
-            .iter()
-            .position(|a| a == "--preferences-file")
-            .and_then(|i| args.get(i + 1))
-        {
-            PathBuf::from(path)
-        } else if cfg!(test) {
-            std::env::temp_dir().join(format!(
-                "sparkline-test-preferences-{}.json",
-                std::process::id()
-            ))
-        } else {
-            crate::preferences::default_preferences_path()
-                .unwrap_or_else(|_| std::env::temp_dir().join("sparkline-studio-preferences.json"))
-        };
+        let preferences_path = Self::preferences_for(&args);
         let loaded = crate::preferences::load_preferences(&preferences_path);
         let preferences = loaded.preferences;
         // Handle the same shortcuts through the local preference and Settings draft.
@@ -692,6 +697,7 @@ impl Studio {
             code_job: None,
             node_editor: None,
             machine_ui,
+            interruption: Default::default(),
             feedback: Default::default(),
             diagnostics: crate::diagnostics::Recorder::new(
                 preferences_path.with_extension("debug"),
@@ -2068,7 +2074,9 @@ impl eframe::App for Studio {
                 .observe_change(before, (self.zoom, self.offset));
         }
         self.end_selection_read();
+        self.interruption.track(self.preview_open, ctx);
         self.preview_window(ctx);
+        self.interruption.track(self.preview_open, ctx);
         self.live_window(ctx);
         self.poll_job_transfer(ctx);
         self.export_review_modal(ctx);
@@ -2080,6 +2088,7 @@ impl eframe::App for Studio {
         self.settings_editor_modal(ctx);
         self.optimization_modal(ctx);
         self.advanced_duplicate_modal(ctx);
+        self.interruption_modal(ctx);
         self.feedback_modal(ctx);
         self.connection_report_modal(ctx);
         self.devices_modal(ctx);
@@ -2122,6 +2131,9 @@ impl eframe::App for Studio {
     }
 
     fn on_exit(&mut self, gl: Option<&eframe::glow::Context>) {
+        self.interruption
+            .session
+            .phase(crate::diagnostics::interruption::Phase::Shutdown);
         self.cancel_box_editor();
         if let (Some(shared), Some(gl)) = (&self.assembly_renderer, gl) {
             if let Ok(mut renderer) = shared.lock() {

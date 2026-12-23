@@ -9,10 +9,11 @@ repository = "https://github.com/FerX/sparkline-studio"
 
 [workspace]
 members = ["engine"]
-exclude = ["extensions/box-design", "extensions/nesting", "scripting-runtime", "pdf-runtime", "vendor/i_tree", "vendor/eframe", "vendor/zbus_xml"]
+exclude = ["extensions/box-design", "extensions/nesting", "scripting-runtime", "pdf-runtime", "vendor/i_tree", "vendor/eframe", "vendor/zbus_xml", "vendor/accesskit_macos"]
 resolver = "2"
 
 [patch.crates-io]
+accesskit_macos = { path = "vendor/accesskit_macos" }
 # AT-SPI XML parser update, see vendor/zbus_xml/patch-provenance.json.
 zbus_xml = { path = "vendor/zbus_xml" }
 # Minimal checked-index security backport; see vendor/i_tree/patch-provenance.json.

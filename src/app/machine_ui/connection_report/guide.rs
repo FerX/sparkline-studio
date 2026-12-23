@@ -160,54 +160,13 @@ impl Guide {
             return;
         }
         let summary = self.preview.as_ref().unwrap();
-        ui.label(text("guide.privacy"));
-        let mut edited = false;
-        ui.columns(2, |cols| {
-            let label = cols[0].label(text("guide.email"));
-            edited |= cols[0]
-                .add(
-                    egui::TextEdit::singleline(&mut self.contact.email)
-                        .char_limit(254)
-                        .desired_width(f32::INFINITY),
-                )
-                .labelled_by(label.id)
-                .changed();
-            cols[1].columns(2, |names| {
-                for (col, (key, name)) in names.iter_mut().zip([
-                    ("guide.first", &mut self.contact.first),
-                    ("guide.last", &mut self.contact.last),
-                ]) {
-                    let label = col.label(text(key));
-                    edited |= col
-                        .add(
-                            egui::TextEdit::singleline(name)
-                                .char_limit(64)
-                                .desired_width(f32::INFINITY),
-                        )
-                        .labelled_by(label.id)
-                        .changed();
-                }
-            });
-        });
-        if edited {
-            self.consent = false;
-        }
-        if !self.contact.email.is_empty() && !self.contact.valid_email() {
-            ui.colored_label(ui.visuals().warn_fg_color, text("guide.invalid"));
-        }
-        ui.monospace(url);
-        ui.collapsing(text("guide.technical"), |ui| {
-            egui::ScrollArea::vertical()
-                .id_salt("report-consent")
-                .max_height(122.)
-                .show(ui, |ui| {
-                    ui.monospace(summary);
-                });
-        });
-        let body = self.contact.body(summary);
-        ui.add_enabled_ui(body.is_some(), |ui| {
-            ui.checkbox(&mut self.consent, text("guide.consent"));
-        });
+        let body = crate::app::interruption::contact_panel(
+            ui,
+            url,
+            summary,
+            &mut self.contact,
+            &mut self.consent,
+        );
         if ui
             .add_enabled(
                 self.consent && body.is_some(),

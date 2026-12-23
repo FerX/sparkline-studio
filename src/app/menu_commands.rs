@@ -58,6 +58,7 @@ impl Studio {
         self.pdf_export.active()
             || self.chat_owns_project_input()
             || self.chat.media.modal()
+            || self.interruption.open
             || self.feedback.open
             || self.about_open
             || self.updates.open
