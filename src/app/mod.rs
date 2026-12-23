@@ -2143,6 +2143,7 @@ impl eframe::App for Studio {
         self.cancel_nesting_editor();
         crate::native_menu::unregister();
         crate::native_quit::unregister();
+        self.interruption.session.finish();
     }
 }
 

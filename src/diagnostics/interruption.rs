@@ -81,6 +81,14 @@ impl Session {
         Self::default()
     }
 
+    // AppKit can terminate the process without returning from run_native.
+    // Clear only once the application has completed its own shutdown.
+    pub fn finish(&mut self) {
+        if let Some(file) = self.file.take() {
+            let _ = file.set_len(0);
+        }
+    }
+
     pub fn handle(&self) -> Option<Arc<File>> {
         self.file.clone()
     }
@@ -245,9 +253,10 @@ mod tests {
         assert!(b.previous.is_none());
         b.handle().unwrap().set_len(0).unwrap();
         drop(a);
-        let c = Session::start(&p);
+        let mut c = Session::start(&p);
         assert!(c.previous.as_ref().unwrap().contains("preview_close"));
-        c.handle().unwrap().set_len(0).unwrap();
+        c.phase(Phase::Shutdown);
+        c.finish();
         drop(c);
         let fresh = Session::start(&p);
         assert!(fresh.previous.is_none());
