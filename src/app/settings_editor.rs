@@ -39,6 +39,8 @@ enum SettingsTab {
 
 pub(super) struct SettingsEditor {
     draft: Preferences,
+    usage: bool,
+    initial_usage: bool,
     tab: SettingsTab,
     search: search::Search,
     error: Option<String>,
@@ -53,6 +55,8 @@ impl SettingsEditor {
     pub(super) fn new(preferences: &Preferences, warning: Option<String>) -> Self {
         Self {
             draft: preferences.clone(),
+            usage: false,
+            initial_usage: false,
             tab: SettingsTab::General,
             search: Default::default(),
             error: None,
@@ -80,7 +84,10 @@ impl Studio {
         }
         let loaded = preferences::load_preferences(&self.preferences_path);
         let warning = loaded.warning;
-        self.settings_editor = Some(SettingsEditor::new(&self.preferences, warning));
+        let mut editor = SettingsEditor::new(&self.preferences, warning);
+        editor.usage = self.usage_enabled();
+        editor.initial_usage = editor.usage;
+        self.settings_editor = Some(editor);
     }
 
     pub(super) fn open_ai_settings(&mut self) {
@@ -131,11 +138,19 @@ impl Studio {
                         self.preferences.motion.jog_feed_mm_min,
                         draft.motion.jog_feed_mm_min,
                     );
+                    let choice = self
+                        .settings_editor
+                        .as_ref()
+                        .filter(|e| e.save.is_some() && e.usage != e.initial_usage)
+                        .map(|e| e.usage);
                     self.preferences = draft;
                     self.quick_view_error = None;
                     self.settings_editor = None;
                     apply_runtime_preferences(self, ctx);
                     self.notice = super::localization::text(ctx, "settings_saved");
+                    if choice.is_some() {
+                        self.usage_choice(choice);
+                    }
                     return;
                 }
                 Err(error) => {
@@ -242,7 +257,9 @@ impl Studio {
                                 )
                             }
                             SettingsTab::Ai => ai::contents(ui, editor, target),
-                            SettingsTab::General => general_settings(ui, &mut editor.draft, target),
+                            SettingsTab::General => {
+                                general_settings(ui, &mut editor.draft, target, &mut editor.usage)
+                            }
                             SettingsTab::Display => display_settings(ui, &mut editor.draft, target),
                             SettingsTab::Drawing => drawing_settings(ui, &mut editor.draft, target),
                             SettingsTab::Navigation => {
@@ -339,7 +356,12 @@ fn show_settings_error(ui: &mut egui::Ui, key: &str, error: &str) {
     super::form_controls::error_details(ui, key, error);
 }
 
-fn general_settings(ui: &mut egui::Ui, preferences: &mut Preferences, target: Option<&str>) {
+fn general_settings(
+    ui: &mut egui::Ui,
+    preferences: &mut Preferences,
+    target: Option<&str>,
+    usage: &mut bool,
+) {
     use super::form_controls::{field_row, note, numeric_field, section_title};
     let language = preferences.display.language;
     super::form_controls::compact_fields(ui);
@@ -500,6 +522,8 @@ fn general_settings(ui: &mut egui::Ui, preferences: &mut Preferences, target: Op
     section_title(ui, tr(language, "prefs.diagnostics"));
     ui.checkbox(&mut preferences.debug_mode, tr(language, "feedback.debug"));
     note(ui, tr(language, "feedback.debug_help"));
+    ui.checkbox(usage, tr(language, "usage.title"));
+    note(ui, tr(language, "usage.help"));
 }
 
 fn snap_settings(ui: &mut egui::Ui, preferences: &mut Preferences, target: Option<&str>) {

@@ -248,7 +248,9 @@ fn notes_follow_the_selected_build_and_keep_upcoming_separate() {
     let target = "macOS-arm64";
     let p = policy(target);
     let mut latest = release(target, 770);
-    latest["body"]=json!("# Release\r\n\r\n- Grid\r\n### Coming soon\n- Boxes\n## Italiano\n- Griglia\n### In arrivo\n- Scatole\n### Crediti\n- Autore");
+    latest["body"] = json!(
+        "# Release\r\n\r\n- Grid\r\n### Coming soon\n- Boxes\n## Italiano\n- Griglia\n### In arrivo\n- Scatole\n### Crediti\n- Autore"
+    );
     let mut draft = release(target, 771);
     draft["draft"] = json!(true);
     draft["body"] = json!("- Never show this");
@@ -291,16 +293,20 @@ fn notes_of_current_stable_do_not_offer_an_update_or_invent_news() {
 }
 
 #[test]
-fn unified_release_upgrades_both_installed_versions() {
+fn unified_release_upgrades_previous_versions() {
     let mut p = policy("Windows-x64");
-    for (version, revision, beta) in [([0, 2, 0], 796, false), ([0, 2, 1], 837, true)] {
+    for (version, revision, beta) in [
+        ([0, 2, 0], 796, false),
+        ([0, 2, 1], 837, true),
+        ([0, 3, 0], 838, false),
+    ] {
         p.version = version;
         p.revision = revision;
         p.beta = beta;
-        let mut item = release(p.target, 838);
-        item["tag_name"] = json!("v0.3.0");
+        let mut item = release(p.target, 840);
+        item["tag_name"] = json!("v0.4.0");
         item["prerelease"] = json!(false);
-        assert_eq!(choose(&p, json!([item])).unwrap().unwrap().revision, 838);
-        assert!(!p.accepts("v0.3.0", revision));
+        assert_eq!(choose(&p, json!([item])).unwrap().unwrap().revision, 840);
+        assert!(!p.accepts("v0.4.0", revision));
     }
 }

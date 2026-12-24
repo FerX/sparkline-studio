@@ -1,4 +1,9 @@
 {
+  "usage.title": "Share usage statistics",
+  "usage.help": "To count active installations, we send a random ID, version, build, OS, architecture and language at most once a day. No projects or contacts. Turn off in Settings → General to remove the local ID.",
+  "usage.no": "No thanks",
+  "usage.yes": "I agree",
+  "usage.error": "Unable to save usage choice. Check Settings.",
   "machine.bed_guidance": "Check the device and bed in Position. Restore the verified G54 before moving.",
   "daily.pin_wait": "Requires a recent idle position and a verified bed reference.",
   "daily.fixed_help": "Keep the same point when the head moves.",

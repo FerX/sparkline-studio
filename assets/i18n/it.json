@@ -1,4 +1,9 @@
 {
+  "usage.title": "Condividi statistiche di utilizzo",
+  "usage.help": "Per contare le installazioni attive, al massimo una volta al giorno inviamo ID casuale, versione, build, sistema, architettura e lingua. Nessun progetto o contatto. Puoi disattivare in Impostazioni → Generali ed eliminare l’ID locale.",
+  "usage.no": "No, grazie",
+  "usage.yes": "Accetto",
+  "usage.error": "Impossibile salvare la scelta sulle statistiche. Verifica in Impostazioni.",
   "machine.bed_guidance": "Controlla dispositivo e piano in Posizione. Ripristina il G54 verificato prima di muovere.",
   "daily.pin_wait": "Serve una posizione recente a riposo e un piano verificato.",
   "daily.fixed_help": "Usa lo stesso punto anche se sposti la testa.",

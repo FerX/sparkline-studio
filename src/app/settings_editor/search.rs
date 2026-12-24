@@ -107,7 +107,11 @@ fn catalog() -> &'static [(Hit, String, String)] {
             "duplicate.settings",
             &["duplicate.settings", "duplicate.in_place", "move.delta"],
         );
-        group(General, "feedback.debug", &["feedback.debug"]);
+        group(
+            General,
+            "feedback.debug",
+            &["feedback.debug", "usage.title"],
+        );
         group(
             Display,
             "top",

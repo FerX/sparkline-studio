@@ -140,6 +140,7 @@ mod typography;
 mod ui;
 mod ui_metrics;
 mod updates;
+mod usage;
 mod variable_text_editor;
 mod verification;
 mod view_preferences;
@@ -425,6 +426,7 @@ pub(crate) struct Studio {
     native_menu_error: Option<String>,
     last_menu_key: Option<menu_commands::NativeMenuKey>,
     about_open: bool,
+    usage_allowed: bool,
     support: support::Reminder,
     updates: updates::Updates,
     effect_job: Option<effect_editor::EffectJob>,
@@ -461,6 +463,8 @@ impl Studio {
         crate::font_catalog::FontCatalog::prepare_installed();
         let mut studio = Self::initialize(&cc.egui_ctx, demo, automation);
         studio.initialize_support(&cc.egui_ctx, demo);
+        studio.usage_allowed = !demo && studio.automation.is_none();
+        studio.usage_choice(None);
         if cc.gl.is_some() {
             studio.assembly_renderer = Some(box_surface_gpu::install(&cc.egui_ctx));
         }
@@ -656,6 +660,7 @@ impl Studio {
             native_menu_error: None,
             last_menu_key: None,
             about_open: false,
+            usage_allowed: false,
             support: Default::default(),
             updates: updates::Updates::default(),
             gcode_editor: None,

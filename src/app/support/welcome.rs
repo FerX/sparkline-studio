@@ -26,6 +26,7 @@ pub(super) fn community(ui: &mut egui::Ui) {
 
 pub(super) struct Wizard {
     page: usize,
+    usage: Option<bool>,
     language: LanguagePreference,
     preview: bool,
     saving: Option<mpsc::Receiver<bool>>,
@@ -61,6 +62,7 @@ impl Studio {
         self.support.status = Status::Quiet;
         self.support.welcome = Some(Wizard {
             page: 0,
+            usage: None,
             language: self.preferences.display.language,
             preview,
             saving: None,
@@ -77,6 +79,9 @@ impl Studio {
             match rx.try_recv() {
                 Ok(true) => {
                     self.preferences.display.language = wizard.language;
+                    if wizard.usage.is_some() {
+                        self.usage_choice(wizard.usage);
+                    }
                     self.support
                         .launch(ctx, &self.preferences_path, Action::FinishWelcome);
                     return true;
@@ -110,6 +115,9 @@ impl Studio {
                 localization::locale_for_preference(self.preferences.display.language),
             );
         } else if wizard.language == self.preferences.display.language {
+            if wizard.usage.is_some() {
+                self.usage_choice(wizard.usage);
+            }
             self.support
                 .launch(ctx, &self.preferences_path, Action::FinishWelcome);
         } else {
@@ -136,7 +144,12 @@ impl Wizard {
     fn draw(&mut self, ctx: &egui::Context) -> bool {
         let title = text(
             ctx,
-            ["welcome.title", "welcome.limits", "welcome.follow"][self.page],
+            [
+                "welcome.title",
+                "welcome.limits",
+                "usage.title",
+                "welcome.follow",
+            ][self.page],
         );
         let mut finish = false;
         form_controls::named_dialog(ctx, egui::Id::new("sparkline-welcome"), &title, |ui| {
@@ -145,10 +158,10 @@ impl Wizard {
             ui.horizontal(|ui| {
                 ui.strong("SparkLine Studio");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(format!("{} / 3", self.page + 1));
+                    ui.label(format!("{} / 4", self.page + 1));
                 });
             });
-            ui.add(egui::ProgressBar::new((self.page + 1) as f32 / 3.).desired_height(4.));
+            ui.add(egui::ProgressBar::new((self.page + 1) as f32 / 4.).desired_height(4.));
             if self.saving.is_some() {
                 ui.disable();
             }
@@ -197,6 +210,13 @@ impl Wizard {
                             ui.label(text(ctx, "welcome.development"));
                             ui.label(text(ctx, "welcome.diagnostics"));
                         }
+                        2 => {
+                            ui.label(text(ctx, "usage.help"));
+                            ui.horizontal(|ui| {
+                                ui.radio_value(&mut self.usage, Some(false), text(ctx, "usage.no"));
+                                ui.radio_value(&mut self.usage, Some(true), text(ctx, "usage.yes"));
+                            });
+                        }
                         _ => {
                             ui.label(text(ctx, "welcome.invite"));
                             community(ui);
@@ -222,7 +242,7 @@ impl Wizard {
                     ),
                     &text(
                         ctx,
-                        if self.page == 2 {
+                        if self.page == 3 {
                             "welcome.start"
                         } else {
                             "welcome.next"
@@ -232,19 +252,24 @@ impl Wizard {
             });
             if actions.cancel {
                 if self.page == 0 || self.failed {
+                    self.usage = None;
                     finish = true;
                 } else {
                     self.page -= 1;
                 }
             } else if actions.apply {
-                if self.page == 2 {
+                if self.page == 3 {
                     finish = true;
                 } else {
                     self.page += 1;
                 }
             }
         });
-        self.saving.is_none() && (finish || ctx.input(|i| i.key_pressed(egui::Key::Escape)))
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.usage = None;
+            finish = true;
+        }
+        self.saving.is_none() && finish
     }
 }
 
