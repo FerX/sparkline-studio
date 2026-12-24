@@ -319,6 +319,9 @@ impl Studio {
         use crate::native_menu::Action;
 
         // A visual preview only: never advance the profile's reminder date.
+        if request["dialog"] == "welcome" {
+            return self.preview_welcome(ctx);
+        }
         if request["dialog"] == "support" {
             return self.preview_support();
         }

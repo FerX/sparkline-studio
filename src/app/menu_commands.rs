@@ -55,7 +55,8 @@ impl Studio {
         self.document_actions_admitted(self.command_input(ctx))
     }
     pub(super) fn menu_modal_open(&self) -> bool {
-        self.pdf_export.active()
+        self.welcome_open()
+            || self.pdf_export.active()
             || self.chat_owns_project_input()
             || self.chat.media.modal()
             || self.interruption.open
