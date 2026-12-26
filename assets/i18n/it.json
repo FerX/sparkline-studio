@@ -1,4 +1,7 @@
 {
+  "launch.title": "Conta gli avvii (prova locale)",
+  "launch.help": "Solo versione, senza ID. Un conteggio per avvio, non per persona. Disattiva in Generali e salva.",
+  "launch.unique": "Conteggio separato delle installazioni con ID facoltativo",
   "cam.insert": "Inserisci",
   "cam.failed_edit": "Inserimento impossibile. Controlla la selezione e i limiti.",
   "cam.outside": "Resta nella pagina e scegli un livello visibile.",
