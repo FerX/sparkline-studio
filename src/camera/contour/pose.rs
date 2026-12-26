@@ -1,6 +1,6 @@
 //! Candidate orientation is an estimate. No fit is accepted without explicit selection.
 use super::{Map, Piece, Pixel};
-use crate::camera::{region::Bounds, Fault, Point, Result, Stop};
+use crate::camera::{region::Bounds, Point, Result, Stop};
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Pose {
@@ -41,7 +41,16 @@ impl Map {
             && a.rings.len() == b.rings.len()
             && same(a.cells as f64, b.cells as f64)
             && (0..2).all(|k| same(a.pose.span[k], b.pose.span[k]))
-            && same(a.perimeter, b.perimeter)
+            && [false, true].iter().any(|&reverse| {
+                a.signature
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &weight)| {
+                        (weight - b.signature[if reverse { 143 - i } else { i }]).abs()
+                    })
+                    .sum::<f64>()
+                    <= 0.12
+            })
     }
 }
 impl Piece {
@@ -70,20 +79,33 @@ impl Piece {
         };
         let mut lo = [f64::INFINITY; 2];
         let mut hi = [f64::NEG_INFINITY; 2];
-        self.perimeter = 0.;
+
         for ring in &self.rings {
-            let mut last = project(*ring.last().ok_or(Fault::Format)?);
             for &p in ring {
                 let q = project(p);
                 for i in 0..2 {
                     lo[i] = lo[i].min(q[i]);
                     hi[i] = hi[i].max(q[i])
                 }
-                self.perimeter += (q[0] - last[0]).hypot(q[1] - last[1]);
-                last = q;
             }
         }
         let span = [0, 1].map(|i| hi[i] - lo[i]);
+        // A raster staircase inflates perimeter differently across the lens.
+        // Compare occupied area in principal-axis cells instead, in either direction.
+        let (s, c) = angle.sin_cos();
+        let delta = [
+            (grid.step[0] * c + grid.step[1] * s) * 0.5,
+            (grid.step[1] * c - grid.step[0] * s) * 0.5,
+        ];
+        for (i, &id) in cells.iter().enumerate() {
+            if i % 4096 == 0 {
+                stop.check()?
+            }
+            let p = project([id % w, id / w]);
+            let [u, v] =
+                [0, 1].map(|i| (((p[i] + delta[i] - lo[i]) * 12. / span[i]) as usize).min(11));
+            self.signature[12 * v + u] += 1. / count;
+        }
         let bias = lo[0] + hi[0];
         let ambiguous = (a - b).hypot(2. * c) < 0.12 * (a + b)
             || bias.abs() < grid.step[0].max(grid.step[1]) * 1.5;

@@ -169,8 +169,8 @@ impl Trace {
                         i + 1,
                         b[0] - a[0],
                         b[1] - a[1],
-                        p.rings.len() - 1,
-                        holes
+                        holes,
+                        p.rings.len() - 1
                     ),
                 )
                 .changed()

@@ -316,3 +316,20 @@ fn vector_only_retains_a_hole_but_no_image() {
     assert_eq!(ops.iter().filter(|op| matches!(op, Op::Z)).count(), 2);
     assert!(obj.content_source.is_none());
 }
+
+impl Studio {
+    pub(in crate::app) fn start_camera_fixture(&mut self, ctx: &egui::Context) {
+        let settings = Setup {
+            source: Source::Simulation,
+            area: Surface {
+                mm: [400., 400.],
+                top_mm: 0.,
+            },
+            device: None,
+            scene: Scene::default(),
+        };
+        let mut live = monitor::Monitor::start(ctx, &settings).unwrap();
+        live.wait_for_frame();
+        self.bed_camera.monitor = Some(live);
+    }
+}

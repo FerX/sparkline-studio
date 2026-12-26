@@ -181,6 +181,65 @@ mod tests {
         .unwrap()
     }
     #[test]
+    fn photography_tools_use_the_rectified_frame_instead_of_simulator_geometry() {
+        use crate::camera::{
+            contour::trace,
+            region::Grid,
+            registration::{cross, register, NOMINAL},
+        };
+        let stop = Stop::default();
+        let base = Scene {
+            z: 0.,
+            bed: [400., 400.],
+            ..Default::default()
+        };
+        let alignment = measure(base, &stop);
+        let create = |subject| {
+            let f = Scene { subject, ..base }.render(&stop).unwrap();
+            let rectified = alignment.rectify(&f, alignment.surface(), &stop).unwrap();
+            let grid = Grid::new(&rectified, alignment.surface(), 400.);
+            (rectified, grid)
+        };
+        let (sheet, grid) = create(Subject::Print);
+        let model = NOMINAL.map(|p| p.map(|v| 400. * v));
+        let ground = |[x, y]: Point| {
+            let (s, c) = 3_f64.to_radians().sin_cos();
+            [
+                205. + c * (x - 200.) - s * (y - 200.),
+                198. + s * (x - 200.) + c * (y - 200.),
+            ]
+        };
+        let clicked = model.map(|p| {
+            let q = ground(p);
+            let xy = [0, 1].map(|i| ((q[i] - grid.origin[i]) / grid.step[i]) as u32 + 2);
+            cross(&sheet, grid, xy).unwrap()
+        });
+        let fit = register(model, clicked).unwrap();
+        let [x, y] = fit.map([185., 164.]);
+        let [a, b] = ground([185., 164.]);
+        let error = (x - a).hypot(y - b);
+        println!(
+            "rectified print: {} degrees, check {:.4} mm, center {error:.4} mm",
+            fit.degrees, fit.check
+        );
+        assert!(error < 0.5 && (fit.degrees - 3.).abs() < 0.2 && fit.check < 1.);
+        let (batch, grid) = create(Subject::Batch);
+        let map = trace(&batch, grid, 110, true, &[], &stop).unwrap();
+        let sample = map
+            .pieces
+            .iter()
+            .position(|p| (p.pose.center[0] - 150.).hypot(p.pose.center[1] - 50.) < 1.)
+            .unwrap();
+        assert_eq!(map.pieces.len(), 16);
+        assert_eq!((0..16).filter(|&j| map.similar(sample, j)).count(), 14);
+        let (scrap, grid) = create(Subject::Scrap);
+        let map = trace(&scrap, grid, 110, true, &[], &stop).unwrap();
+        assert_eq!(map.pieces.len(), 1);
+        assert_eq!(map.pieces[0].rings.len(), 2);
+        assert!(!map.contains(0, [[80., 100.], [190., 210.]], 1.));
+        assert!(map.contains(0, [[60., 60.], [110., 100.]], 1.));
+    }
+    #[test]
     fn height_specific_fit_and_reprojection() {
         let stop = Stop::default();
         for (z, lens) in [(0., Lens::Normal), (3., Lens::Wide), (10., Lens::Fish)] {

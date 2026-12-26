@@ -39,7 +39,7 @@ fn padded_flipped_and_incomplete_camera_buffers() {
 pub(super) fn yuyv(data: &[u8], size: [u32; 2], pitch: usize) -> Result<Frame> {
     let n = pixels(size)?;
     let row = size[0] as usize * 2;
-    if size[0] % 2 != 0
+    if !size[0].is_multiple_of(2)
         || pitch < row
         || pitch
             .checked_mul(size[1] as usize)

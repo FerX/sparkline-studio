@@ -10,6 +10,14 @@ pub(super) struct Monitor {
 }
 
 impl Monitor {
+    #[cfg(all(test, debug_assertions))]
+    pub(super) fn wait_for_frame(&mut self) {
+        let start = Instant::now();
+        while self.feed.poll().unwrap().is_none() {
+            assert!(start.elapsed() < Duration::from_secs(8));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
     pub(super) fn start(ctx: &egui::Context, setup: &Setup) -> Result<Self> {
         let simulated = setup.source.virtualized();
         let label = setup

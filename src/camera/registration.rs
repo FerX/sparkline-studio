@@ -137,7 +137,18 @@ pub fn cross(frame: &Frame, grid: Grid, [x, y]: [u32; 2]) -> Result<Point> {
     let (dx, dy) = (r - l + 1, bottom - t + 1);
     let count = used.len() as f64;
     let [cx, cy] = m.map(|v| v / count);
-    if dx.min(dy) < 5
+    // A diagonal stripe can have the same box and ink coverage as a cross.
+    // Require two significant axes regardless of the orientation of the paper.
+    let mut moment = [0.; 3];
+    for &(a, b) in &used {
+        let (u, v) = (a as f64 - cx, b as f64 - cy);
+        moment[0] += u * u;
+        moment[1] += v * v;
+        moment[2] += u * v;
+    }
+    let [xx, yy, xy] = moment;
+    if (xx - yy).hypot(2. * xy) > 0.42 * (xx + yy)
+        || dx.min(dy) < 5
         || dx.max(dy) * 2 > dx.min(dy) * 3
         || !(0.08..0.66).contains(&(count / (dx * dy) as f64))
         || (cx - (r + l) as f64 * 0.5).abs() > 1.5
@@ -176,6 +187,20 @@ mod tests {
         assert!(register(model, swapped).is_err());
         let square = [[1., 1.], [100., 1.], [100., 100.], [1., 100.]];
         assert!(register(square, square).is_err());
+    }
+    #[test]
+    fn a_single_diagonal_stroke_is_not_a_registration_cross() {
+        let f = Frame::generate([100, 100], &Stop::default(), |[x, y]| {
+            let bar = (x - y).abs() <= 1. && (x + y - 100.).abs() < 20.;
+            [if bar { 0 } else { 240 }; 3]
+        })
+        .unwrap();
+        let grid = Grid {
+            origin: [0., 0.],
+            step: [0.5; 2],
+            dims: f.size(),
+        };
+        assert!(cross(&f, grid, [50, 50]).is_err());
     }
     #[test]
     fn missing_marker_and_solid_square_cannot_be_substituted_for_a_cross() {

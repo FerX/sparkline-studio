@@ -29,14 +29,19 @@ impl Desk {
         }
         let old = batch.sample;
         ui.horizontal(|ui| {
-            ui.label(t("cam.reference_piece"));
-            egui::ComboBox::from_id_salt("sample")
+            let label = ui.label(t("cam.reference_piece"));
+            let combo = egui::ComboBox::from_id_salt("sample")
                 .selected_text(format!("#{}", batch.sample + 1))
                 .show_ui(ui, |ui| {
+                    let mut chosen = false;
                     for i in 0..map.pieces.len() {
-                        ui.selectable_value(&mut batch.sample, i, format!("#{}", i + 1));
+                        chosen |= ui
+                            .selectable_value(&mut batch.sample, i, format!("#{}", i + 1))
+                            .clicked();
                     }
+                    chosen
                 });
+            form_controls::finish_combo_choice(combo, label.id, &format!("#{}", batch.sample + 1));
         });
         let sample = batch.sample;
         let base = map.pieces[sample].pose;

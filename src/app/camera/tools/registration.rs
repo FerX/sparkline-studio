@@ -65,8 +65,28 @@ impl Desk {
             } else {
                 Color32::DARK_GRAY
             };
-            painter.circle_stroke(pos, 11., (1.7, color));
-            let label = pos + egui::vec2(17., -16.);
+            // Never obscure a mark under the pointer. The guides for unmeasured
+            // crosses sit outward from the page, away from the work.
+            if click.is_none()
+                && ui
+                    .ctx()
+                    .pointer_hover_pos()
+                    .is_some_and(|p| p.distance(pos) < 48.)
+            {
+                continue;
+            }
+            let direction = if click.is_some() {
+                egui::vec2(17., -16.)
+            } else {
+                egui::vec2(
+                    if pos.x < rect.center().x { -23. } else { 23. },
+                    if pos.y < rect.center().y { -23. } else { 23. },
+                )
+            };
+            let label = rect.shrink(11.).clamp(pos + direction);
+            if click.is_some() {
+                painter.circle_stroke(pos, 11., (1.7, color));
+            }
             painter.circle_filled(label, 10., color);
             painter.text(
                 label,

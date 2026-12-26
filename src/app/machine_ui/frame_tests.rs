@@ -3006,7 +3006,21 @@ fn connection_test_connects_read_only_and_prepares_the_report() {
 
 #[test]
 fn processing_pause_resume_stop_keep_exact_targets_and_dispatch_once_467() {
+    check_processing_controls(false);
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn camera_monitor_keeps_pause_resume_and_stop_reachable_865() {
+    check_processing_controls(true);
+}
+
+fn check_processing_controls(monitor: bool) {
     let (mut app, ctx) = fixture();
+    #[cfg(debug_assertions)]
+    if monitor {
+        app.start_camera_fixture(&ctx);
+    }
     ctx.enable_accesskit();
     app.machine_ui.sidebar_tab = MachineTab::Processing;
     let doc = app.doc.clone();
@@ -3019,6 +3033,9 @@ fn processing_pause_resume_stop_keep_exact_targets_and_dispatch_once_467() {
             },
             |ctx| {
                 app.inspector(ctx);
+                if monitor {
+                    app.bed_monitor(ctx);
+                }
                 egui::CentralPanel::default().show(ctx, |_| {});
             },
         );
@@ -3074,6 +3091,7 @@ fn processing_pause_resume_stop_keep_exact_targets_and_dispatch_once_467() {
         assert!(enabled[action]);
         assert!(!enabled[0]);
         let pos = initial.0[action].center();
+        let pressed = std::time::Instant::now();
         render(
             &mut app,
             vec![
@@ -3096,6 +3114,7 @@ fn processing_pause_resume_stop_keep_exact_targets_and_dispatch_once_467() {
             }],
         );
         wait_motion_state(&mut app, &ctx, wanted);
+        println!("monitor {monitor} to {wanted:?}: {:?}", pressed.elapsed());
     }
     render(&mut app, vec![]);
     assert_eq!(geometry(), initial);

@@ -56,16 +56,23 @@ fn choice<T: Copy + PartialEq>(
 ) -> bool {
     let old = *value;
     ui.horizontal(|ui| {
-        ui.label(label);
+        let caption = ui.label(label);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            egui::ComboBox::from_id_salt(label)
+            let combo = egui::ComboBox::from_id_salt(label)
                 .width(138.)
                 .selected_text(options.iter().find(|x| x.0 == old).map_or("", |x| x.1))
                 .show_ui(ui, |ui| {
+                    let mut chosen = false;
                     for (v, label) in options {
-                        ui.selectable_value(value, *v, *label);
+                        chosen |= ui.selectable_value(value, *v, *label).clicked();
                     }
+                    chosen
                 });
+            form_controls::finish_combo_choice(
+                combo,
+                caption.id,
+                options.iter().find(|x| x.0 == *value).map_or("", |x| x.1),
+            );
         })
     });
     old != *value
@@ -303,23 +310,25 @@ impl Editor {
                         .as_ref()
                         .map(|d| d.label.clone())
                         .unwrap_or_else(|| t("cam.select"));
-                    egui::ComboBox::from_id_salt("camera-device")
+                    let combo = egui::ComboBox::from_id_salt("camera-device")
                         .width(ui.available_width())
-                        .selected_text(current)
+                        .selected_text(&current)
                         .show_ui(ui, |ui| {
+                            let mut chosen = false;
                             for (i, d) in self.devices.iter().enumerate() {
-                                if ui
-                                    .selectable_value(
-                                        &mut self.setup.device,
-                                        Some(d.clone()),
-                                        format!("{} · {}", i + 1, &d.label),
-                                    )
-                                    .changed()
-                                {
+                                let item = ui.selectable_value(
+                                    &mut self.setup.device,
+                                    Some(d.clone()),
+                                    format!("{} · {}", i + 1, &d.label),
+                                );
+                                chosen |= item.clicked();
+                                if item.changed() {
                                     action = Action::Change
                                 }
                             }
+                            chosen
                         });
+                    form_controls::finish_named_combo_choice(combo, &t("cam.webcam"), &current);
                 }
                 if self.setup.device.is_some() && button(ui, &t("cam.peek")) {
                     action = Action::Refresh

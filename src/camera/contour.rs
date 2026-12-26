@@ -11,7 +11,7 @@ pub type Pixel = [u32; 2];
 #[derive(Debug)]
 pub struct Piece {
     pub pose: pose::Pose,
-    pub perimeter: f64,
+    signature: [f64; 144],
     pub rings: Vec<Vec<Pixel>>,
     pub bbox: Window,
     pub cells: usize,
@@ -144,7 +144,7 @@ pub fn trace(
         }
         let mut piece = Piece {
             pose: Default::default(),
-            perimeter: 0.,
+            signature: [0.; 144],
             bbox,
             cells: cells.len(),
             rings,

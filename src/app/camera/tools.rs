@@ -178,15 +178,24 @@ impl Desk {
         );
     }
     fn destination(&mut self, ui: &mut Ui) -> bool {
-        ui.label(text(ui.ctx(), "cam.destination"));
-        egui::ComboBox::from_id_salt("photo-layer")
+        let label = ui.label(text(ui.ctx(), "cam.destination"));
+        let combo = egui::ComboBox::from_id_salt("photo-layer")
             .width(ui.available_width())
             .selected_text(self.doc.layer(self.layer).map_or("", |l| l.name.as_str()))
             .show_ui(ui, |ui| {
+                let mut chosen = false;
                 for layer in self.doc.active_job_layers().filter(|l| l.view_enabled) {
-                    ui.selectable_value(&mut self.layer, layer.id, &layer.name);
+                    chosen |= ui
+                        .selectable_value(&mut self.layer, layer.id, &layer.name)
+                        .clicked();
                 }
+                chosen
             });
+        form_controls::finish_combo_choice(
+            combo,
+            label.id,
+            self.doc.layer(self.layer).map_or("", |l| l.name.as_str()),
+        );
         self.doc.layer(self.layer).is_some_and(|l| l.view_enabled)
     }
     fn fields(&mut self, ui: &mut Ui) -> bool {
@@ -196,8 +205,8 @@ impl Desk {
             form_controls::section_title(ui, t(self.tool.key()));
             ui.strong(format!(
                 "{}   {}",
-                review.proposal.selection.len(),
-                t("cam.placed")
+                t("cam.placed"),
+                review.proposal.selection.len()
             ));
             if self.tool == Tool::Print {
                 self.print_stats(ui)
@@ -210,10 +219,11 @@ impl Desk {
             return true;
         }
         let before = self.tool;
-        egui::ComboBox::from_id_salt("photo-tool")
+        let combo = egui::ComboBox::from_id_salt("photo-tool")
             .width(ui.available_width())
             .selected_text(t(self.tool.key()))
             .show_ui(ui, |ui| {
+                let mut chosen = false;
                 for tool in [
                     Tool::Crop,
                     Tool::Trace,
@@ -221,9 +231,13 @@ impl Desk {
                     Tool::Stock,
                     Tool::Print,
                 ] {
-                    ui.selectable_value(&mut self.tool, tool, t(tool.key()));
+                    chosen |= ui
+                        .selectable_value(&mut self.tool, tool, t(tool.key()))
+                        .clicked();
                 }
+                chosen
             });
+        form_controls::finish_named_combo_choice(combo, &t("cam.tool_name"), &t(self.tool.key()));
         if before != self.tool {
             self.error = None;
             self.trace.chosen.fill(false);
@@ -270,7 +284,12 @@ impl Desk {
             return false;
         };
         ui.strong(format!("{:.2} × {:.2} mm", b[0] - a[0], b[1] - a[1]));
-        ui.label(format!("X {:.2}   Y {:.2} mm", a[0], a[1]));
+        ui.label(format!(
+            "{}  X {:.2}   Y {:.2} mm",
+            t("cam.corner"),
+            a[0],
+            a[1]
+        ));
         let valid = self.destination(ui) && photo::inside([a, b], self.doc.page_size());
         if !valid {
             ui.colored_label(ui.visuals().warn_fg_color, t("cam.outside"));
