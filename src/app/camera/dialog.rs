@@ -71,7 +71,13 @@ fn choice<T: Copy + PartialEq>(
     old != *value
 }
 fn accent(ui: &Ui) -> Color32 {
-    ui.visuals().hyperlink_color
+    if theme::high_contrast(ui.ctx()) {
+        ui.visuals().text_color()
+    } else if ui.visuals().dark_mode {
+        ui.visuals().hyperlink_color
+    } else {
+        form_controls::LIGHT_CONTROL_BLUE
+    }
 }
 fn warning(ui: &Ui) -> Color32 {
     if ui.visuals().dark_mode {
@@ -437,7 +443,7 @@ impl Editor {
                         &t("cam.model"),
                         match lens.optics.model() {
                             Model::Division(_) => t("cam.radial"),
-                            Model::Equidistant(_) => "Fisheye".into(),
+                            Model::Equidistant(_) => t("cam.equidistant"),
                         },
                     );
                     row(ui, "RMS", format!("{:.2} px", lens.rms_px));
@@ -460,16 +466,17 @@ impl Editor {
                                     Vec2::new(width, form_controls::ACTION_HEIGHT),
                                     egui::Sense::hover(),
                                 );
-                                let c = if e > crate::camera::plane::MAX_RESIDUAL_MM {
-                                    ui.visuals().error_fg_color
-                                } else {
-                                    accent(ui)
-                                };
+                                let failed = e > crate::camera::plane::MAX_RESIDUAL_MM;
+                                let c = if failed { warning(ui) } else { accent(ui) };
                                 ui.painter().rect_filled(r, 4., c.gamma_multiply(0.15));
                                 ui.painter().text(
                                     r.center(),
                                     Align2::CENTER_CENTER,
-                                    format!("{e:.3}"),
+                                    if failed {
+                                        format!("! {e:.3}")
+                                    } else {
+                                        format!("{e:.3}")
+                                    },
                                     FontId::monospace(13.),
                                     c,
                                 );
@@ -581,6 +588,13 @@ impl Editor {
             Stage::Source => (
                 "cam.next",
                 self.setup.area.validate().is_ok()
+                    && self
+                        .setup
+                        .area
+                        .mm
+                        .iter()
+                        .zip(self.basis.bed)
+                        .all(|(&m, b)| m <= b)
                     && (self.setup.source != Source::Webcam || self.setup.device.is_some()),
             ),
             Stage::Lens => ("cam.check", self.lens.is_some()),

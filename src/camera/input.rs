@@ -103,6 +103,19 @@ fn decode(bytes: &[u8], stop: &Stop) -> Result<Frame> {
 mod tests {
     use super::*;
     #[test]
+    fn exclusive_device_session_survives_async_close() {
+        let stop = Stop::default();
+        stop.cancel();
+        assert!(matches!(devices(&stop), Err(Fault::Cancelled)));
+        let _still_closing = CAMERA.lock().unwrap();
+        assert!(matches!(devices(&stop), Err(Fault::Busy)));
+        let device = Device {
+            id: "test".into(),
+            label: "test".into(),
+        };
+        assert!(matches!(snapshot(&device, &stop), Err(Fault::Busy)));
+    }
+    #[test]
     fn file_path_admits_only_complete_opaque_photos() {
         for fmt in [ImageFormat::Png, ImageFormat::Jpeg] {
             let mut out = Cursor::new(Vec::new());

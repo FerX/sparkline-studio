@@ -1,4 +1,6 @@
 {
+  "cam.equidistant": "Equidistante",
+  "cam.preview_hint": "Mostra o nascondi la foto solo in Anteprima. La foto è esclusa dal salvataggio e dai percorsi.",
   "cam.target_virtual": "Il simulatore dispone la dima alla quota scelta. Il punto rosso identifica l’angolo in alto a sinistra, il verde quello a destra.",
   "cam.title": "Telecamera",
   "cam.source": "Sorgente",
@@ -49,7 +51,7 @@
   "cam.pick_target": "Apri foto della dima…",
   "cam.capture_target": "Fotografa dima",
   "cam.detected": "25 riferimenti rilevati",
-  "cam.model": "Modello stimato",
+  "cam.model": "Correzione stimata",
   "cam.radial": "Radiale",
   "cam.max": "Scarto massimo",
   "cam.independent": "16 punti per il calcolo. I 9 cerchi arancioni indicano i riferimenti riservati alla verifica.",

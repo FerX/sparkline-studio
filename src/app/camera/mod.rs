@@ -11,6 +11,7 @@ use crate::camera::{
 use eframe::egui::{self, Color32, Rect, Ui, Vec2};
 use std::path::PathBuf;
 mod dialog;
+mod overlay;
 mod store;
 #[cfg(all(test, debug_assertions))]
 mod tests;
@@ -111,12 +112,12 @@ struct Photo {
     show: bool,
 }
 impl Photo {
-    fn paint(&self, painter: &egui::Painter, rect: Rect) {
+    fn paint(&self, painter: &egui::Painter, rect: Rect, opacity: f64) {
         painter.image(
             self.image.texture.id(),
             rect,
             Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
-            Color32::from_white_alpha((self.opacity * 2.55).round() as u8),
+            Color32::from_white_alpha((opacity * 2.55).round() as u8),
         );
     }
 }
@@ -163,7 +164,10 @@ impl Studio {
             || (String::new(), page.size),
             |p| {
                 (
-                    format!("{}|{:?}|{:?}", p.id, p.origin, p.workspace_mm),
+                    format!(
+                        "{}|{:?}|{:?}|{:?}|{:?}",
+                        p.id, p.origin, p.workspace_mm, p.coordinate_mode, p.homing
+                    ),
                     p.workspace_mm,
                 )
             },
@@ -235,25 +239,35 @@ impl Studio {
         let caption = if small {
             String::new()
         } else if let Some(p) = &self.bed_camera.photo {
-            text(
-                &ctx,
-                if !p.show {
-                    "cam.hidden"
-                } else if p.setup.source.virtualized() {
-                    "cam.simulated"
-                } else {
-                    "cam.indicative"
-                },
+            p.caption(&ctx)
+        } else {
+            label.clone()
+        };
+        let tip = if let Some(photo) = &self.bed_camera.photo {
+            format!(
+                "{} · {}\n{}",
+                label,
+                photo.caption(&ctx),
+                photo.details(&ctx)
             )
         } else {
             label.clone()
         };
-        let r = tools.put(rect, egui::Button::new(caption).truncate());
+        let active = small && self.bed_camera.photo.as_ref().is_some_and(|p| p.show);
+        let r = tools.put(rect, egui::Button::new(caption).selected(active).truncate());
         if small {
-            dialog::icon(ui, rect.center(), tools.visuals().text_color());
+            dialog::icon(
+                ui,
+                rect.center(),
+                if active {
+                    tools.visuals().selection.stroke.color
+                } else {
+                    tools.visuals().text_color()
+                },
+            );
         }
         let click = form_controls::describe_button(r, label.clone())
-            .on_hover_text(label)
+            .on_hover_text(tip)
             .on_disabled_hover_text(text(&ctx, "cam.blocked"))
             .clicked();
         if click && enabled {
@@ -322,30 +336,6 @@ impl Studio {
             self.bed_camera.basis = None
         }
         ctx.request_repaint_after(std::time::Duration::from_millis(150));
-    }
-    pub(super) fn paint_page_photo(&self, painter: &egui::Painter, page: Rect) {
-        let Some(photo) = self.bed_camera.photo.as_ref().filter(|p| p.show) else {
-            return;
-        };
-        let Some(b) = self
-            .bed_camera
-            .basis
-            .as_ref()
-            .filter(|b| self.photo_basis().as_ref() == Some(*b))
-        else {
-            return;
-        };
-        let [min, max] = photo.setup.area.area();
-        let screen = |[x, y]: Point| {
-            egui::pos2(
-                page.left() + (x / b.size[0]) as f32 * page.width(),
-                page.bottom() - (y / b.size[1]) as f32 * page.height(),
-            )
-        };
-        photo.paint(
-            &painter.with_clip_rect(page.intersect(painter.clip_rect())),
-            Rect::from_two_pos(screen(min), screen(max)),
-        );
     }
 }
 

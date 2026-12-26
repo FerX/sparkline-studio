@@ -12,7 +12,42 @@ use std::{collections::BTreeMap, fs, io::Read, path::Path};
 #[serde(deny_unknown_fields)]
 struct Catalog {
     version: u32,
+    #[serde(deserialize_with = "unique_records")]
     entries: BTreeMap<String, Record>,
+}
+// The normal BTreeMap deserializer silently keeps the last duplicate.
+// Never replace a file whose identity-to-calibration mapping is ambiguous.
+fn unique_records<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<BTreeMap<String, Record>, D::Error> {
+    struct Entries;
+    impl<'de> serde::de::Visitor<'de> for Entries {
+        type Value = BTreeMap<String, Record>;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("at most 64 unique camera calibrations")
+        }
+        fn visit_map<M: serde::de::MapAccess<'de>>(
+            self,
+            mut map: M,
+        ) -> std::result::Result<Self::Value, M::Error> {
+            let mut entries = BTreeMap::new();
+            while let Some((id, r)) = map.next_entry::<String, Record>()? {
+                if entries.len() >= 64
+                    || id.len() != 64
+                    || !id
+                        .bytes()
+                        .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+                    || r.surface.validate().is_err()
+                    || crate::camera::pixels(r.size).is_err()
+                    || entries.insert(id, r).is_some()
+                {
+                    return Err(serde::de::Error::custom("invalid camera catalog"));
+                }
+            }
+            Ok(entries)
+        }
+    }
+    d.deserialize_map(Entries)
 }
 pub(super) fn key(device: &str, profile: &str, area: Surface) -> String {
     let mut sha = Sha256::new();
@@ -47,13 +82,7 @@ fn read(path: &Path) -> Result<Catalog> {
         return Err(Fault::Storage);
     }
     let catalog: Catalog = serde_json::from_slice(&bytes).map_err(|_| Fault::Storage)?;
-    if catalog.version != 1
-        || catalog.entries.len() > 64
-        || catalog
-            .entries
-            .keys()
-            .any(|k| k.len() != 64 || !k.bytes().all(|c| c.is_ascii_hexdigit()))
-    {
+    if catalog.version != 1 {
         return Err(Fault::Storage);
     }
     Ok(catalog)
@@ -124,6 +153,15 @@ mod tests {
         assert_eq!(replace(&path, id.clone(), None, None), Err(Fault::Stale));
         replace(&path, id.clone(), Some(&saved), None).unwrap();
         assert!(get(&path, &id).unwrap().is_none());
+        let record = serde_json::to_string(&saved).unwrap();
+        let dup = format!(r#"{{"version":1,"entries":{{"{id}":{record},"{id}":{record}}}}}"#);
+        fs::write(&path, &dup).unwrap();
+        assert_eq!(get(&path, &id), Err(Fault::Storage));
+        assert_eq!(
+            replace(&path, id.clone(), Some(&saved), None),
+            Err(Fault::Storage)
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), dup);
         fs::write(&path, "future").unwrap();
         assert_eq!(replace(&path, id, None, Some(saved)), Err(Fault::Storage));
         assert_eq!(fs::read_to_string(path).unwrap(), "future");

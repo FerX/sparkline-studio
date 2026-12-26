@@ -1,4 +1,6 @@
 {
+  "cam.equidistant": "Equidistant",
+  "cam.preview_hint": "Toggle the photo in Preview only. It is excluded from saved images and paths.",
   "cam.target_virtual": "The simulator places the target at the selected height. Red marks the top left corner and green the top right.",
   "cam.title": "Camera",
   "cam.source": "Source",
@@ -49,7 +51,7 @@
   "cam.pick_target": "Open target photo…",
   "cam.capture_target": "Capture target",
   "cam.detected": "25 marks detected",
-  "cam.model": "Estimated model",
+  "cam.model": "Estimated correction",
   "cam.radial": "Radial",
   "cam.max": "Maximum error",
   "cam.independent": "16 marks used for fitting. The 9 orange circles identify the independent checks.",

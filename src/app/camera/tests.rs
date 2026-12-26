@@ -72,9 +72,119 @@ fn a_new_project_or_relative_start_retires_pending_camera_work() {
     }
 }
 
+fn prepare(app: &mut Studio) {
+    let c = app.build_daily_context().unwrap();
+    let preview = crate::preview::calculate_daily_with_progress(
+        app.doc.clone(),
+        std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        &c.request,
+        c.profile.clone(),
+        &mut |_| {},
+    )
+    .unwrap();
+    app.daily.accepted = Some(c);
+    app.preview_revision = Some(app.revision);
+    app.preview = Some(preview);
+}
+fn job(ctx: &egui::Context) -> Studio {
+    let mut app = Studio::initialize(ctx, false, None);
+    app.doc.set_page_size([280., 230.]).unwrap();
+    app.doc.add(
+        "Tag",
+        crate::document::Geometry::Rectangle,
+        [80., 60.],
+        [110., 45.],
+    );
+    app
+}
 #[test]
-fn exclusive_device_session_survives_async_close_without_opening_a_camera() {
-    let stop = Stop::default();
-    stop.cancel();
-    assert!(matches!(input::devices(&stop), Err(Fault::Cancelled)));
+fn photo_is_not_part_of_the_plan_or_machine_bytes() {
+    let ctx = egui::Context::default();
+    let mut app = job(&ctx);
+    let doc = app.doc.clone();
+    prepare(&mut app);
+    let first = app.retained_daily_program().unwrap();
+    let before = app.preview.as_ref().unwrap().plan.clone();
+    virtual_photo(&mut app, &ctx);
+    assert!(app.preview_photo().is_some());
+    assert!(std::sync::Arc::ptr_eq(
+        &first,
+        &app.retained_daily_program().unwrap()
+    ));
+    for show in [false, true] {
+        let retained = app.retained_daily_program().unwrap();
+        app.bed_camera.photo.as_mut().unwrap().show = show;
+        assert_eq!(app.preview_photo().is_some(), show);
+        assert!(std::sync::Arc::ptr_eq(
+            &retained,
+            &app.retained_daily_program().unwrap()
+        ));
+        prepare(&mut app);
+        let last = app.retained_daily_program().unwrap();
+        assert_eq!(last.bytes, first.bytes);
+        let plan = &app.preview.as_ref().unwrap().plan;
+        assert_eq!(
+            (plan.seconds, &plan.id, plan.display_bounds),
+            (before.seconds, &before.id, before.display_bounds)
+        );
+    }
+    assert_eq!(doc, app.doc);
+    assert!(app.history.undo.is_empty());
+    app.revision += 1;
+    assert!(app.preview_photo().is_none());
+    assert!(app.bed_camera.photo.is_some());
+}
+
+#[test]
+fn connected_work_zero_obeys_the_coordinate_capture_not_the_page_extent() {
+    let ctx = egui::Context::default();
+    let mut app = job(&ctx);
+    app.connect_simulator(&ctx).unwrap();
+    let wait_idle = |app: &mut Studio| {
+        let start = Instant::now();
+        loop {
+            app.poll_machine(&ctx);
+            if app.daily_coordinate_context().is_ok() {
+                break;
+            }
+            assert!(start.elapsed() < Duration::from_secs(8));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    wait_idle(&mut app);
+    virtual_photo(&mut app, &ctx);
+    wait_idle(&mut app);
+    prepare(&mut app);
+    assert!(app.preview.as_ref().unwrap().plan.is_placed());
+    assert_ne!(app.preview.as_ref().unwrap().plan.page, app.doc.page_size());
+    assert!(app.preview_photo().is_some());
+    app.daily
+        .accepted
+        .as_mut()
+        .unwrap()
+        .request
+        .placement
+        .as_mut()
+        .unwrap()
+        .translation_um = [100, 0];
+    assert!(app.preview_photo().is_none());
+    app.bed_camera
+        .basis
+        .as_mut()
+        .unwrap()
+        .coordinates
+        .as_mut()
+        .unwrap()
+        .0[0] += 1.;
+    app.check_photo();
+    assert!(app.bed_camera.photo.is_none());
+}
+
+#[test]
+fn controller_corners_do_not_change_the_preview_coordinate_system() {
+    let point = [80_000, 60_000];
+    for corner in crate::machine::OriginCorner::ALL {
+        let physical = corner.map_um(point, [400., 300.]).unwrap();
+        assert_eq!(corner.map_um(physical, [400., 300.]).unwrap(), point);
+    }
 }

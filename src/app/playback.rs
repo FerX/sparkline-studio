@@ -544,6 +544,8 @@ impl Studio {
                 .with_clip_rect(viewport)
                 .image(texture.id(), rect, uv, tint);
         }
+        // The still is never baked into the raster, plan, export or timeline.
+        self.paint_preview_photo(ui, viewport, map);
         let current = plan.motion_index_at(self.preview_time);
         let motion = plan.motion_at(self.preview_time);
         let point = plan.position_at(self.preview_time);
@@ -663,6 +665,7 @@ impl Studio {
         if plan.contour_contact {
             preview_canvas::drawing_note(ui, viewport, tr(ctx, "preview_ui.contour_contact"));
         }
+        self.preview_photo_control(ui, viewport);
         let (fit, save) = preview_canvas::view_buttons(ui, viewport, self.export_job.is_none());
         if fit {
             state.fit = true;
