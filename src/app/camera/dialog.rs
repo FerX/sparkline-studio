@@ -175,7 +175,12 @@ impl Editor {
             text(ctx, "cam.busy")
         } else if let Some(pic) = &self.picture {
             let [w, h] = pic.texture.size();
-            format!("{} × {} px    ·    {}", w, h, pic.time)
+            let [a, b] = pic.frame.original;
+            if [a as usize, b as usize] == [w, h] {
+                format!("{w} × {h} px    ·    {}", pic.time)
+            } else {
+                format!("{a} × {b} → {w} × {h} px")
+            }
         } else {
             text(ctx, "cam.local")
         };
@@ -467,6 +472,14 @@ impl Editor {
                                 );
                                 let failed = e > crate::camera::plane::MAX_RESIDUAL_MM;
                                 let c = if failed { warning(ui) } else { accent(ui) };
+                                if e > 0. && e == a.max_mm {
+                                    ui.painter().rect_stroke(
+                                        r,
+                                        4.,
+                                        Stroke::new(1.5, c),
+                                        egui::StrokeKind::Inside,
+                                    );
+                                }
                                 ui.painter().rect_filled(r, 4., c.gamma_multiply(0.15));
                                 ui.painter().text(
                                     r.center(),

@@ -85,26 +85,70 @@ fn decode(bytes: &[u8], stop: &Stop) -> Result<Frame> {
         return Err(Fault::Format);
     }
     let mut limit = image::Limits::default();
-    limit.max_image_width = Some(4096);
-    limit.max_image_height = Some(4096);
-    limit.max_alloc = Some(64 * 1024 * 1024);
+    limit.max_image_width = Some(8192);
+    limit.max_image_height = Some(8192);
+    limit.max_alloc = Some(112 * 1024 * 1024);
     reader.limits(limit);
     let mut decoder = reader.into_decoder().map_err(|_| Fault::Format)?;
-    pixels(decoder.dimensions().into())?;
+    fitted(decoder.dimensions().into())?;
     if decoder.color_type().bytes_per_pixel() > 4 {
         return Err(Fault::Format);
     }
     let orientation = decoder.orientation().map_err(|_| Fault::Format)?;
     let mut photo = image::DynamicImage::from_decoder(decoder).map_err(|_| Fault::Format)?;
     stop.check()?;
-    if photo.color().has_alpha() && photo.to_rgba8().pixels().any(|p| p[3] != 255) {
+    if photo.color().has_alpha()
+        && photo
+            .as_rgba8()
+            .ok_or(Fault::Format)?
+            .pixels()
+            .any(|p| p[3] != 255)
+    {
         return Err(Fault::Format);
     }
     photo.apply_orientation(orientation);
-    let rgb = photo.into_rgb8();
-    Frame::from_rgb(rgb.dimensions().into(), rgb.into_raw())
+    let original = [photo.width(), photo.height()];
+    let [w, h] = fitted(original)?;
+    stop.check()?;
+    let rgb = if [w, h] == original {
+        photo.into_rgb8()
+    } else {
+        photo.thumbnail_exact(w, h).into_rgb8()
+    };
+    stop.check()?;
+    let mut frame = Frame::from_rgb(rgb.dimensions().into(), rgb.into_raw())?;
+    frame.original = original;
+    Ok(frame)
 }
 
+// Retain the sensor dimensions after EXIF orientation. Never stretch/crop a
+// phone image or silently pair distinct source sizes that fit the same grid.
+fn fitted(size: [u32; 2]) -> Result<[u32; 2]> {
+    let [w, h] = size;
+    if size.iter().any(|d| !(64..=8192).contains(d)) || w * h > 25_000_000 {
+        return Err(Fault::Dimensions);
+    }
+    if pixels(size).is_ok() {
+        return Ok(size);
+    }
+    let scale =
+        (4096. / f64::from(w.max(h))).min((super::MAX_PIXELS as f64 / f64::from(w * h)).sqrt());
+    let dims = size.map(|d| (d as f64 * scale).floor() as u32);
+    pixels(dims)?;
+    Ok(dims)
+}
+
+#[test]
+fn phone_landscape_portrait_and_limits() {
+    for size in [[4032, 3024], [3024, 4032], [6000, 4000], [4000, 6000]] {
+        let [w, h] = fitted(size).unwrap();
+        assert!(pixels([w, h]).is_ok());
+        assert!((w as f64 / h as f64 - size[0] as f64 / size[1] as f64).abs() < 0.001);
+    }
+    assert!(fitted([8000, 6000]).is_err());
+    assert!(fitted([u32::MAX, 5000]).is_err());
+    assert_eq!(fitted([3840, 2160]).unwrap(), [3840, 2160]);
+}
 #[cfg(test)]
 mod tests {
     use super::*;

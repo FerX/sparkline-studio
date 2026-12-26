@@ -35,6 +35,7 @@ pub fn pixels([w, h]: [u32; 2]) -> Result<usize> {
 pub struct Frame {
     size: [u32; 2],
     rgb: Arc<[u8]>,
+    pub(crate) original: [u32; 2],
 }
 impl Frame {
     pub fn from_rgb(size: [u32; 2], rgb: Vec<u8>) -> Result<Self> {
@@ -44,6 +45,7 @@ impl Frame {
         Ok(Self {
             size,
             rgb: rgb.into(),
+            original: size,
         })
     }
     pub fn size(&self) -> [u32; 2] {

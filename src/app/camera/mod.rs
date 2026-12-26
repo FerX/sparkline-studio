@@ -85,6 +85,7 @@ impl Setup {
 }
 #[derive(Clone)]
 struct Picture {
+    frame: Frame,
     texture: egui::TextureHandle,
     time: String,
 }
@@ -100,6 +101,7 @@ impl Picture {
         );
         let image = egui::ColorImage::from_rgb(frame.size().map(|n| n as usize), frame.rgb());
         Self {
+            frame: frame.clone(),
             texture: ctx.load_texture("local-bed-still", image, egui::TextureOptions::LINEAR),
             time,
         }

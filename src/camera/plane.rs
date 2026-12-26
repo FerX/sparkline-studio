@@ -80,7 +80,10 @@ impl Alignment {
         if !self.accepted() {
             return Err(Fault::Inaccurate);
         }
-        if self.surface != active || frame.size() != self.optics.size() {
+        if self.surface != active
+            || frame.size() != self.optics.size()
+            || frame.original != self.optics.original
+        {
             return Err(Fault::Stale);
         }
         let [w, h] = self.surface.mm;
@@ -203,6 +206,12 @@ mod tests {
             let mut other = a.surface;
             other.top_mm += 1.;
             assert_eq!(a.rectify(&scene, other, &stop).unwrap_err(), Fault::Stale);
+            let mut other_size = scene.clone();
+            other_size.original[0] += 1;
+            assert_eq!(
+                a.rectify(&other_size, a.surface, &stop).unwrap_err(),
+                Fault::Stale
+            );
             let saved = Record::new(&a).unwrap();
             let json = serde_json::to_string(&saved).unwrap();
             let decoded: Record = serde_json::from_str(&json).unwrap();

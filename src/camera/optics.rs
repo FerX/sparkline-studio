@@ -129,6 +129,7 @@ fn fit(points: &[Point; 25], model: Model) -> Result<(Matrix, f64)> {
 
 #[derive(Clone, Debug)]
 pub struct Optics {
+    pub(super) original: [u32; 2],
     size: [u32; 2],
     marks: [Point; 25],
     model: Model,
@@ -137,7 +138,9 @@ pub struct Optics {
 }
 impl Optics {
     pub fn from_frame(frame: &Frame, stop: &Stop) -> Result<Self> {
-        Self::estimate(frame.size(), target::locate(frame, stop)?, stop)
+        let mut model = Self::estimate(frame.size(), target::locate(frame, stop)?, stop)?;
+        model.original = frame.original;
+        Ok(model)
     }
     pub fn estimate(size: [u32; 2], marks: [Point; 25], stop: &Stop) -> Result<Self> {
         super::pixels(size)?;
@@ -179,6 +182,7 @@ impl Optics {
         }
         let reverse = inverse(direct)?;
         let out = Self {
+            original: size,
             size,
             marks,
             model,
