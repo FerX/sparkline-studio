@@ -172,7 +172,7 @@ impl Preferences {
     }
 }
 
-fn decode(namespace: &str, bytes: &[u8]) -> Result<Vec<NamedPreset>, PresetFileError> {
+pub(super) fn decode(namespace: &str, bytes: &[u8]) -> Result<Vec<NamedPreset>, PresetFileError> {
     if bytes.len() > MAX_PRESET_FILE_BYTES {
         return Err(PresetFileError::TooLarge);
     }

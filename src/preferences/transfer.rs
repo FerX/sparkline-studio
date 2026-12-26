@@ -438,3 +438,7 @@ impl Review {
         Ok(self.next)
     }
 }
+
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) mod archive;
+pub(crate) mod journal;
