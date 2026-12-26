@@ -60,6 +60,13 @@ pub fn snapshot(device: &Device, stop: &Stop) -> Result<Frame> {
     stop.check()?;
     Ok(img)
 }
+pub fn stream(device: &Device, stop: &Stop, sink: &mut dyn FnMut(Frame) -> bool) -> Result<()> {
+    let _guard = CAMERA.try_lock().map_err(|_| Fault::Busy)?;
+    if !list(stop)?.contains(device) {
+        return Err(Fault::Stale);
+    }
+    platform::frames(device, stop, sink)
+}
 const MAX_INPUT: u64 = 24 * 1024 * 1024;
 pub fn open(path: &Path, stop: &Stop) -> Result<Frame> {
     stop.check()?;

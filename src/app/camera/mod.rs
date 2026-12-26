@@ -11,6 +11,7 @@ use crate::camera::{
 use eframe::egui::{self, Color32, Rect, Ui, Vec2};
 use std::path::PathBuf;
 mod dialog;
+mod monitor;
 mod overlay;
 mod store;
 #[cfg(all(test, debug_assertions))]
@@ -139,6 +140,7 @@ impl Photo {
 
 #[derive(Default)]
 pub(super) struct Station {
+    monitor: Option<monitor::Monitor>,
     basis: Option<Basis>,
     editor: Option<Editor>,
     photo: Option<Photo>,
@@ -149,7 +151,8 @@ impl Station {
         self.editor.is_some()
     }
     pub(super) fn private(&self) -> bool {
-        self.private_frames > 0
+        self.monitor.as_ref().is_some_and(|m| !m.simulated)
+            || self.private_frames > 0
             || self
                 .editor
                 .as_ref()
@@ -258,7 +261,8 @@ impl Studio {
             egui::pos2(area.right() - w, area.top() + 1.),
             area.max - egui::vec2(0., 1.),
         );
-        let enabled = !self.menu_modal_open()
+        let enabled = self.bed_camera.monitor.is_none()
+            && !self.menu_modal_open()
             && self.document_editors_idle()
             && !self.machine_busy()
             && self.job.is_none()
@@ -303,7 +307,14 @@ impl Studio {
         }
         let click = form_controls::describe_button(r, label.clone())
             .on_hover_text(tip)
-            .on_disabled_hover_text(text(&ctx, "cam.blocked"))
+            .on_disabled_hover_text(text(
+                &ctx,
+                if self.bed_camera.monitor.is_some() {
+                    "cam.close_live"
+                } else {
+                    "cam.blocked"
+                },
+            ))
             .clicked();
         if click && enabled {
             self.open_bed_camera(&ctx);
@@ -343,6 +354,16 @@ impl Studio {
             e.already_applied = false;
         }
         let result = match action {
+            Action::Monitor => match monitor::Monitor::start(ctx, &e.setup) {
+                Ok(monitor) => {
+                    self.bed_camera.monitor = Some(monitor);
+                    None
+                }
+                Err(error) => {
+                    e.error = Some(error);
+                    Some(e)
+                }
+            },
             Action::Cancel => None,
             Action::Remove => {
                 self.bed_camera.reset();
@@ -376,6 +397,7 @@ impl Studio {
 
 #[derive(Clone, Copy, PartialEq)]
 enum Action {
+    Monitor,
     None,
     Cancel,
     Remove,

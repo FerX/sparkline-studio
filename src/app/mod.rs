@@ -2130,6 +2130,7 @@ impl eframe::App for Studio {
         self.smooth_curve_review_modal(ctx);
         self.recovery_review_modal(ctx);
         self.recovery_close_modal(ctx);
+        self.bed_monitor(ctx);
         self.photo_dialog(ctx);
         self.settings_editor_modal(ctx);
         self.optimization_modal(ctx);

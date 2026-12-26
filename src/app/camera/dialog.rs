@@ -13,7 +13,7 @@ pub(super) fn icon(ui: &Ui, p: Pos2, color: Color32) {
     ui.painter().circle_stroke(frame.center(), 3.3, pen);
     ui.painter().hline((p.x - 3.)..=(p.x + 3.), p.y - 6., pen);
 }
-fn button(ui: &mut Ui, label: &str) -> bool {
+pub(super) fn button(ui: &mut Ui, label: &str) -> bool {
     ui.add_sized(
         [ui.available_width(), form_controls::ACTION_HEIGHT],
         egui::Button::new(label),
@@ -86,7 +86,7 @@ fn warning(ui: &Ui) -> Color32 {
         theme::LIGHT_WARNING
     }
 }
-fn reason(e: Fault) -> &'static str {
+pub(super) fn reason(e: Fault) -> &'static str {
     match e {
         Fault::InvalidTarget => "cam.bad_target",
         Fault::Dimensions => "cam.dimensions",
@@ -368,6 +368,11 @@ impl Editor {
                 }
             }
         }
+        if (self.setup.source.virtualized() || self.setup.device.is_some())
+            && button(ui, &t("cam.live_start"))
+        {
+            action = Action::Monitor;
+        }
         ui.separator();
         form_controls::section_title(ui, t("cam.surface"));
         let mut changed = false;
@@ -555,6 +560,12 @@ impl Editor {
                             );
                         }
                     }
+                }
+                if self.already_applied
+                    && self.setup.source != Source::File
+                    && button(ui, &t("cam.live_start"))
+                {
+                    action = Action::Monitor
                 }
                 if self.already_applied {
                     if button(ui, &t("cam.restart")) {

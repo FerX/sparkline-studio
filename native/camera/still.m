@@ -1,4 +1,4 @@
-// Single-shot local video capture. Never requests microphone access.
+// Bounded local video capture. Never requests microphone access.
 #import <AVFoundation/AVFoundation.h>
 
 @interface SparkStill : NSObject <AVCaptureVideoDataOutputSampleBufferDelegate>
@@ -62,7 +62,7 @@ static int wait_for(dispatch_semaphore_t signal, int ticks, const void *token, S
     }
     return 3;
 }
-int spark_video_frame(const char *identifier,uint8_t *rgb,size_t cap,uint32_t *size,const void *token,SparkCancel cancel) {
+int spark_video_frame(const char *identifier,void *sink,int (*send)(void *,const uint8_t *,uint32_t,uint32_t),const void *token,SparkCancel cancel) {
     @autoreleasepool {
         AVCaptureSession *session=nil;
         AVCaptureVideoDataOutput *output=nil;
@@ -93,14 +93,18 @@ int spark_video_frame(const char *identifier,uint8_t *rgb,size_t cap,uint32_t *s
             dispatch_queue_t q=dispatch_queue_create("studio.camera",DISPATCH_QUEUE_SERIAL);
             [output setSampleBufferDelegate:receiver queue:q];
             [session startRunning];
-            int wait=wait_for(receiver.ready,100,token,cancel);
-            if(wait)return wait;
-            if(receiver.result)return receiver.result;
-            if(receiver.image.length>cap || !dev.connected)return 1;
-            size[0]=receiver.width; size[1]=receiver.height;
-            memcpy(rgb,receiver.image.bytes,receiver.image.length);
-            return 0;
-        } @catch(NSException *exception) {return 1;}
+            for (;;) {
+            @autoreleasepool {
+                int wait=wait_for(receiver.ready,100,token,cancel);
+                if(wait)return wait;
+                if(receiver.result)return receiver.result;
+                if(!dev.connected || receiver.image.length!=(size_t)receiver.width*receiver.height*3)return 1;
+                if(!send(sink,receiver.image.bytes,receiver.width,receiver.height))return 0;
+                // Hand ownership back only after the RGB data has been copied.
+                dispatch_sync(q, ^{ receiver.image=nil; receiver.result=-1; });
+            }
+        }
+    } @catch(NSException *exception) {return 1;}
         @finally {
             @try {
                 [output setSampleBufferDelegate:nil queue:NULL];
