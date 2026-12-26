@@ -159,6 +159,7 @@ def main():
             'CFBundleIconFile': 'SparkLine.icns', 'NSHighResolutionCapable': True,
             'LSMinimumSystemVersion': '11.0',
             'NSMicrophoneUsageDescription': 'Use the microphone for local editable chat dictation.',
+            'NSCameraUsageDescription': 'Take a still photo of the work surface for local alignment.',
             'NSSpeechRecognitionUsageDescription': 'Transcribe speech on this device into an editable chat draft.',
         }))
         package_source.verify(ROOT, receipt_path, artifacts, target, args.profile)

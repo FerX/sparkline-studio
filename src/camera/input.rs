@@ -1,0 +1,121 @@
+//! Offline photos and explicitly selected, short lived local capture sessions.
+use super::{pixels, Fault, Frame, Result, Stop};
+use image::{ImageDecoder, ImageFormat, ImageReader};
+use std::io::{Cursor, Read};
+use std::path::Path;
+
+#[cfg(target_os = "macos")]
+mod apple;
+#[cfg(any(not(target_os = "macos"), test))]
+mod ffmpeg;
+#[cfg(target_os = "macos")]
+use apple as platform;
+#[cfg(not(target_os = "macos"))]
+use ffmpeg as platform;
+
+#[derive(Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct Device {
+    pub label: String,
+    id: String,
+}
+impl Device {
+    pub fn identity(&self) -> &str {
+        &self.id
+    }
+}
+
+pub fn devices(stop: &Stop) -> Result<Vec<Device>> {
+    stop.check()?;
+    let list = platform::list(stop)?;
+    stop.check()?;
+    if list.is_empty()
+        || list.len() > 128
+        || list.iter().enumerate().any(|(i, d)| {
+            d.id.is_empty() || d.label.is_empty() || list[..i].iter().any(|e| e.id == d.id)
+        })
+    {
+        return Err(Fault::Unavailable);
+    }
+    Ok(list)
+}
+
+pub fn snapshot(device: &Device, stop: &Stop) -> Result<Frame> {
+    if !devices(stop)?.contains(device) {
+        return Err(Fault::Stale);
+    }
+    let img = platform::capture(device, stop)?;
+    stop.check()?;
+    Ok(img)
+}
+const MAX_INPUT: u64 = 24 * 1024 * 1024;
+pub fn open(path: &Path, stop: &Stop) -> Result<Frame> {
+    stop.check()?;
+    let meta = std::fs::metadata(path).map_err(|_| Fault::Storage)?;
+    if !meta.is_file() || meta.len() > MAX_INPUT {
+        return Err(Fault::Dimensions);
+    }
+    let mut buffer = Vec::new();
+    std::fs::File::open(path)
+        .and_then(|f| f.take(MAX_INPUT + 1).read_to_end(&mut buffer))
+        .map_err(|_| Fault::Storage)?;
+    decode(&buffer, stop)
+}
+fn decode(bytes: &[u8], stop: &Stop) -> Result<Frame> {
+    stop.check()?;
+    if bytes.len() as u64 > MAX_INPUT {
+        return Err(Fault::Dimensions);
+    }
+    let mut reader = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|_| Fault::Format)?;
+    if !matches!(reader.format(), Some(ImageFormat::Png | ImageFormat::Jpeg)) {
+        return Err(Fault::Format);
+    }
+    let mut limit = image::Limits::default();
+    limit.max_image_width = Some(4096);
+    limit.max_image_height = Some(4096);
+    limit.max_alloc = Some(64 * 1024 * 1024);
+    reader.limits(limit);
+    let mut decoder = reader.into_decoder().map_err(|_| Fault::Format)?;
+    pixels(decoder.dimensions().into())?;
+    if decoder.color_type().bytes_per_pixel() > 4 {
+        return Err(Fault::Format);
+    }
+    let orientation = decoder.orientation().map_err(|_| Fault::Format)?;
+    let mut photo = image::DynamicImage::from_decoder(decoder).map_err(|_| Fault::Format)?;
+    stop.check()?;
+    if photo.color().has_alpha() && photo.to_rgba8().pixels().any(|p| p[3] != 255) {
+        return Err(Fault::Format);
+    }
+    photo.apply_orientation(orientation);
+    let rgb = photo.into_rgb8();
+    Frame::from_rgb(rgb.dimensions().into(), rgb.into_raw())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn file_path_admits_only_complete_opaque_photos() {
+        for fmt in [ImageFormat::Png, ImageFormat::Jpeg] {
+            let mut out = Cursor::new(Vec::new());
+            image::RgbImage::from_pixel(120, 80, image::Rgb([217, 168, 83]))
+                .write_to(&mut out, fmt)
+                .unwrap();
+            let bytes = out.into_inner();
+            let stop = Stop::default();
+            assert_eq!(decode(&bytes, &stop).unwrap().size(), [120, 80]);
+            assert!(decode(&bytes[..24], &stop).is_err());
+            stop.cancel();
+            assert_eq!(decode(&bytes, &stop).unwrap_err(), Fault::Cancelled);
+        }
+        let mut out = Cursor::new(Vec::new());
+        image::RgbaImage::new(100, 100)
+            .write_to(&mut out, ImageFormat::Png)
+            .unwrap();
+        assert_eq!(
+            decode(out.get_ref(), &Stop::default()).unwrap_err(),
+            Fault::Format
+        );
+    }
+}
