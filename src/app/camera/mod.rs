@@ -71,7 +71,9 @@ struct Setup {
 }
 impl Setup {
     fn key(&self, basis: &Basis) -> Option<String> {
-        if self.source != Source::Webcam {
+        if self.source != Source::Webcam
+            || self.device.as_ref()?.identity().starts_with("volatile:")
+        {
             return None;
         }
         Some(store::key(

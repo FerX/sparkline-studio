@@ -88,7 +88,6 @@
   "cam.stale": "Missing or incompatible calibration. Check height and resolution and calibrate again.",
   "cam.rejected": "Deviation exceeds 1 mm. Recalibrate with a flat, well-lit target.",
   "cam.storage": "Cannot read or save local data. Check the file and permissions.",
-  "cam.ffmpeg": "Install FFmpeg to use the camera, or open photos from files.",
   "usage.title": "Share usage statistics",
   "usage.help": "To count participating profiles, we send a random ID, version, build, OS, architecture and language at most once a day. No projects or contacts. Turn off in Settings → General to remove the local ID.",
   "usage.no": "No thanks",

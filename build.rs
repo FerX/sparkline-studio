@@ -7,6 +7,13 @@ mod resources {
 
 fn main() {
     resources::link();
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
+        println!("cargo:rerun-if-changed=native/camera/v4l.c");
+        cc::Build::new()
+            .file("native/camera/v4l.c")
+            .compile("spark_v4l");
+        return;
+    }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos") {
         return;
     }

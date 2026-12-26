@@ -88,7 +88,6 @@
   "cam.stale": "Taratura assente o non compatibile. Controlla quota e risoluzione, poi ripeti la calibrazione.",
   "cam.rejected": "Scarto superiore a 1 mm. Ripeti la calibrazione con una dima piana e ben illuminata.",
   "cam.storage": "Impossibile leggere o salvare i dati locali. Verifica il file e i permessi.",
-  "cam.ffmpeg": "Per usare la webcam installa FFmpeg. Puoi anche aprire le foto da file.",
   "usage.title": "Condividi statistiche di utilizzo",
   "usage.help": "Per contare i profili che aderiscono, al massimo una volta al giorno inviamo ID casuale, versione, build, sistema, architettura e lingua. Nessun progetto o contatto. Puoi disattivare in Impostazioni → Generali ed eliminare l’ID locale.",
   "usage.no": "No, grazie",

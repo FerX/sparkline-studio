@@ -4112,6 +4112,7 @@ dependencies = [
  "arboard",
  "barcoders",
  "base64",
+ "cc",
  "earcutr",
  "eframe",
  "flate2",

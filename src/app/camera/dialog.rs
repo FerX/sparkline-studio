@@ -99,7 +99,6 @@ fn reason(e: Fault) -> &'static str {
         Fault::Stale => "cam.stale",
         Fault::Inaccurate => "cam.rejected",
         Fault::Storage => "cam.storage",
-        Fault::MissingTool => "cam.ffmpeg",
     }
 }
 
@@ -395,7 +394,7 @@ impl Editor {
         }
         ui.label(t("cam.origin"));
         if self.setup.source == Source::Webcam
-            && self.setup.device.is_some()
+            && self.setup.key(&self.basis).is_some()
             && button(ui, &t("cam.reuse"))
         {
             action = Action::Recall
@@ -529,7 +528,7 @@ impl Editor {
                         ui.label(t("cam.synthetic"));
                     } else {
                         ui.checkbox(&mut self.confirmed, t("cam.confirm"));
-                        if self.setup.source == Source::Webcam && self.lens.is_some() {
+                        if self.setup.key(&self.basis).is_some() && self.lens.is_some() {
                             ui.checkbox(
                                 &mut self.remember,
                                 t(if self.stored.is_some() {

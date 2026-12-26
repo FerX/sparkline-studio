@@ -21,7 +21,6 @@ pub enum Fault {
     Inaccurate,
     Stale,
     Storage,
-    MissingTool,
 }
 pub const MAX_PIXELS: usize = 3840 * 2160;
 pub fn pixels([w, h]: [u32; 2]) -> Result<usize> {
