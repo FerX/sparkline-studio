@@ -55,3 +55,54 @@ pub fn crop(
     };
     propose_from_source(doc, source, &spec, &target, stop.flag()).map_err(|_| Fault::Format)
 }
+
+pub fn vectors(
+    doc: &Document,
+    layer: u64,
+    map: &crate::camera::contour::Map,
+    chosen: &[bool],
+    stop: &Stop,
+) -> Result<Proposal> {
+    let color = doc
+        .active_job_layers()
+        .find(|l| l.id == layer && l.view_enabled)
+        .ok_or(Fault::Stale)?
+        .color;
+    if chosen.len() != map.pieces.len() || !chosen.contains(&true) {
+        return Err(Fault::Stale);
+    }
+    let mut draft = doc.clone();
+    let mut selection = Vec::new();
+    for (i, p) in map.pieces.iter().enumerate().filter(|(i, _)| chosen[*i]) {
+        stop.check()?;
+        if draft.next_id == u64::MAX
+            || draft.objects.len() >= crate::document::MAX_DOCUMENT_OBJECTS
+            || !inside(map.grid.bounds(p.bbox)?, doc.page_size())
+        {
+            return Err(Fault::Dimensions);
+        }
+        let mut path = kurbo::BezPath::new();
+        for ring in &p.rings {
+            for (j, &v) in ring.iter().enumerate() {
+                let [x, y] = map.grid.point(v);
+                if j == 0 {
+                    path.move_to((x, y))
+                } else {
+                    path.line_to((x, y))
+                }
+            }
+            path.close_path();
+        }
+        let (geometry, origin, size) =
+            super::image_trace::normalized_geometry(&path, [0., 0.]).ok_or(Fault::Format)?;
+        selection.push(draft.add(&format!("Contour {}", i + 1), geometry, origin, size));
+        let o = draft.objects.last_mut().ok_or(Fault::Format)?;
+        o.color = color;
+        o.layer_id = layer;
+    }
+    draft.validate().map_err(|_| Fault::Format)?;
+    Ok(Proposal {
+        document: draft,
+        selection,
+    })
+}

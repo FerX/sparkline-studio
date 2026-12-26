@@ -8,7 +8,23 @@ use crate::{
 };
 use egui::{Pos2, Stroke};
 use std::sync::Arc;
+mod trace;
+#[derive(Clone, Copy, PartialEq)]
+enum Tool {
+    Crop,
+    Trace,
+}
+impl Tool {
+    fn key(self) -> &'static str {
+        match self {
+            Self::Crop => "cam.crop",
+            Self::Trace => "cam.trace",
+        }
+    }
+}
 pub(super) struct Desk {
+    trace: trace::Trace,
+    tool: Tool,
     doc: Arc<Document>,
     revision: u64,
     ids: Vec<u64>,
@@ -26,6 +42,8 @@ impl Desk {
     pub(super) fn new(app: &Studio, photo: Photo) -> Self {
         let grid = Grid::new(&photo.image.frame, photo.setup.area, app.doc.page_size()[1]);
         Self {
+            trace: Default::default(),
+            tool: Tool::Crop,
             doc: Arc::new(app.doc.clone()),
             revision: app.revision,
             ids: app.selected_ids(),
@@ -68,6 +86,11 @@ impl Desk {
             ]
         };
         let screen = |[x, y]: [u32; 2]| dst.min + egui::vec2(x as f32, y as f32) * dst.size() / s;
+        if self.tool != Tool::Crop {
+            self.trace
+                .paint(ui, &self.image.frame, self.grid, &input, screen, busy);
+            return;
+        }
         if input.dragged() && !busy {
             if let Some((a, b)) = ui
                 .input(|i| i.pointer.press_origin())
@@ -118,7 +141,30 @@ impl Desk {
     fn fields(&mut self, ui: &mut Ui) -> bool {
         let ctx = ui.ctx().clone();
         let t = |k| text(&ctx, k);
-        form_controls::section_title(ui, t("cam.crop"));
+        let before = self.tool;
+        egui::ComboBox::from_id_salt("photo-tool")
+            .width(ui.available_width())
+            .selected_text(t(self.tool.key()))
+            .show_ui(ui, |ui| {
+                for tool in [Tool::Crop, Tool::Trace] {
+                    ui.selectable_value(&mut self.tool, tool, t(tool.key()));
+                }
+            });
+        if before != self.tool {
+            self.error = None;
+            if self.tool != Tool::Crop && self.trace.map.is_none() {
+                self.trace.scan(self.image.frame.clone(), self.grid);
+            }
+        }
+        if self.tool == Tool::Trace {
+            let layer = self.destination(ui);
+            let visible = self.trace.controls(ui, &self.image, self.grid);
+            if visible {
+                ui.label(t("cam.vector_only"));
+                return self.trace.list(ui) && layer;
+            }
+            return false;
+        }
         ui.label(t("cam.drag"));
         for (i, key) in ["cam.left", "cam.top_px", "cam.right", "cam.bottom"]
             .into_iter()
@@ -149,6 +195,18 @@ impl Desk {
         valid
     }
     fn start(&mut self) {
+        if self.tool == Tool::Trace {
+            let Some(map) = self.trace.map.clone() else {
+                return;
+            };
+            let (doc, layer, chosen) = (self.doc.clone(), self.layer, self.trace.chosen.clone());
+            self.error = self
+                .pending
+                .start(move |stop| photo::vectors(&doc, layer, &map, &chosen, stop))
+                .err()
+                .map(dialog::reason);
+            return;
+        }
         let (doc, layer, grid, frame, area) = (
             self.doc.clone(),
             self.layer,
@@ -179,7 +237,8 @@ impl Desk {
                 Err(_) => self.error = Some("cam.failed_edit"),
             }
         }
-        let busy = self.pending.busy();
+        self.trace.poll();
+        let busy = self.pending.busy() || self.trace.busy();
         self.photo(body, left, busy);
         let mut fields = body.new_child(egui::UiBuilder::new().max_rect(right));
         fields.set_clip_rect(right.intersect(body.clip_rect()));
@@ -200,6 +259,9 @@ impl Desk {
                 }
                 ui.add_enabled_ui(!busy, |ui| valid = self.fields(ui));
             });
+        if self.trace.busy() {
+            ui.ctx().request_repaint();
+        }
         let (cancel, back, ok) = foot.guided(
             ui,
             true,

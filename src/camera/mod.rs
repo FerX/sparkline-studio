@@ -184,6 +184,7 @@ mod tests {
         }
     }
 }
+pub mod contour;
 pub mod input;
 pub mod live;
 pub mod optics;

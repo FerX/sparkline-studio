@@ -277,3 +277,42 @@ fn metric_crop_is_a_single_undoable_change_and_never_adopts_stale_selection() {
     app.redo_action();
     assert_eq!(app.doc, after);
 }
+
+#[test]
+fn vector_only_retains_a_hole_but_no_image() {
+    use crate::{
+        camera::{contour, region::Grid},
+        document::{Document, Geometry, Op},
+    };
+    let d = Document::default();
+    let s = Stop::default();
+    let grid = Grid {
+        dims: [128, 90],
+        step: [0.5; 2],
+        origin: [1., 4.],
+    };
+    let frame =
+        Frame::generate(grid.dims, &s, |[x, y]| {
+            [if (10. ..100.).contains(&x)
+                && (15. ..75.).contains(&y)
+                && (x - 40.).hypot(y - 50.) > 10.
+            {
+                200
+            } else {
+                30
+            }; 3]
+        })
+        .unwrap();
+    let map = contour::trace(&frame, grid, 110, true, &[], &s).unwrap();
+    let result =
+        crate::commands::photo::vectors(&d, d.active_layer_id(), &map, &[true], &s).unwrap();
+    assert_eq!(result.document.objects.len(), 1);
+    let obj = &result.document.objects[0];
+    assert_eq!(obj.origin, [6., 11.5]);
+    assert_eq!(obj.size, [45., 30.]);
+    let Geometry::Path { ops } = &obj.geometry else {
+        panic!()
+    };
+    assert_eq!(ops.iter().filter(|op| matches!(op, Op::Z)).count(), 2);
+    assert!(obj.content_source.is_none());
+}
