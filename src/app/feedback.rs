@@ -157,6 +157,12 @@ impl Studio {
         if !self.feedback.open {
             return;
         }
+        let local_photo = self.bed_camera.private();
+        if local_photo {
+            self.feedback.screenshot = false;
+            self.feedback.capture_started = None;
+            self.feedback.pending = None;
+        }
         if let Some(started) = self.feedback.capture_started {
             if !self.feedback.capture_requested {
                 self.feedback.capture_requested = true;
@@ -248,10 +254,14 @@ impl Studio {
                                 &mut self.feedback.conversation,
                                 localization::text(ctx, "feedback.conversation"),
                             );
-                            ui.checkbox(
-                                &mut self.feedback.screenshot,
-                                localization::text(ctx, "feedback.screenshot"),
-                            );
+                            if local_photo {
+                                ui.label(localization::text(ctx, "cam.private"));
+                            } else {
+                                ui.checkbox(
+                                    &mut self.feedback.screenshot,
+                                    localization::text(ctx, "feedback.screenshot"),
+                                );
+                            }
                             ui.add_enabled_ui(self.machine_ui.connection_capture.is_some(), |ui| {
                                 ui.checkbox(
                                     &mut self.feedback.connection,

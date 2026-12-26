@@ -78,6 +78,7 @@ impl Studio {
             || self.symbol_browser.is_some()
             || self.advanced_duplicate.is_some()
             || self.layer_removal.is_some()
+            || self.bed_camera.open()
             || self.settings_editor.is_some()
             || self.optimization_editor.is_some()
             || self.workspace_dialog.is_some()

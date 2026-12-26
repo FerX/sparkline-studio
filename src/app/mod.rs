@@ -12,6 +12,7 @@ mod box_split_editor;
 mod box_surface_gpu;
 mod cad_tools;
 mod calibration_editor;
+mod camera;
 mod canvas;
 mod canvas_rulers;
 mod chat_automations;
@@ -412,6 +413,7 @@ pub(crate) struct Studio {
     feedback: feedback::FeedbackState,
     diagnostics: crate::diagnostics::Recorder,
     settings_editor: Option<settings_editor::SettingsEditor>,
+    bed_camera: camera::Station,
     backup_timer: settings_editor::backup::Timer,
     advanced_duplicate: Option<advanced_duplicate::DuplicateEditor>,
     preferences: crate::preferences::Preferences,
@@ -715,6 +717,7 @@ impl Studio {
                 preferences.debug_mode,
             ),
             settings_editor: None,
+            bed_camera: Default::default(),
             backup_timer: Default::default(),
             advanced_duplicate: None,
             preferences,
@@ -2109,6 +2112,7 @@ impl eframe::App for Studio {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.last_window_title = title;
         }
+        self.check_photo();
         self.workspace(ctx);
         if let Some(before) = camera_before {
             self.camera_motion_frames
@@ -2126,6 +2130,7 @@ impl eframe::App for Studio {
         self.smooth_curve_review_modal(ctx);
         self.recovery_review_modal(ctx);
         self.recovery_close_modal(ctx);
+        self.photo_dialog(ctx);
         self.settings_editor_modal(ctx);
         self.optimization_modal(ctx);
         self.advanced_duplicate_modal(ctx);

@@ -24,7 +24,13 @@ impl Device {
     }
 }
 
+// Cancellation is asynchronous. A closing session still owns the hardware.
+static CAMERA: std::sync::Mutex<()> = std::sync::Mutex::new(());
 pub fn devices(stop: &Stop) -> Result<Vec<Device>> {
+    let _guard = CAMERA.try_lock().map_err(|_| Fault::Busy)?;
+    list(stop)
+}
+fn list(stop: &Stop) -> Result<Vec<Device>> {
     stop.check()?;
     let list = platform::list(stop)?;
     stop.check()?;
@@ -40,7 +46,8 @@ pub fn devices(stop: &Stop) -> Result<Vec<Device>> {
 }
 
 pub fn snapshot(device: &Device, stop: &Stop) -> Result<Frame> {
-    if !devices(stop)?.contains(device) {
+    let _guard = CAMERA.try_lock().map_err(|_| Fault::Busy)?;
+    if !list(stop)?.contains(device) {
         return Err(Fault::Stale);
     }
     let img = platform::capture(device, stop)?;

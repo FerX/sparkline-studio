@@ -62,7 +62,7 @@ impl Studio {
                 .0;
             let tabs = Rect::from_min_max(
                 header.min,
-                egui::pos2(header.right() - 96., header.bottom()),
+                egui::pos2(header.right() - 132., header.bottom()),
             );
             let mut tabs_ui = ui.new_child(egui::UiBuilder::new().max_rect(tabs));
             if panel_tabs::on_surface(
@@ -79,6 +79,9 @@ impl Studio {
                 self.finish_edit();
                 ctx.data_mut(|d| d.insert_temp(id, machine));
             }
+            let mut slot = header;
+            slot.max.x -= 99.;
+            self.camera_button(ui, slot, true);
             self.verify_button(ui, header);
             if machine {
                 self.show_machine_panel(ui, ctx);
@@ -86,6 +89,11 @@ impl Studio {
             }
         } else {
             let header = static_panel_header(ui, &text(ctx, "preparation"));
+            if self.machine_ui.simulating() {
+                let mut slot = header;
+                slot.max.x -= 99.;
+                self.camera_button(ui, slot, true);
+            }
             self.verify_button(ui, header);
         }
         let bottom_gutter = if separate { 0. } else { bottom_gutter };
@@ -177,7 +185,8 @@ impl Studio {
                 maximum_preparation,
             );
             if !self.machine_ui.simulating() {
-                static_panel_header(ui, &text(ctx, "machine"));
+                let header = static_panel_header(ui, &text(ctx, "machine"));
+                self.camera_button(ui, header, false);
             }
             self.show_machine_panel(ui, ctx);
         }

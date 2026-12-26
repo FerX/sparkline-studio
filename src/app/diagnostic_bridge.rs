@@ -179,7 +179,9 @@ impl Studio {
             ctx.request_repaint_of(egui::ViewportId::ROOT);
             return;
         }
-        let error = if command == "capture"
+        let error = if command == "capture" && self.bed_camera.private() {
+            Some("Remove the camera photo before capturing a screenshot")
+        } else if command == "capture"
             && request
                 .get("when")
                 .is_some_and(|v| !v.is_null() && v != "node_alignment")
@@ -1081,6 +1083,9 @@ impl Studio {
 
 impl Studio {
     pub(super) fn capture_frames(&mut self, ctx: &egui::Context) {
+        if self.bed_camera.private() {
+            self.capture_state.cancel();
+        }
         self.capture_state.poll();
         if let Some(delay) = self.capture_state.next_poll_delay() {
             ctx.request_repaint_after(delay);

@@ -1857,6 +1857,9 @@ impl Studio {
                         0.,
                         page_background(self.preferences.display.white_page, frame.visible, workspace_background),
                     );
+                    if frame.active && frame.visible {
+                        self.paint_page_photo(&painter, page_rect);
+                    }
                     let border = if frame.active {
                         Stroke::new(1.6, page_accent)
                     } else if frame.visible {

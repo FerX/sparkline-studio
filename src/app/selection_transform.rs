@@ -265,6 +265,7 @@ impl Studio {
             || self.pending.is_some()
             || self.advanced_duplicate.is_some()
             || self.layer_removal.is_some()
+            || self.bed_camera.open()
             || self.settings_editor.is_some()
             || self.import_review.is_some()
             || self.export_review.is_some()
