@@ -1,49 +1,7 @@
-//! Optional local DirectShow / V4L2 bridge. Never shell out, stream or open audio.
+//! Transitional Linux bridge.
 use super::*;
-#[cfg(not(target_os = "macos"))]
 use std::process::{Command, Stdio};
-
-#[cfg(any(windows, test))]
-fn cameras(text: &str) -> Vec<Device> {
-    let mut list = Vec::new();
-    let mut label = None;
-    for line in text.lines() {
-        let quoted = line.split('"').nth(1);
-        if line.contains("(video)") {
-            label = quoted
-        } else if line.contains("Alternative name") {
-            if let (Some(name), Some(id)) = (label.take(), quoted) {
-                if id.starts_with("@device_") && !id.contains(':') {
-                    list.push(Device {
-                        label: name.into(),
-                        id: id.into(),
-                    });
-                }
-            }
-        } else {
-            label = None
-        }
-    }
-    list
-}
-
-#[cfg(not(target_os = "macos"))]
 fn tool() -> Result<Command> {
-    #[cfg(windows)]
-    let mut command = {
-        use std::os::windows::process::CommandExt;
-        // Only absolute PATH entries, never the open project's directory.
-        let path = std::env::var_os("PATH").ok_or(Fault::MissingTool)?;
-        let exe = std::env::split_paths(&path)
-            .filter(|p| p.is_absolute())
-            .map(|p| p.join("ffmpeg.exe"))
-            .find(|p| p.is_file())
-            .ok_or(Fault::MissingTool)?;
-        let mut c = Command::new(exe);
-        c.creation_flags(0x08000000);
-        c
-    };
-    #[cfg(not(windows))]
     let mut command = Command::new(
         ["/usr/bin/ffmpeg", "/usr/local/bin/ffmpeg"]
             .into_iter()
@@ -117,16 +75,6 @@ fn invoke(cmd: &mut Command, listing: bool, stop: &Stop) -> Result<Vec<u8>> {
         }
     }
 }
-#[cfg(windows)]
-pub fn list(stop: &Stop) -> Result<Vec<Device>> {
-    let output = invoke(
-        tool()?.args(["-list_devices", "true", "-f", "dshow", "-i", "dummy"]),
-        true,
-        stop,
-    )?;
-    Ok(cameras(&String::from_utf8_lossy(&output)))
-}
-
 #[cfg(all(not(windows), not(target_os = "macos")))]
 pub fn list(stop: &Stop) -> Result<Vec<Device>> {
     let _ = tool()?;
@@ -176,9 +124,6 @@ pub fn list(stop: &Stop) -> Result<Vec<Device>> {
 #[cfg(not(target_os = "macos"))]
 pub fn capture(device: &Device, stop: &Stop) -> Result<Frame> {
     let mut cmd = tool()?;
-    #[cfg(windows)]
-    cmd.args(["-f", "dshow", "-i", &format!("video={}", device.id)]);
-    #[cfg(not(windows))]
     cmd.args(["-f", "v4l2", "-i", &device.id]);
     let bytes = invoke(
         cmd.args([
@@ -197,17 +142,4 @@ pub fn capture(device: &Device, stop: &Stop) -> Result<Frame> {
         stop,
     )?;
     decode(&bytes, stop)
-}
-#[test]
-fn directshow_filters_audio_and_uses_unique_paths() {
-    let devices = cameras(
-        r#"[dshow] "USB" (video)
-[dshow] Alternative name "@device_pnp_A"
-[dshow] "USB" (video)
-[dshow] Alternative name "@device_pnp_B"
-[dshow] "Mic" (audio)
-[dshow] Alternative name "@device_mic""#,
-    );
-    assert_eq!(devices.len(), 2);
-    assert_ne!(devices[0].identity(), devices[1].identity());
 }

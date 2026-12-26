@@ -6,11 +6,17 @@ use std::path::Path;
 
 #[cfg(target_os = "macos")]
 mod apple;
-#[cfg(any(not(target_os = "macos"), test))]
+#[cfg(not(any(windows, target_os = "macos")))]
 mod ffmpeg;
+#[cfg(windows)]
+mod mf;
+#[cfg(windows)]
+use mf as platform;
+#[cfg(any(test, windows))]
+mod packed;
 #[cfg(target_os = "macos")]
 use apple as platform;
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(windows, target_os = "macos")))]
 use ffmpeg as platform;
 
 #[derive(Clone, PartialEq, Eq, serde::Deserialize)]
