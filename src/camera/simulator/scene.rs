@@ -1,0 +1,231 @@
+//! Inverse ray sampling. The solver receives just RGB, never this test geometry.
+use super::super::Point;
+use super::{Fault, Frame, Result, Stop};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lens {
+    Normal,
+    Wide,
+    Fish,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Subject {
+    Target,
+    Wood,
+    Acrylic,
+    Card,
+    Missing,
+    Glare,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Scene {
+    pub size: [u32; 2],
+    pub bed: Point,
+    pub height: f64,
+    pub z: f64,
+    pub tilt: f64,
+    pub lens: Lens,
+    pub subject: Subject,
+    pub shadows: bool,
+}
+impl Default for Scene {
+    fn default() -> Self {
+        Self {
+            size: [1280, 960],
+            bed: [400., 415.],
+            height: 300.,
+            z: 3.,
+            tilt: 6.,
+            lens: Lens::Wide,
+            subject: Subject::Wood,
+            shadows: true,
+        }
+    }
+}
+struct Rays {
+    center: Point,
+    scale: f64,
+    half_diagonal: f64,
+    sin: f64,
+    cos: f64,
+}
+impl Scene {
+    fn rays(self) -> Result<Rays> {
+        super::super::pixels(self.size)?;
+        if self.bed.iter().any(|d| !(20.0..=3000.).contains(d))
+            || !(100.0..=2000.).contains(&self.height)
+            || !(0.0..=50.).contains(&self.z)
+            || !(-25.0..=25.).contains(&self.tilt)
+        {
+            return Err(Fault::Dimensions);
+        }
+        let [w, h] = self.size.map(f64::from);
+        let (sin, cos) = self.tilt.to_radians().sin_cos();
+        Ok(Rays {
+            center: [(w - 1.) / 2., (h - 1.) / 2.],
+            scale: 0.87 * (w / self.bed[0]).min(h / self.bed[1]),
+            half_diagonal: w.hypot(h) * 0.5,
+            sin,
+            cos,
+        })
+    }
+    fn ray(self, r: &Rays, [x, y]: Point) -> Point {
+        let dx = x - r.center[0];
+        let dy = y - r.center[1];
+        let rho = (dx * dx + dy * dy).sqrt() / r.half_diagonal;
+        let gain = match self.lens {
+            Lens::Normal => 1.,
+            Lens::Wide => 1. / (1. - 0.24 * rho * rho),
+            Lens::Fish if rho > 0. => (1.12 * rho).tan() / (1.12 * rho),
+            Lens::Fish => 1.,
+        } / r.scale;
+        let depth = (self.height - self.z) / (self.height - dy * gain * r.sin / r.cos);
+        [
+            dx * gain * depth + self.bed[0] / 2.,
+            dy * gain * depth / r.cos + self.bed[1] / 2.,
+        ]
+    }
+    /// Ground truth in canonical bed millimetres, for test assertions only.
+    pub fn ground_truth(self, pixel: Point) -> Result<Point> {
+        let [x, y] = self.ray(&self.rays()?, pixel);
+        Ok([x, self.bed[1] - y])
+    }
+    pub fn render(self, stop: &Stop) -> Result<Frame> {
+        let r = self.rays()?;
+        Frame::generate(self.size, stop, |p| {
+            let [x, y] = self.ray(&r, p);
+            let [w, h] = self.bed;
+            if !(0.0..w).contains(&x) || !(0.0..h).contains(&y) {
+                return [24, 29, 34];
+            }
+            let edge = x.min(y).min(w - x).min(h - y);
+            let shade = if self.shadows {
+                0.84 + 0.14 * (x / w) + 0.04 * (y / h)
+            } else {
+                1.
+            };
+            let rgb = match self.subject {
+                Subject::Target | Subject::Missing | Subject::Glare => {
+                    let u = ((x / w - 0.05) / 0.225).round().clamp(0., 4.);
+                    let v = ((y / h - 0.05) / 0.225).round().clamp(0., 4.);
+                    let dx = x - w * (0.05 + u * 0.225);
+                    let dy = y - h * (0.05 + v * 0.225);
+                    if dx * dx + dy * dy > (w.min(h) * 0.016).powi(2)
+                        || (self.subject == Subject::Missing && u == 2. && v == 2.)
+                        || (self.subject == Subject::Glare && (x / w - y / h).abs() < 0.05)
+                    {
+                        [246, 246, 244]
+                    } else if u == 0. && v == 0. {
+                        [210, 36, 49]
+                    } else if u == 4. && v == 0. {
+                        [12, 152, 69]
+                    } else {
+                        [20, 78, 206]
+                    }
+                }
+                _ if edge < 3. => [114, 122, 127],
+                _ => self.pieces(x, y),
+            };
+            rgb.map(|b| (f64::from(b) * shade) as u8)
+        })
+    }
+    fn pieces(self, x: f64, y: f64) -> [u8; 3] {
+        let [w, h] = self.bed;
+        let grain = |a: f64, b: f64| {
+            let wave = b + 1.6 * (a * 0.035).sin() + 0.52 * (a * 0.057 + b * 0.16).sin();
+            let texture =
+                (wave * 2.7).sin() * 7. + (wave * 0.36).sin() * 10. + (wave * 0.83).cos() * 6.;
+            [222., 169., 106.].map(|c| (c + texture) as u8)
+        };
+        let s = w.min(h);
+        let dx = x - 0.5 * w;
+        let dy = y - 0.5 * h;
+        let a = (0.96 * dx - 0.28 * dy) / s;
+        let b = (0.28 * dx + 0.96 * dy) / s;
+        let corner = ((a.abs() - 0.31).max(0.).powi(2) + (b.abs() - 0.115).max(0.).powi(2)).sqrt();
+        let hole = ((a + 0.28).powi(2) + b * b).sqrt();
+        if corner < 0.043 && hole > 0.019 {
+            if corner > 0.038 || hole < 0.023 {
+                return [105, 68, 41];
+            }
+            return match self.subject {
+                Subject::Acrylic => [72, 167, 174],
+                Subject::Card => [227, 214, 177],
+                _ => grain(a * s, b * s),
+            };
+        }
+        let t = (x - w * 0.72).hypot(y - h * 0.81) / s;
+        if t < 0.115 && t > 0.018 {
+            return if t > 0.109 { [90, 52, 30] } else { grain(x, y) };
+        }
+        let line = ((x / 8.).fract() - 0.5)
+            .abs()
+            .max(((y / 8.).fract() - 0.5).abs());
+        if line > 0.44 {
+            [73, 81, 88]
+        } else {
+            [45, 51, 58]
+        }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn known_depth_changes_position_off_center() {
+        let mut scene = Scene {
+            tilt: 0.,
+            z: 0.,
+            lens: Lens::Normal,
+            ..Default::default()
+        };
+        let scale = 0.87 * 960. / 415.;
+        for z in [0., 3., 10.] {
+            scene.z = z;
+            let mm = scene
+                .ground_truth([639.5 + 100. * scale, 479.5 + 40. * scale])
+                .unwrap();
+            assert!((mm[0] - (200. + 100. * (1. - z / 300.))).abs() < 1e-8);
+            assert!((mm[1] - (207.5 - 40. * (1. - z / 300.))).abs() < 1e-8);
+        }
+        scene.tilt = f64::NAN;
+        assert!(scene.render(&Stop::default()).is_err())
+    }
+    #[test]
+    fn different_lenses_and_occlusion_are_observable_in_pixels() {
+        let mut scene = Scene {
+            size: [480, 360],
+            subject: Subject::Target,
+            ..Default::default()
+        };
+        let capture = |s: Scene| s.render(&Stop::default()).unwrap();
+        let base = capture(scene);
+        assert_eq!(base.rgb(), capture(scene).rgb());
+        for l in [Lens::Normal, Lens::Fish] {
+            scene.lens = l;
+            assert_ne!(base.rgb(), capture(scene).rgb());
+        }
+        scene.lens = Lens::Wide;
+        for s in [
+            Subject::Glare,
+            Subject::Missing,
+            Subject::Wood,
+            Subject::Acrylic,
+            Subject::Card,
+        ] {
+            scene.subject = s;
+            assert_ne!(base.rgb(), capture(scene).rgb());
+        }
+    }
+    #[test]
+    fn stop_during_scan_aborts_without_partial_frame() {
+        let stop = Stop::default();
+        let img = Frame::generate([1024, 1024], &stop, |[_, y]| {
+            if y > 42. {
+                stop.cancel()
+            }
+            [0; 3]
+        });
+        assert_eq!(img.unwrap_err(), Fault::Cancelled);
+    }
+}

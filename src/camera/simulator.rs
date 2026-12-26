@@ -50,3 +50,5 @@ mod tests {
         );
     }
 }
+mod scene;
+pub use scene::*;
