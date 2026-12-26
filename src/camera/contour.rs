@@ -5,10 +5,13 @@ use super::{
     Fault, Frame, Result, Stop,
 };
 use std::collections::BTreeMap;
+mod pose;
 pub type Pixel = [u32; 2];
 
 #[derive(Debug)]
 pub struct Piece {
+    pub pose: pose::Pose,
+    pub perimeter: f64,
     pub rings: Vec<Vec<Pixel>>,
     pub bbox: Window,
     pub cells: usize,
@@ -139,11 +142,15 @@ pub fn trace(
             }
             rings.push(ring);
         }
-        pieces.push(Piece {
+        let mut piece = Piece {
+            pose: Default::default(),
+            perimeter: 0.,
             bbox,
             cells: cells.len(),
             rings,
-        });
+        };
+        piece.measure(grid, &cells, stop)?;
+        pieces.push(piece);
         for &i in &cells {
             labels[i as usize] = pieces.len() as u16;
         }

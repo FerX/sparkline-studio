@@ -90,7 +90,6 @@ impl Trace {
                     .and_then(|p| self.map.as_ref()?.hit(pixel(p)))
                 {
                     self.chosen[i] = !self.chosen[i];
-                    self.epoch += 1;
                 }
             }
         }

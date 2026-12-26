@@ -14,6 +14,7 @@ pub enum Subject {
     Wood,
     Acrylic,
     Card,
+    Batch,
     Missing,
     Glare,
 }
@@ -131,6 +132,20 @@ impl Scene {
     }
     fn pieces(self, x: f64, y: f64) -> [u8; 3] {
         let [w, h] = self.bed;
+        if self.subject == Subject::Batch {
+            let (a, b) = (x / w * 4. - 0.5, y / h * 4. - 0.5);
+            let (j, i) = (a.round(), b.round());
+            let (mut dx, mut dy) = ((a - j).abs(), (b - i).abs());
+            if (i == 1. && j == 2.) || (i == 3. && j == 3.) {
+                std::mem::swap(&mut dx, &mut dy)
+            }
+            let shape = if i == 0. && j == 0. {
+                dx.hypot(dy) < 0.24
+            } else {
+                dx < 0.29 && dy < 0.21
+            };
+            return if shape { [214, 170, 114] } else { [43, 52, 61] };
+        }
         let grain = |a: f64, b: f64| {
             let wave = b + 1.6 * (a * 0.035).sin() + 0.52 * (a * 0.057 + b * 0.16).sin();
             let texture =

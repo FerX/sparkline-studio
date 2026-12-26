@@ -8,21 +8,29 @@ use crate::{
 };
 use egui::{Pos2, Stroke};
 use std::sync::Arc;
+mod batch;
 mod trace;
+use photo::layout::Review;
 #[derive(Clone, Copy, PartialEq)]
 enum Tool {
     Crop,
     Trace,
+    Batch,
 }
 impl Tool {
     fn key(self) -> &'static str {
         match self {
             Self::Crop => "cam.crop",
             Self::Trace => "cam.trace",
+            Self::Batch => "cam.copies",
         }
     }
 }
 pub(super) struct Desk {
+    batch: batch::Batch,
+    planner: Slot<Review>,
+    review: Option<Review>,
+    gap: f64,
     trace: trace::Trace,
     tool: Tool,
     doc: Arc<Document>,
@@ -42,6 +50,10 @@ impl Desk {
     pub(super) fn new(app: &Studio, photo: Photo) -> Self {
         let grid = Grid::new(&photo.image.frame, photo.setup.area, app.doc.page_size()[1]);
         Self {
+            batch: Default::default(),
+            planner: Slot::default(),
+            review: None,
+            gap: 1.,
             trace: Default::default(),
             tool: Tool::Crop,
             doc: Arc::new(app.doc.clone()),
@@ -78,6 +90,24 @@ impl Desk {
             Rect::from_min_max(Pos2::ZERO, egui::pos2(1., 1.)),
             Color32::WHITE,
         );
+        if let Some(review) = &self.review {
+            let overlay = ui.painter_at(dst);
+            for line in &review.lines {
+                let points = line
+                    .iter()
+                    .map(|p| {
+                        let f = [0, 1].map(|i| {
+                            ((p[i] - self.grid.origin[i])
+                                / self.grid.step[i]
+                                / self.grid.dims[i] as f64) as f32
+                        });
+                        dst.min + egui::vec2(f[0], f[1]) * dst.size()
+                    })
+                    .collect();
+                overlay.add(egui::Shape::line(points, Stroke::new(2., ACCENT)));
+            }
+            return;
+        }
         let pixel = |pos: Pos2| {
             let p = (pos - dst.min) / dst.size() * s;
             [
@@ -141,20 +171,38 @@ impl Desk {
     fn fields(&mut self, ui: &mut Ui) -> bool {
         let ctx = ui.ctx().clone();
         let t = |k| text(&ctx, k);
+        if let Some(review) = &self.review {
+            form_controls::section_title(ui, t(self.tool.key()));
+            ui.strong(format!(
+                "{}   {}",
+                review.proposal.selection.len(),
+                t("cam.placed")
+            ));
+            ui.label(t("cam.review_layout"));
+            if dialog::button(ui, &t("cam.adjust")) {
+                self.review = None;
+                return false;
+            }
+            return true;
+        }
         let before = self.tool;
         egui::ComboBox::from_id_salt("photo-tool")
             .width(ui.available_width())
             .selected_text(t(self.tool.key()))
             .show_ui(ui, |ui| {
-                for tool in [Tool::Crop, Tool::Trace] {
+                for tool in [Tool::Crop, Tool::Trace, Tool::Batch] {
                     ui.selectable_value(&mut self.tool, tool, t(tool.key()));
                 }
             });
         if before != self.tool {
             self.error = None;
+            self.trace.chosen.fill(false);
             if self.tool != Tool::Crop && self.trace.map.is_none() {
                 self.trace.scan(self.image.frame.clone(), self.grid);
             }
+        }
+        if self.tool == Tool::Batch {
+            return self.batch_fields(ui);
         }
         if self.tool == Tool::Trace {
             let layer = self.destination(ui);
@@ -195,6 +243,9 @@ impl Desk {
         valid
     }
     fn start(&mut self) {
+        if self.tool == Tool::Batch {
+            return self.start_batch();
+        }
         if self.tool == Tool::Trace {
             let Some(map) = self.trace.map.clone() else {
                 return;
@@ -238,7 +289,16 @@ impl Desk {
             }
         }
         self.trace.poll();
-        let busy = self.pending.busy() || self.trace.busy();
+        if let Some(result) = self.planner.poll() {
+            match result {
+                Ok(review) => {
+                    self.review = Some(review);
+                    self.error = None
+                }
+                Err(_) => self.error = Some("cam.fit_error"),
+            }
+        }
+        let busy = self.planner.busy() || self.pending.busy() || self.trace.busy();
         self.photo(body, left, busy);
         let mut fields = body.new_child(egui::UiBuilder::new().max_rect(right));
         fields.set_clip_rect(right.intersect(body.clip_rect()));
@@ -265,7 +325,16 @@ impl Desk {
         let (cancel, back, ok) = foot.guided(
             ui,
             true,
-            &text(ui.ctx(), "cam.insert"),
+            &text(
+                ui.ctx(),
+                if self.review.is_some() {
+                    "cam.commit"
+                } else if self.tool == Tool::Batch {
+                    "cam.calculate"
+                } else {
+                    "cam.insert"
+                },
+            ),
             valid && !busy,
             &text(ui.ctx(), "cam.complete"),
         );
@@ -276,6 +345,10 @@ impl Desk {
             return Action::Return;
         }
         if ok {
+            if let Some(review) = self.review.take() {
+                self.ready = Some(review.proposal);
+                return Action::Adopt;
+            }
             self.start();
             ui.ctx().request_repaint();
         }

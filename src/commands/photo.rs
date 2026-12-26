@@ -1,4 +1,5 @@
 //! Pure proposals. A still is never retained as a hidden source.
+pub mod layout;
 use super::{
     image::{propose_from_source, ImageDestination, ImageSpec},
     Document, Proposal,
