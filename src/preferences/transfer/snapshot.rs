@@ -196,6 +196,32 @@ impl Snapshot {
             counts,
         })
     }
+    pub fn plan(&self, incoming: Bundle) -> Plan {
+        let mut plan = Plan::new(&self.bundle, incoming);
+        // Paired devices and live automation settings never leave the local
+        // catalog. Only absent templates and pending drafts can be removed.
+        for group in [DEVICES, AUTOMATIONS] {
+            let present: std::collections::BTreeSet<_> =
+                plan.incoming.group(group).map(Item::key).collect();
+            for item in self
+                .bundle
+                .group(group)
+                .filter(|e| !present.contains(&e.key()))
+            {
+                if group == DEVICES {
+                    if self.catalog.profiles.iter().any(|d| {
+                        item.data::<Template>()
+                            .is_ok_and(|t| t == Template::from(d))
+                    }) {
+                        plan.protected[group] += 1;
+                    }
+                } else if !self.machine.pending_imports.contains(item) {
+                    plan.protected[group] += 1;
+                }
+            }
+        }
+        plan
+    }
     pub fn current(&self, cancel: &AtomicBool) -> Outcome<()> {
         if files(&self.path, cancel)? != self.files || catalog(&self.path)? != self.catalog {
             return Err(CHANGED);

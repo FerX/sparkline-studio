@@ -154,6 +154,13 @@ fn record(prefs: &Path, changes: &[Change]) -> Outcome<()> {
     atomic(&marker(prefs), &bytes, true)
 }
 pub(crate) fn recover(prefs: &Path) -> Outcome<()> {
+    if !marker(prefs).try_exists().map_err(|_| RECOVER)? {
+        return Ok(());
+    }
+    let _lock = super::history::lock(prefs)?;
+    recover_locked(prefs)
+}
+fn recover_locked(prefs: &Path) -> Outcome<()> {
     let path = marker(prefs);
     let Some(bytes) = read(&path, MAX * 2)? else {
         return Ok(());
@@ -188,6 +195,7 @@ pub(super) fn publish(prefs: &Path, changes: Vec<Change>, cancel: &AtomicBool) -
     if changes.is_empty() {
         return Ok(());
     }
+    let _lock = super::history::lock(prefs)?;
     record(prefs, &changes)?;
     let result = (|| {
         for c in &changes {
@@ -203,7 +211,7 @@ pub(super) fn publish(prefs: &Path, changes: Vec<Change>, cancel: &AtomicBool) -
         Ok(())
     })();
     if let Err(e) = result {
-        recover(prefs).map_err(|_| RECOVER)?;
+        recover_locked(prefs).map_err(|_| RECOVER)?;
         return Err(e);
     }
     remove(&marker(prefs)).map_err(|_| RECOVER)
@@ -234,6 +242,10 @@ mod tests {
             put(&c.file.path(&path).unwrap(), c.after.as_deref()).unwrap();
         }
         let journal = fs::read(marker(&path)).unwrap();
+        let writer = super::super::history::lock(&path).unwrap();
+        assert_eq!(recover(&path), Err(CHANGED));
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+        drop(writer);
         recover(&path).unwrap();
         fs::write(marker(&path), journal).unwrap();
         recover(&path).unwrap();

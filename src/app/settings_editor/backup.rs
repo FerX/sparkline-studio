@@ -69,6 +69,7 @@ enum Page {
     Review,
     Detail(usize),
     Confirm,
+    Complete,
     History,
     Undo,
 }
@@ -94,6 +95,9 @@ impl Drop for Panel {
     }
 }
 impl Panel {
+    pub(super) fn completed(&mut self) {
+        self.page = Page::Complete;
+    }
     pub(super) fn busy(&self) -> bool {
         self.worker.is_some()
     }
@@ -184,7 +188,7 @@ impl Panel {
             if p != local.prefs {
                 return Err("backup.changed");
             }
-            let plan = Plan::new(&local.bundle, incoming);
+            let plan = local.plan(incoming);
             Ok(Done::Review(Box::new(Preview {
                 local,
                 plan,
@@ -320,7 +324,7 @@ impl Panel {
                     }
                 });
             });
-            if let Some(c) = screens::copies(ui, lang, &h.copies, if low { 2 } else { 3 }) {
+            if let Some(c) = screens::copies(ui, lang, &h.copies, if low { 1 } else { 3 }) {
                 self.inspect(path, p, c.path.clone(), Some(c))
             }
         }
@@ -333,7 +337,11 @@ impl Panel {
                     .map(|u| Done::Undo(Box::new(u)))
             });
         }
-        screens::hint(ui, &t("profile.protection"));
+        if low {
+            ui.small(t("profile.protection_short"));
+        } else {
+            screens::hint(ui, &t("profile.protection"));
+        }
     }
 }
 #[derive(Default)]

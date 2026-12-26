@@ -26,6 +26,7 @@ pub struct Row {
     pub kind: Kind,
     pub choice: Choice,
     pub alternate: Option<String>,
+    pub parent: Option<usize>,
 }
 #[derive(Default, Debug, Clone, Copy)]
 pub struct Stats {
@@ -48,6 +49,7 @@ pub struct Plan {
     pub mode: Mode,
     pub rows: Vec<Row>,
     base: [Stats; COUNT],
+    pub(super) protected: [usize; COUNT],
 }
 impl Item {
     pub fn library(&self) -> bool {
@@ -71,6 +73,13 @@ impl Plan {
             .keys()
             .cloned()
             .chain(incoming.items.iter().map(Item::key))
+            .collect();
+        let libraries: BTreeMap<_, _> = incoming
+            .items
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.library() && !map.contains_key(&e.key()))
+            .map(|(i, e)| (e.name.as_str(), i))
             .collect();
         let rows = incoming
             .items
@@ -99,7 +108,7 @@ impl Plan {
                             format!("{prefix} (backup {i})")
                         };
                         reserved
-                            .insert((item.group, item.scope.to_lowercase(), name.to_lowercase()))
+                            .insert((item.group, item.key().1, name.to_lowercase()))
                             .then_some(name)
                     })
                 } else {
@@ -114,6 +123,11 @@ impl Plan {
                         Choice::Local
                     },
                     alternate,
+                    parent: if item.group == MATERIALS {
+                        libraries.get(item.scope.as_str()).copied()
+                    } else {
+                        None
+                    },
                 }
             })
             .collect();
@@ -124,6 +138,7 @@ impl Plan {
             mode: Mode::Merge,
             rows,
             base,
+            protected: [0; COUNT],
         }
     }
     fn choice(&self, r: &Row) -> Choice {
@@ -131,6 +146,12 @@ impl Plan {
             Mode::Replace => Choice::Incoming,
             Mode::Merge if r.kind == Kind::New => Choice::Incoming,
             Mode::Merge => Choice::Local,
+            Mode::Custom
+                if r.parent
+                    .is_some_and(|p| self.rows[p].choice == Choice::Local) =>
+            {
+                Choice::Local
+            }
             Mode::Custom => r.choice,
         }
     }
@@ -138,7 +159,7 @@ impl Plan {
         let mut out = self.base;
         for (i, s) in out.iter_mut().enumerate() {
             if self.mode == Mode::Replace && self.selected[i] {
-                s.remove = s.local + s.new - s.incoming;
+                s.remove = s.local + s.new - s.incoming - self.protected[i];
             }
         }
         for (r, item) in self.rows.iter().zip(&self.incoming.items) {

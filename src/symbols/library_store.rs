@@ -268,6 +268,28 @@ impl LibraryStore {
     }
 }
 
+impl LibraryStore {
+    pub(super) fn visit_profile(
+        &self,
+        prefix: &str,
+        mut visit: impl FnMut(&str, bool, &str) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let mut query = self
+            .0
+            .prepare("SELECT name,alias,source FROM records WHERE prefix=?1 ORDER BY name")
+            .map_err(failure)?;
+        let mut rows = query.query([prefix]).map_err(failure)?;
+        while let Some(row) = rows.next().map_err(failure)? {
+            visit(
+                &row.get::<_, String>(0).map_err(failure)?,
+                row.get(1).map_err(failure)?,
+                &row.get::<_, String>(2).map_err(failure)?,
+            )?;
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -396,27 +418,5 @@ mod tests {
             store.installed_admissions(&cancel).unwrap()[0].prefix,
             "fixture"
         );
-    }
-}
-
-impl LibraryStore {
-    pub(super) fn visit_profile(
-        &self,
-        prefix: &str,
-        mut visit: impl FnMut(&str, bool, &str) -> Result<(), String>,
-    ) -> Result<(), String> {
-        let mut query = self
-            .0
-            .prepare("SELECT name,alias,source FROM records WHERE prefix=?1 ORDER BY name")
-            .map_err(failure)?;
-        let mut rows = query.query([prefix]).map_err(failure)?;
-        while let Some(row) = rows.next().map_err(failure)? {
-            visit(
-                &row.get::<_, String>(0).map_err(failure)?,
-                row.get(1).map_err(failure)?,
-                &row.get::<_, String>(2).map_err(failure)?,
-            )?;
-        }
-        Ok(())
     }
 }

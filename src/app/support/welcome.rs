@@ -27,6 +27,7 @@ pub(super) fn community(ui: &mut egui::Ui) {
 pub(super) struct Wizard {
     page: usize,
     usage: Option<bool>,
+    restore: bool,
     language: LanguagePreference,
     preview: bool,
     saving: Option<mpsc::Receiver<bool>>,
@@ -63,6 +64,7 @@ impl Studio {
         self.support.welcome = Some(Wizard {
             page: 0,
             usage: None,
+            restore: false,
             language: self.preferences.display.language,
             preview,
             saving: None,
@@ -78,6 +80,7 @@ impl Studio {
         if let Some(rx) = &wizard.saving {
             match rx.try_recv() {
                 Ok(true) => {
+                    self.support.restore = wizard.restore;
                     self.preferences.display.language = wizard.language;
                     if wizard.usage.is_some() {
                         self.usage_choice(wizard.usage);
@@ -115,6 +118,7 @@ impl Studio {
                 localization::locale_for_preference(self.preferences.display.language),
             );
         } else if wizard.language == self.preferences.display.language {
+            self.support.restore = wizard.restore;
             if wizard.usage.is_some() {
                 self.usage_choice(wizard.usage);
             }
@@ -209,6 +213,7 @@ impl Wizard {
                         1 => {
                             ui.label(text(ctx, "welcome.development"));
                             ui.label(text(ctx, "welcome.diagnostics"));
+                            ui.checkbox(&mut self.restore, text(ctx, "profile.welcome"));
                         }
                         2 => {
                             ui.label(text(ctx, "usage.help"));
@@ -252,6 +257,7 @@ impl Wizard {
             });
             if actions.cancel {
                 if self.page == 0 || self.failed {
+                    self.restore = false;
                     self.usage = None;
                     finish = true;
                 } else {
@@ -266,6 +272,7 @@ impl Wizard {
             }
         });
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.restore = false;
             self.usage = None;
             finish = true;
         }

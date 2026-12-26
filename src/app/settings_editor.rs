@@ -143,11 +143,12 @@ impl Studio {
                         .as_ref()
                         .filter(|e| e.save.is_some() && e.usage != e.initial_usage)
                         .map(|e| e.usage);
-                    if let Some((machine, libraries)) = self
+                    let restored = self
                         .settings_editor
                         .as_mut()
-                        .and_then(|e| e.backup.refreshed.take())
-                    {
+                        .and_then(|e| e.backup.refreshed.take());
+                    let is_profile = restored.is_some();
+                    if let Some((machine, libraries)) = restored {
                         self.machine_ui.apply_restored_preferences(machine);
                         self.materials_store.catalog = libraries;
                         self.materials_store.warning = None;
@@ -158,6 +159,14 @@ impl Studio {
                     self.settings_editor = None;
                     apply_runtime_preferences(self, ctx);
                     self.notice = super::localization::text(ctx, "settings_saved");
+                    if is_profile {
+                        self.open_settings_editor();
+                        self.select_settings_section("backup");
+                        if let Some(editor) = self.settings_editor.as_mut() {
+                            editor.backup.completed();
+                        }
+                        ctx.request_repaint();
+                    }
                     if choice.is_some() {
                         self.usage_choice(choice);
                     }

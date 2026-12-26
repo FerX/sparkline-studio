@@ -47,6 +47,8 @@ pub struct CopyInfo {
     pub size: usize,
     pub path: PathBuf,
     digest: String,
+    #[serde(skip)]
+    pub date: String,
 }
 impl CopyInfo {
     pub fn verify(&self) -> Outcome<()> {
@@ -84,12 +86,23 @@ impl History {
         let Some(bytes) = journal::read(&Self::location(p), 4 * 1024 * 1024)? else {
             return Ok(Self::default());
         };
-        let h: Self = serde_json::from_slice(&bytes).map_err(|_| INVALID)?;
+        let mut h: Self = serde_json::from_slice(&bytes).map_err(|_| INVALID)?;
         if !matches!(h.policy.days, 1 | 7 | 30)
             || !(1..=100).contains(&h.policy.keep)
             || h.copies.len() > 4096
         {
             return Err(INVALID);
+        }
+        let times: Vec<_> = h.copies.iter().map(|c| c.time).collect();
+        for (c, minute) in h
+            .copies
+            .iter_mut()
+            .zip(crate::box_history::calendar_minutes(&times))
+        {
+            let [year, month, day, hour, min] = minute.fields;
+            let sec = c.time / 1000 % 60;
+            let zone = if minute.local { "" } else { " UTC" };
+            c.date = format!("{day:02}/{month:02}/{year} · {hour:02}:{min:02}:{sec:02}{zone}");
         }
         Ok(h)
     }
@@ -147,6 +160,9 @@ impl History {
                 return self.save(path);
             }
         }
+        if kind != Kind::Restore && self.policy.directory.as_ref().is_some_and(|p| !p.is_dir()) {
+            return Err(IO);
+        }
         journal::safe_directory(&dir)?;
         let dest = dir.join(filename(time, kind, &digest));
         journal::atomic(&dest, &bytes, true)?;
@@ -156,6 +172,7 @@ impl History {
             path: dest,
             size: bytes.len(),
             digest,
+            date: String::new(),
         };
         receipt.verify()?;
         self.copies.insert(0, receipt);
@@ -174,7 +191,10 @@ impl History {
         Ok(())
     }
 }
-fn lock(path: &Path) -> Outcome<fs::File> {
+pub(super) fn lock(path: &Path) -> Outcome<fs::File> {
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        fs::create_dir_all(dir).map_err(|_| IO)?;
+    }
     let file = OpenOptions::new()
         .create(true)
         .truncate(false)

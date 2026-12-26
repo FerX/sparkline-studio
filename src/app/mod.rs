@@ -68,6 +68,9 @@ mod live_job;
 mod live_shapes;
 mod live_view;
 mod localization;
+pub(crate) fn profile_recovery_message() -> String {
+    localization::text_for(localization::system_locale(), "backup.recovery_required")
+}
 mod machine_interruption;
 mod machine_job_status;
 mod machine_port_picker;

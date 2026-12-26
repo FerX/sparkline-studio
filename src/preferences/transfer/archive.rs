@@ -39,11 +39,14 @@ impl Item {
         serde_json::from_value(self.value.clone()).map_err(|_| INVALID)
     }
     pub fn key(&self) -> (usize, String, String) {
-        (
-            self.group,
-            self.scope.to_lowercase(),
-            self.name.to_lowercase(),
-        )
+        // The same display name can describe different work areas. Never
+        // collapse positions from those profiles into a single device.
+        let scope = match self.group {
+            DEVICES => self.value.to_string(),
+            POSITIONS | AUTOMATIONS => self.value[0].to_string(),
+            _ => self.scope.to_lowercase(),
+        };
+        (self.group, scope, self.name.to_lowercase())
     }
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -156,11 +159,10 @@ impl Bundle {
         if self.included[DEVICES] {
             out.device_templates.clear();
             for e in self.group(DEVICES) {
-                let mut d: Template = e.data()?;
-                if !e.scope.is_empty() {
+                let d: Template = e.data()?;
+                if !e.scope.is_empty() || d.name != e.name {
                     return Err(INVALID);
                 }
-                d.name = e.name.clone();
                 if !devices.iter().any(|machine| Template::from(machine) == d) {
                     out.device_templates.push(d)
                 }

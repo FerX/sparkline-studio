@@ -210,9 +210,11 @@ fn main() -> eframe::Result {
     let after_close = updates::AfterClose::default();
     let restart = after_close.clone();
     if preferences::transfer::journal::recover(&Studio::preferences_for(&args)).is_err() {
-        rfd::MessageDialog::new().set_title("SparkLine Studio")
-            .set_description("Profile recovery could not finish. Close other copies of SparkLine and check write access before restarting.")
-            .set_level(rfd::MessageLevel::Error).show();
+        rfd::MessageDialog::new()
+            .set_title("SparkLine Studio")
+            .set_description(app::profile_recovery_message())
+            .set_level(rfd::MessageLevel::Error)
+            .show();
         return Ok(());
     }
     let session = diagnostics::interruption::Session::start(&Studio::preferences_for(&args));

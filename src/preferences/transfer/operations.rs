@@ -8,7 +8,7 @@ use crate::materials::{LibraryId, MaterialLibraries, MaterialLibrary, MaterialRe
 use std::collections::BTreeSet;
 
 fn identity(e: &Item) -> String {
-    hash(format!("{}\0{}\0{}", e.group, e.scope, e.name).as_bytes())
+    hash(format!("{}\0{}\0{}", e.group, e.key().1, e.name).as_bytes())
 }
 fn descriptor(profiles: &[MachineProfile], id: &str) -> Outcome<Template> {
     profiles
@@ -170,8 +170,19 @@ impl Bundle {
                 (&d, suspended(settings.clone())),
             )?);
         }
+        let mut pending = BTreeSet::new();
         for p in &m.pending_imports {
-            if let Some(old) = self.items.iter_mut().find(|e| e.key() == p.key()) {
+            if !matches!(p.group, POSITIONS | AUTOMATIONS) || !pending.insert(p.key()) {
+                return Err(INVALID);
+            }
+            if let Some(old) = self
+                .items
+                .iter_mut()
+                .find(|e| e.group == p.group && e.key() == p.key())
+            {
+                if p.group == POSITIONS && old != p {
+                    return Err(INVALID);
+                }
                 *old = p.clone()
             } else {
                 self.items.push(p.clone())

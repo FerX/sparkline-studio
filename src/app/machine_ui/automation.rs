@@ -115,19 +115,18 @@ impl Studio {
         let Some(profile) = self.machine_ui.active() else {
             return;
         };
+        let imported =
+            crate::preferences::transfer::operations::draft(&self.machine_ui.preferences, profile);
         self.machine_ui.automation.draft = Some(Draft {
             id: profile.id.clone(),
             name: profile.name.clone(),
-            config: crate::preferences::transfer::operations::draft(
-                &self.machine_ui.preferences,
-                profile,
-            )
-            .or_else(|| self.device_actions().cloned())
-            .unwrap_or_default(),
+            message: imported.as_ref().map(|_| "profile.inactive"),
+            config: imported
+                .or_else(|| self.device_actions().cloned())
+                .unwrap_or_default(),
             selected: Event::Start,
             test: None,
             manual_note: None,
-            message: None,
             error: None,
         });
     }

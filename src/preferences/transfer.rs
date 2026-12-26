@@ -442,3 +442,6 @@ pub(crate) mod journal;
 pub(crate) mod merge;
 pub(crate) mod operations;
 pub(crate) mod snapshot;
+
+#[cfg(test)]
+mod tests;

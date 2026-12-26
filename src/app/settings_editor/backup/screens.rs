@@ -176,18 +176,11 @@ pub(super) fn copies(
     }
     for c in list.iter().take(max) {
         ui.horizontal(|ui| {
-            let elapsed = history::now().saturating_sub(c.time) / 60_000;
-            let ago = if elapsed < 1 {
-                t("profile.now")
-            } else if elapsed < 60 {
-                format!("{elapsed} min")
-            } else if elapsed < 1440 {
-                format!("{} h", elapsed / 60)
-            } else {
-                format!("{} d", elapsed / 1440)
-            };
-            ui.add_sized([84., 24.], egui::Label::new(ago))
-                .on_hover_text(c.path.display().to_string());
+            ui.add_sized(
+                [173., 24.],
+                egui::Label::new(RichText::new(&c.date).small()).truncate(),
+            )
+            .on_hover_text(c.path.display().to_string());
             ui.label(t(kind(c.kind)));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui.button(t("profile.open")).clicked() {
@@ -246,6 +239,7 @@ impl Panel {
             Page::Confirm => ("profile.confirm", "profile.apply"),
             Page::Detail(_) => ("profile.custom", "profile.accept"),
             Page::History => ("profile.history", "close"),
+            Page::Complete => ("profile.complete", "close"),
             Page::Undo => ("backup.undo_review", "backup.confirm"),
         };
         let title = t(title);
@@ -370,6 +364,10 @@ impl Panel {
                                         } else {
                                             "profile.exclusions"
                                         }));
+                                    }
+                                    Page::Complete => {
+                                        hint(ui, &t("profile.completed_help"));
+                                        ui.label(t("profile.safety"));
                                     }
                                     Page::History => {
                                         open = copies(
@@ -498,7 +496,7 @@ impl Panel {
                     ui.small(msg);
                 }
                 EditorFooter::below(ui, |f, ui| {
-                    if page == Page::History {
+                    if matches!(page, Page::History | Page::Complete) {
                         back = f.dismiss(ui, &t("close"));
                         return;
                     }
@@ -614,6 +612,7 @@ fn review(ui: &mut Ui, lang: LanguagePreference, plan: &mut Plan) -> Option<usiz
                     Vec2::new(widths[0], 18.),
                     Layout::left_to_right(Align::Center),
                     |ui| {
+                        ui.set_width(widths[0]);
                         ui.add(label);
                     },
                 );
@@ -633,6 +632,7 @@ fn review(ui: &mut Ui, lang: LanguagePreference, plan: &mut Plan) -> Option<usiz
                     Vec2::new(widths[0], 23.),
                     Layout::left_to_right(Align::Center),
                     |ui| {
+                        ui.set_width(widths[0]);
                         ui.checkbox(&mut plan.selected[i], t(TITLES[i]));
                     },
                 );
@@ -676,6 +676,13 @@ fn detail(
             ui.selectable_value(filter, i, t(key));
         }
     });
+    let hidden: std::collections::BTreeSet<_> = r
+        .plan
+        .rows
+        .iter()
+        .enumerate()
+        .filter_map(|(i, row)| (row.choice == Choice::Local).then_some(i))
+        .collect();
     let mut visible = 0;
     for (i, (item, row)) in r
         .plan
@@ -693,56 +700,87 @@ fn detail(
         }
         visible += 1;
         ui.separator();
-        ui.horizontal(|ui| {
-            ui.vertical(|ui| {
-                ui.set_width(ui.available_width() - 196.);
-                ui.spacing_mut().item_spacing.y = 2.;
-                let label = if item.scope.is_empty() {
-                    item.name.clone()
-                } else {
-                    format!("{} · {}", item.scope, item.name)
-                };
-                ui.add(egui::Label::new(RichText::new(label).strong()).truncate());
-                if let Some(j) = row.local.filter(|_| row.kind == Difference::Conflict) {
-                    let local = &r.local.bundle.items[j];
-                    let (a, b) = comparison(local, item);
-                    ui.small(format!("{} · {a}", t("profile.here")));
-                    ui.small(format!("{} · {b}", t("profile.file")));
-                }
-                if row.choice == Choice::Both {
-                    ui.colored_label(
-                        ui.visuals().hyperlink_color,
-                        row.alternate.as_deref().unwrap_or_default(),
-                    );
-                }
-            });
-            if row.kind == Difference::Same {
-                ui.weak(t("profile.same"));
-                return;
+        let skipped = row.parent.is_some_and(|p| hidden.contains(&p));
+        let height = if row.kind == Difference::Conflict {
+            if row.choice == Choice::Both {
+                81.
+            } else {
+                60.
             }
-            let options = [
-                (
-                    Choice::Local,
-                    if row.kind == Difference::New {
-                        "profile.skip"
+        } else {
+            32.
+        };
+        if !ui.is_rect_visible(Rect::from_min_size(
+            ui.next_widget_position(),
+            Vec2::new(ui.available_width(), height),
+        )) {
+            ui.allocate_space(Vec2::new(ui.available_width(), height));
+            continue;
+        }
+        ui.push_id(i, |ui| {
+            ui.horizontal(|ui| {
+                ui.set_min_height(height);
+                ui.vertical(|ui| {
+                    ui.set_width(ui.available_width() - 196.);
+                    ui.spacing_mut().item_spacing.y = 2.;
+                    let label = if item.scope.is_empty() {
+                        item.name.clone()
                     } else {
-                        "profile.keep_local"
-                    },
-                ),
-                (Choice::Incoming, "profile.take"),
-                (Choice::Both, "profile.both"),
-            ];
-            let key = options.iter().find(|v| v.0 == row.choice).unwrap().1;
-            egui::ComboBox::from_id_salt(("decision", i))
-                .width(176.)
-                .selected_text(t(key))
-                .show_ui(ui, |ui| {
-                    for (choice, id) in options {
-                        if choice != Choice::Both || row.alternate.is_some() {
-                            ui.selectable_value(&mut row.choice, choice, t(id));
+                        format!("{} · {}", item.scope, item.name)
+                    };
+                    ui.add(egui::Label::new(RichText::new(label).strong()).truncate());
+                    if let Some(j) = row.local.filter(|_| row.kind == Difference::Conflict) {
+                        let local = &r.local.bundle.items[j];
+                        let (a, b) = comparison(local, item);
+                        for (key, value) in [("profile.here", a), ("profile.file", b)] {
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(format!("{} · {value}", t(key))).small(),
+                                )
+                                .truncate(),
+                            )
+                            .on_hover_text(value);
                         }
                     }
+                    if row.choice == Choice::Both {
+                        ui.colored_label(
+                            ui.visuals().hyperlink_color,
+                            row.alternate.as_deref().unwrap_or_default(),
+                        );
+                    }
                 });
+                if skipped {
+                    ui.weak(t("profile.library_skipped"));
+                    return;
+                }
+                if row.kind == Difference::Same {
+                    ui.weak(t("profile.same"));
+                    return;
+                }
+                let options = [
+                    (
+                        Choice::Local,
+                        if row.kind == Difference::New {
+                            "profile.skip"
+                        } else {
+                            "profile.keep_local"
+                        },
+                    ),
+                    (Choice::Incoming, "profile.take"),
+                    (Choice::Both, "profile.both"),
+                ];
+                let key = options.iter().find(|v| v.0 == row.choice).unwrap().1;
+                egui::ComboBox::from_id_salt(("decision", i))
+                    .width(176.)
+                    .selected_text(t(key))
+                    .show_ui(ui, |ui| {
+                        for (choice, id) in options {
+                            if choice != Choice::Both || row.alternate.is_some() {
+                                ui.selectable_value(&mut row.choice, choice, t(id));
+                            }
+                        }
+                    });
+            })
         });
     }
     if visible == 0 {
@@ -750,6 +788,26 @@ fn detail(
     }
 }
 fn comparison(a: &Item, b: &Item) -> (String, String) {
+    if matches!(a.group, FONTS | SYMBOLS) {
+        let measure = |e: &Item| {
+            if e.group == FONTS {
+                size(e.value.as_str().unwrap_or_default().len() * 3 / 4)
+            } else {
+                format!(
+                    "{} · {}",
+                    e.value[0]["collection_version"]
+                        .as_str()
+                        .unwrap_or_default(),
+                    size(e.value[1].as_str().unwrap_or_default().len())
+                )
+            }
+        };
+        return (measure(a), measure(b));
+    }
+    if a.group == POSITIONS {
+        let coordinates = |e: &Item| format!("X {}   Y {} mm", e.value[2][0], e.value[2][1]);
+        return (coordinates(a), coordinates(b));
+    }
     fn difference<'a>(a: &'a Value, b: &'a Value) -> (&'a Value, &'a Value) {
         match (a, b) {
             (Value::Object(a), Value::Object(b)) => {

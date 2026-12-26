@@ -106,6 +106,7 @@ pub(super) struct Reminder {
     job: Option<mpsc::Receiver<Status>>,
     startup: Option<Instant>,
     welcome: Option<welcome::Wizard>,
+    restore: bool,
 }
 
 impl Reminder {
@@ -229,6 +230,15 @@ impl Studio {
         self.support.poll();
         if self.welcome_frame(ctx) {
             return;
+        }
+        if self.support.restore && self.support.job.is_none() {
+            self.support.restore = false;
+            if self.support_allowed() {
+                self.open_settings_editor();
+                self.select_settings_section("backup");
+                ctx.request_repaint();
+                return;
+            }
         }
         if matches!(self.support.status, Status::Due | Status::Welcome)
             && self.support.job.is_none()
