@@ -113,6 +113,8 @@ impl Bundle {
             }
         }
         self.preferences(&Preferences::default(), &[], admit)?;
+        self.machine(&[], &Default::default())?;
+        self.materials(&Default::default())?;
         Ok(())
     }
     pub fn preferences(

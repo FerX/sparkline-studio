@@ -118,7 +118,12 @@ impl Studio {
         self.machine_ui.automation.draft = Some(Draft {
             id: profile.id.clone(),
             name: profile.name.clone(),
-            config: self.device_actions().cloned().unwrap_or_default(),
+            config: crate::preferences::transfer::operations::draft(
+                &self.machine_ui.preferences,
+                profile,
+            )
+            .or_else(|| self.device_actions().cloned())
+            .unwrap_or_default(),
             selected: Event::Start,
             test: None,
             manual_note: None,
@@ -406,6 +411,9 @@ impl Studio {
             } else {
                 next.automations
                     .insert(draft.id.clone(), draft.config.clone());
+            }
+            if let Some(profile) = self.machine_ui.active() {
+                crate::preferences::transfer::operations::consume_draft(&mut next, profile);
             }
             match self.machine_ui.preferences_store.save(&next) {
                 Ok(()) => {

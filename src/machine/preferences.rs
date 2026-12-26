@@ -69,6 +69,8 @@ impl Parking {
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct MachinePreferences {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) pending_imports: Vec<crate::preferences::transfer::archive::Item>,
     pub positions: Vec<SavedPosition>,
     pub macros: Vec<CommandMacro>,
     /// At most one entry per device; omitted from the file while empty, so
@@ -254,6 +256,7 @@ impl PositionDraft {
             macros: current.macros.clone(),
             parking: current.parking.clone(),
             automations: current.automations.clone(),
+            pending_imports: current.pending_imports.clone(),
         };
         proposal.validate()?;
         Ok(proposal)
@@ -478,6 +481,7 @@ mod tests {
             }],
             parking: vec![],
             automations: Default::default(),
+            pending_imports: vec![],
         };
         store.save(&preferences).unwrap();
         assert_eq!(store.load().unwrap(), preferences);
@@ -500,6 +504,7 @@ mod tests {
             macros: vec![macro_entry()],
             parking: vec![],
             automations: Default::default(),
+            pending_imports: vec![],
         };
         let mut draft = PositionDraft::capture(&source, "a");
         assert_eq!(draft.profile_id(), "a");
@@ -528,6 +533,7 @@ mod tests {
             macros: vec![],
             parking: vec![],
             automations: Default::default(),
+            pending_imports: vec![],
         };
         let draft = PositionDraft::capture(&source, "a");
         assert!(draft.propose(&source, "b").is_err());
@@ -547,6 +553,7 @@ mod tests {
             macros: vec![],
             parking: vec![],
             automations: Default::default(),
+            pending_imports: vec![],
         };
         let mut empty = PositionDraft::capture(&source, "a");
         empty.entries.clear();
@@ -574,6 +581,7 @@ mod tests {
             macros: vec![],
             parking: vec![],
             automations: Default::default(),
+            pending_imports: vec![],
         };
         assert!(duplicate_ids.validate().is_err());
 
@@ -585,6 +593,7 @@ mod tests {
             macros: vec![],
             parking: vec![],
             automations: Default::default(),
+            pending_imports: vec![],
         };
         assert!(duplicate_names.validate().is_err());
     }

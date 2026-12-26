@@ -1859,8 +1859,14 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
                         if next.default_profile.is_none() {
                             next.default_profile = Some(candidate.id.clone());
                         }
+                        let mut paired=self.machine_ui.preferences.clone();
+                        crate::preferences::transfer::operations::pair(&mut paired, &candidate)?;
                         self.machine_ui.store.save(&next)?;
                         self.machine_ui.catalog = next;
+                        if paired!=self.machine_ui.preferences {
+                            self.machine_ui.preferences_store.save(&paired)?;
+                            self.machine_ui.preferences=paired;
+                        }
                         Ok(())
                     }) {
                         Ok(()) => {

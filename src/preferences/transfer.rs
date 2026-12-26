@@ -442,3 +442,4 @@ impl Review {
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) mod archive;
 pub(crate) mod journal;
+pub(crate) mod operations;

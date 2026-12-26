@@ -731,6 +731,7 @@ fn macro_outcome_stays_in_view_and_only_the_saved_list_scrolls() {
             app.machine_ui.preferences_store = MachinePreferencesStore::new(path.clone());
             app.machine_ui.preferences = MachinePreferences {
                 automations: Default::default(),
+                pending_imports: vec![],
                 positions: vec![],
                 macros: (0..40)
                     .map(|index| CommandMacro {
@@ -1063,6 +1064,7 @@ fn macro_bin_click_removes_only_that_macro_and_runs_nothing() {
         };
         app.machine_ui.preferences = MachinePreferences {
             automations: Default::default(),
+            pending_imports: vec![],
             positions: vec![saved_fixture(&app, [20., 30.])],
             macros: vec![
                 entry("macro-1", "Laser off".into(), "M5\nS0"),
