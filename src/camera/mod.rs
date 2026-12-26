@@ -182,4 +182,5 @@ mod tests {
 }
 pub mod input;
 pub mod optics;
+pub mod plane;
 pub mod target;
