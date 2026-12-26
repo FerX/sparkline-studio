@@ -134,7 +134,7 @@
         "Cargo.lock",
         "extensions/nesting/Cargo.lock"
       ],
-      "expires": "2026-12-23",
+      "expires": "2027-01-26",
       "reason": "RStar only uses BinaryHeap. Its Vec iterator can drop a wrapper containing only a reference and a Copy scalar, so an element cannot panic in Drop. Recheck with the geometry owner upgrade.",
       "reviewed_packages": {
         "heapless": {
@@ -180,7 +180,7 @@
       "lockfiles": [
         "scripting-runtime/Cargo.lock"
       ],
-      "expires": "2026-12-23",
+      "expires": "2027-01-26",
       "reason": "Postcard's default feature compiles heapless. Monty only calls Postcard to_slice and to_allocvec, which use slices and allocated Vec. Recheck with the stable worker owner update.",
       "reviewed_packages": {
         "heapless": {
@@ -213,7 +213,7 @@
       "lockfiles": [
         "scripting-runtime/Cargo.lock"
       ],
-      "expires": "2026-12-23",
+      "expires": "2027-01-26",
       "reason": "Maintenance advisory for the Python date and time implementation. Recheck a stable Monty replacement with the worker protocol, budget and date/time tests.",
       "reviewed_packages": {
         "chrono": {

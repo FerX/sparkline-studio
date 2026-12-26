@@ -68,6 +68,7 @@
   "cam.equidistant": "Equidistante",
   "cam.preview_hint": "Mostra o nascondi la foto solo in Anteprima. La foto è esclusa dal salvataggio e dai percorsi.",
   "cam.target_virtual": "Il simulatore dispone la dima alla quota scelta. Il punto rosso identifica l’angolo in alto a sinistra, il verde quello a destra.",
+  "cam.experimental": "Telecamera · Sperimentale",
   "cam.title": "Telecamera",
   "cam.source": "Sorgente",
   "cam.lens": "Lente",

@@ -68,6 +68,7 @@
   "cam.equidistant": "Equidistant",
   "cam.preview_hint": "Toggle the photo in Preview only. It is excluded from saved images and paths.",
   "cam.target_virtual": "The simulator places the target at the selected height. Red marks the top left corner and green the top right.",
+  "cam.experimental": "Camera · Experimental",
   "cam.title": "Camera",
   "cam.source": "Source",
   "cam.lens": "Lens",

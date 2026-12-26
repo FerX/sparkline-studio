@@ -337,7 +337,7 @@ impl Studio {
                 return;
             }
         }
-        let title = text(ctx, "cam.title");
+        let title = text(ctx, "cam.experimental");
         let response =
             form_controls::named_dialog(ctx, egui::Id::new("camera-setup"), &title, |ui| {
                 e.render(ui, &title)

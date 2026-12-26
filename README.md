@@ -5,12 +5,14 @@
 
 English · [Italiano](README.it.md)
 
-**v0.4.0 · Build 840** · Desktop CAD for laser cutting and engraving on macOS, Windows and Linux.
+**v0.5.0 · Build 866** · Desktop CAD for laser cutting and engraving on macOS, Windows and Linux.
 
 Draw or import artwork, design boxes, arrange parts with nesting and review the job
 preview. AI connections are optional. The drawing tools work offline.
 Keep original files and check imported layers and
 processing settings before use.
+
+Back up and restore your profile and switch drawing tools more easily. Camera tools are experimental. Verify alignment on your material before cutting.
 
 [Downloads](https://sparkline.studio/en/download/) · [User guide](https://sparkline.studio/en/) · [Source map](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
@@ -25,7 +27,7 @@ Look below Curves for **Joinery** and **CAD construction**. Press **G** then
 **F** for a finger joint or **P** for a parallel line. F3 toggles snapping.
 Use **Measure → Object** for dimensions.
 
-[Release notes](https://github.com/FerX/sparkline-studio/releases/tag/v0.4.0) · [Exact build source](https://github.com/FerX/sparkline-studio/tree/v0.4.0)
+[Release notes](https://github.com/FerX/sparkline-studio/releases/tag/v0.5.0) · [Exact build source](https://github.com/FerX/sparkline-studio/tree/v0.5.0)
 
 ![Plywood layout with a clock face, lettering and vector shapes in SparkLine Studio](https://sparkline.studio/static/img/screens/en/light/main.jpg)
 
