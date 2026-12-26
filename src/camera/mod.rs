@@ -74,6 +74,9 @@ impl Frame {
 #[derive(Default, Clone)]
 pub struct Stop(Arc<AtomicBool>);
 impl Stop {
+    pub fn flag(&self) -> &AtomicBool {
+        &self.0
+    }
     pub fn check(&self) -> Result<()> {
         if self.0.load(Ordering::Acquire) {
             Err(Fault::Cancelled)
@@ -185,4 +188,5 @@ pub mod input;
 pub mod live;
 pub mod optics;
 pub mod plane;
+pub mod region;
 pub mod target;

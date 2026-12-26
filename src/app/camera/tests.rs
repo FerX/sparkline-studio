@@ -231,3 +231,49 @@ fn relative_photo_uses_final_plan_and_expires_on_anchor_change() {
         assert!(app.bed_camera.photo.is_none());
     }
 }
+
+#[test]
+fn metric_crop_is_a_single_undoable_change_and_never_adopts_stale_selection() {
+    let ctx = egui::Context::default();
+    let mut app = Studio::initialize(&ctx, false, None);
+    virtual_photo(&mut app, &ctx);
+    let mut desk = tools::Desk::new(&app, app.bed_camera.photo.clone().unwrap());
+    assert!(desk.current(&app));
+    let before = app.doc.clone();
+    let layer = before.active_layer_id();
+    let grid = crate::camera::region::Grid::new(
+        &app.bed_camera.photo.as_ref().unwrap().image.frame,
+        app.bed_camera.photo.as_ref().unwrap().setup.area,
+        before.page_size()[1],
+    );
+    let region = [[2, 5], [34, 29]];
+    let [a, b] = grid.bounds(region).unwrap();
+    let proposal = crate::commands::photo::crop(
+        &before,
+        layer,
+        grid,
+        &app.bed_camera.photo.as_ref().unwrap().image.frame,
+        region,
+        &Stop::default(),
+    )
+    .unwrap();
+    let o = proposal.document.objects.last().unwrap();
+    assert_eq!(o.origin, a);
+    assert!((o.size[0] - (b[0] - a[0])).abs() < 1e-8);
+    assert!(matches!(
+        o.geometry,
+        crate::document::Geometry::Image {
+            width: 32,
+            height: 24,
+            ..
+        }
+    ));
+    desk.ready = Some(proposal);
+    app.adopt_artwork_proposal(desk.ready.take().unwrap());
+    let after = app.doc.clone();
+    assert!(!desk.current(&app));
+    app.undo_action();
+    assert_eq!(app.doc, before);
+    app.redo_action();
+    assert_eq!(app.doc, after);
+}

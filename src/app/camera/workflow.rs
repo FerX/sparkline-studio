@@ -9,6 +9,7 @@ impl Editor {
         photo: Option<&Photo>,
     ) -> Self {
         let mut editor = Self {
+            desk: None,
             path,
             basis: basis.clone(),
             step: if photo.is_some() {

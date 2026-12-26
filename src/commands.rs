@@ -19,6 +19,7 @@ pub mod node_editing;
 pub mod optimization;
 pub mod path_corners;
 pub mod path_editing;
+pub mod photo;
 pub mod preparation;
 pub mod processing;
 pub mod series;

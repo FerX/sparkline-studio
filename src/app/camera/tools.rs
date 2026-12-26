@@ -1,0 +1,222 @@
+//! Edits use a frozen photo and document. Only successful proposals may be adopted.
+use super::*;
+use crate::{
+    app::editor_footer::EditorFooter,
+    camera::region::{Grid, Window},
+    commands::{photo, Proposal},
+    document::Document,
+};
+use egui::{Pos2, Stroke};
+use std::sync::Arc;
+pub(super) struct Desk {
+    doc: Arc<Document>,
+    revision: u64,
+    ids: Vec<u64>,
+    layer: u64,
+    image: Picture,
+    grid: Grid,
+    crop: Window,
+    pending: Slot<Proposal>,
+    error: Option<&'static str>,
+    pub(super) ready: Option<Proposal>,
+}
+
+const ACCENT: Color32 = Color32::from_rgb(0, 227, 255);
+impl Desk {
+    pub(super) fn new(app: &Studio, photo: Photo) -> Self {
+        let grid = Grid::new(&photo.image.frame, photo.setup.area, app.doc.page_size()[1]);
+        Self {
+            doc: Arc::new(app.doc.clone()),
+            revision: app.revision,
+            ids: app.selected_ids(),
+            layer: app.doc.active_layer_id(),
+            image: photo.image,
+            grid,
+            crop: [grid.dims.map(|x| x / 4), grid.dims.map(|x| 3 * x / 4)],
+            pending: Slot::default(),
+            error: None,
+            ready: None,
+        }
+    }
+    pub(super) fn current(&self, app: &Studio) -> bool {
+        self.revision == app.revision
+            && self.ids == app.selected_ids()
+            && app.editing_location().is_page(app.doc.active_page)
+            && self.doc.active_page == app.doc.active_page
+            && self.doc.active_job == app.doc.active_job
+    }
+    fn photo(&mut self, ui: &mut Ui, area: Rect, busy: bool) {
+        let s = self.image.texture.size_vec2();
+        let dst = Rect::from_center_size(
+            area.center(),
+            s * ((area.width() - 12.) / s.x).min((area.height() - 12.) / s.y),
+        );
+        let input = ui.allocate_rect(dst, egui::Sense::click_and_drag());
+        let painter = ui.painter_at(area);
+        painter.rect_filled(area, 4., ui.visuals().extreme_bg_color);
+        painter.image(
+            self.image.texture.id(),
+            dst,
+            Rect::from_min_max(Pos2::ZERO, egui::pos2(1., 1.)),
+            Color32::WHITE,
+        );
+        let pixel = |pos: Pos2| {
+            let p = (pos - dst.min) / dst.size() * s;
+            [
+                p.x.round().clamp(0., s.x) as u32,
+                p.y.round().clamp(0., s.y) as u32,
+            ]
+        };
+        let screen = |[x, y]: [u32; 2]| dst.min + egui::vec2(x as f32, y as f32) * dst.size() / s;
+        if input.dragged() && !busy {
+            if let Some((a, b)) = ui
+                .input(|i| i.pointer.press_origin())
+                .zip(input.interact_pointer_pos())
+            {
+                let r = Rect::from_two_pos(a, b);
+                let area = [pixel(r.min), pixel(r.max)];
+                if self.grid.bounds(area).is_ok() {
+                    self.crop = area;
+                    self.error = None;
+                }
+            }
+        }
+        let selection = Rect::from_two_pos(screen(self.crop[0]), screen(self.crop[1]));
+        for r in [
+            Rect::from_min_max(dst.min, egui::pos2(dst.right(), selection.top())),
+            Rect::from_min_max(egui::pos2(dst.left(), selection.bottom()), dst.max),
+            Rect::from_min_max(
+                egui::pos2(dst.left(), selection.top()),
+                selection.left_bottom(),
+            ),
+            Rect::from_min_max(
+                selection.right_top(),
+                egui::pos2(dst.right(), selection.bottom()),
+            ),
+        ] {
+            painter.rect_filled(r, 0., Color32::from_black_alpha(140));
+        }
+        painter.rect_stroke(
+            selection,
+            0.,
+            Stroke::new(2., ACCENT),
+            egui::StrokeKind::Inside,
+        );
+    }
+    fn destination(&mut self, ui: &mut Ui) -> bool {
+        ui.label(text(ui.ctx(), "cam.destination"));
+        egui::ComboBox::from_id_salt("photo-layer")
+            .width(ui.available_width())
+            .selected_text(self.doc.layer(self.layer).map_or("", |l| l.name.as_str()))
+            .show_ui(ui, |ui| {
+                for layer in self.doc.active_job_layers().filter(|l| l.view_enabled) {
+                    ui.selectable_value(&mut self.layer, layer.id, &layer.name);
+                }
+            });
+        self.doc.layer(self.layer).is_some_and(|l| l.view_enabled)
+    }
+    fn fields(&mut self, ui: &mut Ui) -> bool {
+        let ctx = ui.ctx().clone();
+        let t = |k| text(&ctx, k);
+        form_controls::section_title(ui, t("cam.crop"));
+        ui.label(t("cam.drag"));
+        for (i, key) in ["cam.left", "cam.top_px", "cam.right", "cam.bottom"]
+            .into_iter()
+            .enumerate()
+        {
+            let (side, axis) = (i / 2, i % 2);
+            let mut n = self.crop[side][axis] as f64;
+            let (lo, hi) = if side == 0 {
+                (0, self.crop[1][axis] - 1)
+            } else {
+                (self.crop[0][axis] + 1, self.grid.dims[axis])
+            };
+            if dialog::measure(ui, &t(key), &mut n, lo as f64, hi as f64, " px") {
+                self.crop[side][axis] = n.round() as u32;
+                self.error = None;
+            }
+        }
+        let Ok([a, b]) = self.grid.bounds(self.crop) else {
+            return false;
+        };
+        ui.strong(format!("{:.2} × {:.2} mm", b[0] - a[0], b[1] - a[1]));
+        ui.label(format!("X {:.2}   Y {:.2} mm", a[0], a[1]));
+        let valid = self.destination(ui) && photo::inside([a, b], self.doc.page_size());
+        if !valid {
+            ui.colored_label(ui.visuals().warn_fg_color, t("cam.outside"));
+        }
+        ui.label(t("cam.keep"));
+        valid
+    }
+    fn start(&mut self) {
+        let (doc, layer, grid, frame, area) = (
+            self.doc.clone(),
+            self.layer,
+            self.grid,
+            self.image.frame.clone(),
+            self.crop,
+        );
+        self.error = self
+            .pending
+            .start(move |stop| photo::crop(&doc, layer, grid, &frame, area, stop))
+            .err()
+            .map(dialog::reason);
+    }
+    pub(super) fn render(
+        &mut self,
+        ui: &mut Ui,
+        body: &mut Ui,
+        left: Rect,
+        right: Rect,
+        foot: EditorFooter,
+    ) -> Action {
+        if let Some(out) = self.pending.poll() {
+            match out {
+                Ok(p) => {
+                    self.ready = Some(p);
+                    return Action::Adopt;
+                }
+                Err(_) => self.error = Some("cam.failed_edit"),
+            }
+        }
+        let busy = self.pending.busy();
+        self.photo(body, left, busy);
+        let mut fields = body.new_child(egui::UiBuilder::new().max_rect(right));
+        fields.set_clip_rect(right.intersect(body.clip_rect()));
+        let mut valid = false;
+        egui::ScrollArea::vertical()
+            .id_salt("photo-tools")
+            .auto_shrink([false, false])
+            .show(&mut fields, |ui| {
+                ui.spacing_mut().item_spacing.y = 6.;
+                if busy {
+                    ui.spinner();
+                    ui.label(text(ui.ctx(), "cam.busy"));
+                    ui.ctx()
+                        .request_repaint_after(std::time::Duration::from_millis(32));
+                }
+                if let Some(reason) = self.error {
+                    ui.colored_label(ui.visuals().error_fg_color, text(ui.ctx(), reason));
+                }
+                ui.add_enabled_ui(!busy, |ui| valid = self.fields(ui));
+            });
+        let (cancel, back, ok) = foot.guided(
+            ui,
+            true,
+            &text(ui.ctx(), "cam.insert"),
+            valid && !busy,
+            &text(ui.ctx(), "cam.complete"),
+        );
+        if cancel {
+            return Action::Cancel;
+        }
+        if back {
+            return Action::Return;
+        }
+        if ok {
+            self.start();
+            ui.ctx().request_repaint();
+        }
+        Action::None
+    }
+}

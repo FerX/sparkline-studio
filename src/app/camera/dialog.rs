@@ -28,7 +28,7 @@ fn row(ui: &mut Ui, name: &str, value: String) {
         });
     });
 }
-fn measure(ui: &mut Ui, label: &str, n: &mut f64, lo: f64, hi: f64, unit: &str) -> bool {
+pub(super) fn measure(ui: &mut Ui, label: &str, n: &mut f64, lo: f64, hi: f64, unit: &str) -> bool {
     ui.horizontal(|ui| {
         let name = ui.label(label);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -561,6 +561,12 @@ impl Editor {
                         }
                     }
                 }
+                if self.basis.target.is_none()
+                    && self.ready_photo().is_some()
+                    && button(ui, &t("cam.tools"))
+                {
+                    action = Action::Tools;
+                }
                 if self.already_applied
                     && self.setup.source != Source::File
                     && button(ui, &t("cam.live_start"))
@@ -594,6 +600,9 @@ impl Editor {
         right.min.x = right.right() - w;
         let mut left = bounds;
         left.max.x = right.left() - 16.;
+        if let Some(desk) = self.desk.as_mut() {
+            return desk.render(ui, &mut body, left, right, foot);
+        }
         self.image(&mut body, left);
         let mut fields = body.new_child(egui::UiBuilder::new().max_rect(right));
         fields.set_clip_rect(right.intersect(body.clip_rect()));

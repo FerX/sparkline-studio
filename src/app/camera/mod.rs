@@ -16,6 +16,7 @@ mod overlay;
 mod store;
 #[cfg(all(test, debug_assertions))]
 mod tests;
+mod tools;
 mod workflow;
 
 #[derive(Clone, PartialEq)]
@@ -365,6 +366,32 @@ impl Studio {
                 }
             },
             Action::Cancel => None,
+            Action::Tools => {
+                if let Some(photo) = e.ready_photo().filter(|_| {
+                    e.basis.target.is_none() && self.photo_basis().as_ref() == Some(&e.basis)
+                }) {
+                    e.desk = Some(Box::new(tools::Desk::new(self, photo)));
+                }
+                Some(e)
+            }
+            Action::Return => {
+                e.desk = None;
+                Some(e)
+            }
+            Action::Adopt => {
+                if let Some(mut desk) = e.desk.take().filter(|d| {
+                    d.current(self)
+                        && self.photo_basis().as_ref() == Some(&e.basis)
+                        && e.basis.target.is_none()
+                }) {
+                    if let Some(proposal) = desk.ready.take() {
+                        self.adopt_artwork_proposal(proposal);
+                    }
+                } else {
+                    self.notice = text(ctx, "cam.retired")
+                }
+                None
+            }
             Action::Remove => {
                 self.bed_camera.reset();
                 self.notice = text(ctx, "cam.removed");
@@ -397,6 +424,9 @@ impl Studio {
 
 #[derive(Clone, Copy, PartialEq)]
 enum Action {
+    Tools,
+    Return,
+    Adopt,
     Monitor,
     None,
     Cancel,
@@ -413,6 +443,7 @@ enum Action {
     Restart,
 }
 struct Editor {
+    desk: Option<Box<tools::Desk>>,
     path: PathBuf,
     basis: Basis,
     step: Stage,
