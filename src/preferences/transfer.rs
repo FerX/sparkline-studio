@@ -260,6 +260,7 @@ fn write_new(path: &Path, data: &[u8]) -> Outcome<()> {
     }
     Ok(())
 }
+#[cfg(test)]
 pub(crate) fn export(
     path: &Path,
     p: &Preferences,
@@ -286,8 +287,6 @@ pub(crate) struct Review {
     pub added: usize,
     pub skipped: usize,
     pub renamed: Vec<(String, String)>,
-    pub undo: bool,
-    pub selection: Selection,
     staged: Option<staged::StagedSave>,
     recovery: Option<(PathBuf, Vec<u8>)>,
 }
@@ -419,8 +418,6 @@ impl Review {
             added,
             skipped,
             renamed,
-            undo,
-            selection: sel,
             staged,
             recovery,
         })
@@ -439,9 +436,9 @@ impl Review {
     }
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) mod archive;
+pub(crate) mod history;
 pub(crate) mod journal;
-pub(crate) mod operations;
 pub(crate) mod merge;
+pub(crate) mod operations;
 pub(crate) mod snapshot;

@@ -56,9 +56,9 @@ pub(crate) fn draft(machine: &MachinePreferences, profile: &MachineProfile) -> O
 pub(crate) fn consume_draft(machine: &mut MachinePreferences, profile: &MachineProfile) {
     machine.pending_imports.retain(|e| {
         e.group != AUTOMATIONS
-            || e.data::<(Template, Settings)>()
+            || !e
+                .data::<(Template, Settings)>()
                 .is_ok_and(|(t, _)| t == Template::from(profile))
-                == false
     });
 }
 pub(crate) fn pair(

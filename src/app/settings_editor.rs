@@ -1,7 +1,7 @@
 //! Application-local Settings modal. The modal edits a draft and never touches a document.
 
 mod ai;
-mod backup;
+pub(super) mod backup;
 mod display;
 mod navigation;
 #[cfg(test)]
@@ -143,6 +143,16 @@ impl Studio {
                         .as_ref()
                         .filter(|e| e.save.is_some() && e.usage != e.initial_usage)
                         .map(|e| e.usage);
+                    if let Some((machine, libraries)) = self
+                        .settings_editor
+                        .as_mut()
+                        .and_then(|e| e.backup.refreshed.take())
+                    {
+                        self.machine_ui.apply_restored_preferences(machine);
+                        self.materials_store.catalog = libraries;
+                        self.materials_store.warning = None;
+                        self.materials_panel = materials_panel::MaterialsPanel::new();
+                    }
                     self.preferences = draft;
                     self.quick_view_error = None;
                     self.settings_editor = None;
@@ -169,6 +179,18 @@ impl Studio {
         if saving {
             ctx.request_repaint_after(std::time::Duration::from_millis(30));
         }
+        let blocked = self.machine_ui.connected()
+            || self.materials_store.busy()
+            || self.material_file_job.is_some()
+            || self.machine_ui.backup_devices().is_none();
+        if editor.backup.dialog(
+            ctx,
+            &self.preferences,
+            &self.preferences_path,
+            blocked || editor.draft != self.preferences,
+        ) {
+            return;
+        }
         let mut apply = false;
         let mut cancel = false;
         let mut recover = false;
@@ -179,10 +201,6 @@ impl Studio {
             egui::Id::new("sparkline-settings-modal"),
             &title,
             |ui| {
-                if saving {
-                    editor.backup.cancel_button(ui, language);
-                    ui.disable();
-                }
                 // One size for every section: the title, tabs and actions stay
                 // where they are while the section content scrolls inside.
                 let viewport = ui.ctx().screen_rect().size();
@@ -194,9 +212,16 @@ impl Studio {
                     ui.spacing_mut().interact_size.y = super::form_controls::ACTION_HEIGHT;
                     ui.heading(&title);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        editor.search.field(ui, language)
+                        if saving {
+                            editor.backup.cancel_button(ui, language);
+                        } else {
+                            editor.search.field(ui, language)
+                        }
                     });
                 });
+                if saving {
+                    ui.disable();
+                }
                 if let Some(warning) = &editor.damaged_file_warning {
                     show_settings_error(ui, "settings.notice.damaged_file", warning);
                     if ui
@@ -238,9 +263,10 @@ impl Studio {
                         ui.add_space(2.);
                         match editor.tab {
                             SettingsTab::Backup => {
-                                let blocked = if self.machine_ui.connected() {
+                                let blocked = if blocked {
                                     Some("backup.disconnect")
-                                } else if editor.draft != self.preferences
+                                } else if editor.usage != editor.initial_usage
+                                    || editor.draft != self.preferences
                                     || editor.damaged_file_warning.is_some()
                                     || editor.ai.has_pending_changes()
                                 {

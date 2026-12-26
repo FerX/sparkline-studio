@@ -14,7 +14,7 @@ enum Task {
     Initialize,
     Check,
     Save(bool),
-    Download(Offer),
+    Download(Offer, std::path::PathBuf),
     Rollback,
 }
 enum Outcome {
@@ -68,11 +68,11 @@ impl Updates {
         let Some(store) = self.store.clone() else {
             return;
         };
-        let cancelable = matches!(task, Task::Check | Task::Download(_));
+        let cancelable = matches!(task, Task::Check | Task::Download(..));
         let status = match &task {
             Task::Initialize | Task::Save(_) | Task::Rollback => "updates.saving",
             Task::Check => "updates.checking",
-            Task::Download(_) => "updates.downloading",
+            Task::Download(..) => "updates.downloading",
         };
         if !matches!(task, Task::Initialize) {
             self.error = None;
@@ -97,7 +97,17 @@ impl Updates {
                         .map(|(auto, active)| Outcome::Initialized(auto, active)),
                     Task::Check => store.policy.check(&p).map(Outcome::Found),
                     Task::Save(value) => store.set_automatic(value).map(|_| Outcome::Saved(value)),
-                    Task::Download(offer) => store.prepare(&offer, &p).map(Outcome::Staged),
+                    Task::Download(offer, path) => {
+                        use crate::preferences::transfer::history;
+                        history::run(
+                            &path,
+                            super::settings_editor::backup::admit,
+                            history::Kind::Update,
+                            &p.cancel,
+                        )
+                        .map_err(|_| Error::Storage)
+                        .and_then(|()| store.prepare(&offer, &p).map(Outcome::Staged))
+                    }
                     Task::Rollback => store.use_base().map(|_| Outcome::Reverted),
                 };
                 let _ = tx.send(result);
@@ -473,7 +483,7 @@ impl Studio {
                     )
                     .clicked()
                 {
-                    state.launch(Task::Download(offer), &ctx);
+                    state.launch(Task::Download(offer, self.preferences_path.clone()), &ctx);
                 }
             } else {
                 ui.label(text(&ctx, "updates.manual"));

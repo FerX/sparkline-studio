@@ -409,6 +409,7 @@ pub(crate) struct Studio {
     feedback: feedback::FeedbackState,
     diagnostics: crate::diagnostics::Recorder,
     settings_editor: Option<settings_editor::SettingsEditor>,
+    backup_timer: settings_editor::backup::Timer,
     advanced_duplicate: Option<advanced_duplicate::DuplicateEditor>,
     preferences: crate::preferences::Preferences,
     preferences_path: PathBuf,
@@ -711,6 +712,7 @@ impl Studio {
                 preferences.debug_mode,
             ),
             settings_editor: None,
+            backup_timer: Default::default(),
             advanced_duplicate: None,
             preferences,
             preferences_path,
@@ -2025,6 +2027,11 @@ impl eframe::App for Studio {
     }
 
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        if !cfg!(test) && self.settings_editor.is_none() && !self.machine_busy() {
+            if let Some(key) = self.backup_timer.poll(&self.preferences_path, ctx) {
+                self.notice = localization::text(ctx, key);
+            }
+        }
         let cpu_usage = frame.info().cpu_usage;
         let camera_before = self
             .automation

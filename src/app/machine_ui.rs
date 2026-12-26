@@ -742,6 +742,10 @@ impl MachineUi {
             || self.positions_open
             || self.parking_draft.is_some()
     }
+    pub(super) fn apply_restored_preferences(&mut self, data: MachinePreferences) {
+        self.preferences = data;
+        self.preferences_error = None;
+    }
     pub(super) fn backup_devices(&self) -> Option<&[MachineProfile]> {
         self.load_error.is_none().then(|| {
             self.simulator_catalog

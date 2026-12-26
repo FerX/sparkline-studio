@@ -78,7 +78,7 @@ pub(super) fn read(path: &Path, limit: usize) -> Outcome<Option<Vec<u8>>> {
     }
     Ok(Some(bytes))
 }
-pub(super) fn atomic(path: &Path, bytes: &[u8], new: bool) -> Outcome<()> {
+pub(crate) fn atomic(path: &Path, bytes: &[u8], new: bool) -> Outcome<()> {
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
