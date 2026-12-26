@@ -9,6 +9,7 @@ use crate::{
 use egui::{Pos2, Stroke};
 use std::sync::Arc;
 mod batch;
+mod stock;
 mod trace;
 use photo::layout::Review;
 #[derive(Clone, Copy, PartialEq)]
@@ -16,6 +17,7 @@ enum Tool {
     Crop,
     Trace,
     Batch,
+    Stock,
 }
 impl Tool {
     fn key(self) -> &'static str {
@@ -23,6 +25,7 @@ impl Tool {
             Self::Crop => "cam.crop",
             Self::Trace => "cam.trace",
             Self::Batch => "cam.copies",
+            Self::Stock => "cam.stock",
         }
     }
 }
@@ -31,6 +34,8 @@ pub(super) struct Desk {
     planner: Slot<Review>,
     review: Option<Review>,
     gap: f64,
+    spacing: f64,
+    accuracy: f64,
     trace: trace::Trace,
     tool: Tool,
     doc: Arc<Document>,
@@ -54,6 +59,8 @@ impl Desk {
             planner: Slot::default(),
             review: None,
             gap: 1.,
+            spacing: 1.,
+            accuracy: photo.alignment.max_mm + grid.step[0].hypot(grid.step[1]),
             trace: Default::default(),
             tool: Tool::Crop,
             doc: Arc::new(app.doc.clone()),
@@ -190,7 +197,7 @@ impl Desk {
             .width(ui.available_width())
             .selected_text(t(self.tool.key()))
             .show_ui(ui, |ui| {
-                for tool in [Tool::Crop, Tool::Trace, Tool::Batch] {
+                for tool in [Tool::Crop, Tool::Trace, Tool::Batch, Tool::Stock] {
                     ui.selectable_value(&mut self.tool, tool, t(tool.key()));
                 }
             });
@@ -200,6 +207,9 @@ impl Desk {
             if self.tool != Tool::Crop && self.trace.map.is_none() {
                 self.trace.scan(self.image.frame.clone(), self.grid);
             }
+        }
+        if self.tool == Tool::Stock {
+            return self.stock_fields(ui);
         }
         if self.tool == Tool::Batch {
             return self.batch_fields(ui);
@@ -243,6 +253,9 @@ impl Desk {
         valid
     }
     fn start(&mut self) {
+        if self.tool == Tool::Stock {
+            return self.start_nest();
+        }
         if self.tool == Tool::Batch {
             return self.start_batch();
         }
@@ -295,7 +308,13 @@ impl Desk {
                     self.review = Some(review);
                     self.error = None
                 }
-                Err(_) => self.error = Some("cam.fit_error"),
+                Err(_) => {
+                    self.error = Some(if self.tool == Tool::Stock {
+                        "cam.no_fit"
+                    } else {
+                        "cam.fit_error"
+                    })
+                }
             }
         }
         let busy = self.planner.busy() || self.pending.busy() || self.trace.busy();
@@ -329,7 +348,7 @@ impl Desk {
                 ui.ctx(),
                 if self.review.is_some() {
                     "cam.commit"
-                } else if self.tool == Tool::Batch {
+                } else if matches!(self.tool, Tool::Batch | Tool::Stock) {
                     "cam.calculate"
                 } else {
                     "cam.insert"

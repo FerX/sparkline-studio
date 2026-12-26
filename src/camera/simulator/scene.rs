@@ -15,6 +15,7 @@ pub enum Subject {
     Acrylic,
     Card,
     Batch,
+    Scrap,
     Missing,
     Glare,
 }
@@ -132,6 +133,17 @@ impl Scene {
     }
     fn pieces(self, x: f64, y: f64) -> [u8; 3] {
         let [w, h] = self.bed;
+        if self.subject == Subject::Scrap {
+            let (a, b) = (x / w, y / h);
+            let void = (a > 0.61 && b < 0.44)
+                || (a - 0.32).hypot(b - 0.39) < 0.108
+                || (a > 0.68 && a < 0.72 && b > 0.71);
+            return if !void && (0.12..0.88).contains(&a) && (0.13..0.83).contains(&b) {
+                [207, 171, 111]
+            } else {
+                [45, 51, 58]
+            };
+        }
         if self.subject == Subject::Batch {
             let (a, b) = (x / w * 4. - 0.5, y / h * 4. - 0.5);
             let (j, i) = (a.round(), b.round());

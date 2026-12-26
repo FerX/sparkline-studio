@@ -1,4 +1,11 @@
 {
+  "cam.no_fit": "Nessuna disposizione verificata. Controlla chiusura delle forme, dimensioni e margini.",
+  "cam.stock_help": "Griglia prudenziale · La distanza vale anche per gli ostacoli. Includi il taglio nel margine aggiuntivo.",
+  "cam.photo_allowance": "Taratura + pixel",
+  "cam.spacing": "Distanza fra pezzi",
+  "cam.choose_one": "Scegli una sola regione.",
+  "cam.choose_stock": "Scegli uno scarto. Gli oggetti selezionati verranno spostati su questa pagina.",
+  "cam.stock": "Nesting su scarto",
   "cam.calculate": "Anteprima",
   "cam.commit": "Applica",
   "cam.fit_error": "Controlla campione, selezione, margine e fori. L’intero ingombro deve rientrare.",

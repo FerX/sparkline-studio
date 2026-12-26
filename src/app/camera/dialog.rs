@@ -339,6 +339,7 @@ impl Editor {
                         (Subject::Acrylic, &t("cam.acrylic")),
                         (Subject::Card, &t("cam.card")),
                         (Subject::Batch, &t("cam.copies")),
+                        (Subject::Scrap, &t("cam.stock")),
                     ],
                 );
                 changed |= choice(

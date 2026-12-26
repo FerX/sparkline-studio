@@ -1,4 +1,11 @@
 {
+  "cam.no_fit": "No verified layout. Check for closed shapes, size and margins.",
+  "cam.stock_help": "Conservative grid · Spacing also applies to obstacles. Allow for the cut in the extra margin.",
+  "cam.photo_allowance": "Calibration + pixel",
+  "cam.spacing": "Part spacing",
+  "cam.choose_one": "Choose one region.",
+  "cam.choose_stock": "Select one scrap. The selected artwork will move on this page.",
+  "cam.stock": "Nest on scrap",
   "cam.calculate": "Preview",
   "cam.commit": "Apply",
   "cam.fit_error": "Check the sample, selection, margins and holes. The full bounds must fit.",
