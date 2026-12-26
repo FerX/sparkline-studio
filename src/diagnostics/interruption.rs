@@ -33,6 +33,7 @@ impl Session {
             return Self::default();
         }
         // Each live instance owns one slot, including during native teardown.
+        let mut fallback = None;
         for n in 0..8 {
             let path = root.join(format!("gui-{n}"));
             if path.is_symlink() {
@@ -41,7 +42,7 @@ impl Session {
             let Ok(mut f) = OpenOptions::new()
                 .read(true)
                 .write(true)
-                .create(true)
+                .create(fallback.is_none())
                 .truncate(false)
                 .open(path)
             else {
@@ -54,31 +55,50 @@ impl Session {
             if (&mut f).take(257).read_to_end(&mut bytes).is_err() || bytes.len() > 256 {
                 continue;
             }
-            if !bytes.is_empty() && !bytes.starts_with(b"SparkLine ") {
-                continue;
+            // Hold the first reusable slot while checking later instances.
+            let previous = if bytes.is_empty() {
+                None
+            } else {
+                match bytes.strip_prefix(b"SparkLine ").and_then(summary) {
+                    Some(Marker::Interrupted(report)) => Some(report),
+                    Some(Marker::Expired) => None,
+                    None => continue,
+                }
+            };
+            if previous.is_some() {
+                return Self::claim(f, previous);
             }
-            let previous = bytes.strip_prefix(b"SparkLine ").and_then(summary);
-            let record = format!(
-                "SparkLine 0 {} {} {} {} {}",
-                crate::BUILD_REVISION.trim(),
-                std::env::consts::OS,
-                std::env::consts::ARCH,
-                std::process::id(),
-                super::unix_ms()
-            );
-            if f.rewind()
-                .and_then(|_| f.set_len(0))
-                .and_then(|_| f.write_all(record.as_bytes()))
-                .is_ok()
-            {
-                return Self {
-                    file: Some(Arc::new(f)),
-                    phase: Phase::Startup,
-                    previous,
-                };
-            }
+            fallback.get_or_insert(f);
         }
-        Self::default()
+        fallback
+            .map(|file| Self::claim(file, None))
+            .unwrap_or_default()
+    }
+
+    fn claim(mut f: File, previous: Option<String>) -> Self {
+        let record = format!(
+            "SparkLine 0 {} {} {} {} {}",
+            crate::BUILD_REVISION.trim(),
+            std::env::consts::OS,
+            std::env::consts::ARCH,
+            std::process::id(),
+            super::unix_ms()
+        );
+        if f.rewind()
+            .and_then(|_| f.set_len(0))
+            .and_then(|_| f.write_all(record.as_bytes()))
+            .is_ok()
+        {
+            return Self {
+                file: Some(Arc::new(f)),
+                phase: Phase::Startup,
+                previous,
+            };
+        }
+        Self {
+            previous,
+            ..Default::default()
+        }
     }
 
     // AppKit can terminate the process without returning from run_native.
@@ -106,7 +126,12 @@ impl Session {
     }
 }
 
-fn summary(bytes: &[u8]) -> Option<String> {
+enum Marker {
+    Expired,
+    Interrupted(String),
+}
+
+fn summary(bytes: &[u8]) -> Option<Marker> {
     let s = std::str::from_utf8(bytes).ok()?;
     let fields: Vec<_> = s.split_ascii_whitespace().collect();
     let [stage, build, os, arch, pid, started] = fields.as_slice() else {
@@ -130,7 +155,7 @@ fn summary(bytes: &[u8]) -> Option<String> {
     let pid = pid.parse::<u32>().ok()?;
     let started = started.parse::<u64>().ok()?;
     if super::unix_ms().checked_sub(started)? > 30 * 86400000 {
-        return None;
+        return Some(Marker::Expired);
     }
     let d = json!({"schema":3,"problem":"unexpected_exit","phase":phase,"build":build,"os":os,"arch":arch});
     #[cfg(target_os = "macos")]
@@ -152,7 +177,9 @@ fn summary(bytes: &[u8]) -> Option<String> {
     };
     #[cfg(not(target_os = "macos"))]
     let _ = pid;
-    serde_json::to_string_pretty(&d).ok()
+    serde_json::to_string_pretty(&d)
+        .ok()
+        .map(Marker::Interrupted)
 }
 
 #[cfg(target_os = "macos")]
@@ -241,6 +268,65 @@ fn parse_apple(bytes: &[u8], pid: u32, build: &str) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn report841_prioritize_later_interruptions_once_without_disturbing_live_sessions() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("prefs.json");
+        let mut a = Session::start(&p);
+        let mut b = Session::start(&p);
+        let mut c = Session::start(&p);
+        let mut live = Session::start(&p);
+        b.phase(Phase::PreviewClose);
+        c.phase(Phase::Editor);
+        drop((b, c));
+        a.finish();
+        for phase in ["preview_close", "editor"] {
+            let mut session = Session::start(&p);
+            assert!(session.previous.as_ref().unwrap().contains(phase));
+            session.finish();
+        }
+        let mut fresh = Session::start(&p);
+        assert!(fresh.previous.is_none());
+        fresh.finish();
+        live.finish();
+    }
+
+    #[test]
+    fn report841_skip_foreign_and_locked_slots_and_reuse_expired() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("prefs.json");
+        let root = p.with_extension("sessions");
+        std::fs::create_dir(&root).unwrap();
+        for (i, data) in [
+            "other",
+            "SparkLine invalid",
+            "SparkLine 0 840 linux x86_64 123 1",
+        ]
+        .iter()
+        .enumerate()
+        {
+            std::fs::write(root.join(format!("gui-{i}")), data).unwrap();
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(root.join("gui-0"), root.join("gui-3")).unwrap();
+        let mut sessions: Vec<_> = (0..if cfg!(unix) { 5 } else { 6 })
+            .map(|_| Session::start(&p))
+            .collect();
+        assert!(sessions
+            .iter()
+            .all(|s| s.handle().is_some() && s.previous.is_none()));
+        assert!(Session::start(&p).handle().is_none());
+        for s in &mut sessions {
+            s.finish();
+        }
+        assert_eq!(std::fs::read(root.join("gui-0")).unwrap(), b"other");
+        assert_eq!(
+            std::fs::read(root.join("gui-1")).unwrap(),
+            b"SparkLine invalid"
+        );
+        assert_eq!(std::fs::metadata(root.join("gui-2")).unwrap().len(), 0);
+    }
+
     #[test]
     fn concurrent_clean_and_interrupted_sessions() {
         let dir =

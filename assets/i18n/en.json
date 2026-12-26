@@ -1,6 +1,6 @@
 {
   "usage.title": "Share usage statistics",
-  "usage.help": "To count active installations, we send a random ID, version, build, OS, architecture and language at most once a day. No projects or contacts. Turn off in Settings → General to remove the local ID.",
+  "usage.help": "To count participating profiles, we send a random ID, version, build, OS, architecture and language at most once a day. No projects or contacts. Turn off in Settings → General to remove the local ID.",
   "usage.no": "No thanks",
   "usage.yes": "I agree",
   "usage.error": "Unable to save usage choice. Check Settings.",
@@ -712,6 +712,10 @@
   "guide.consent": "I agree to send the report and contact details for this update",
   "guide.send": "Send to developer",
   "guide.sent": "Receipt",
+  "guide.rejected": "The service rejected the data. Review your draft before trying again.",
+  "guide.limit": "Too many reports. Wait a few minutes before trying again.",
+  "guide.invalid_brand": "Brand — use up to 64 letters, numbers, spaces or symbols ._+()/-,:×&–—'’",
+  "guide.invalid_model": "Model — use up to 64 letters, numbers, spaces or symbols ._+()/-,:×&–—'’",
   "guide.failed": "Delivery unconfirmed. You can save the ZIP.",
   "connection_report.partial": "Partial compatibility",
   "connection_report.recognized": "Controller recognized",

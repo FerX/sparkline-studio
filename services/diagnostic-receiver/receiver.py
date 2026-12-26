@@ -9,6 +9,7 @@ import re
 import secrets
 import sqlite3
 import time
+import unicodedata
 
 FIELDS = set("schema contact baud phase expected detected build os brand model problem transport version options steps result settings jog".split())
 READS = ("$I", "$$", "$G", "$#", "?")
@@ -35,17 +36,40 @@ def valid_contact(c):
                     for k in ("first", "last")))
 
 
+def valid_label(value):
+    return (isinstance(value, str) and len(value) <= 64
+            and all(c in " ._+()/-,:×&–—'’" or unicodedata.category(c)[0] in "LMN" for c in value))
+
+
+def valid_apple(value):
+    return (isinstance(value, dict) and set(value) == {"signal", "system", "touch_bar_kvo", "offsets"}
+            and value["signal"] in ("SIGILL", "SIGABRT", "SIGSEGV", "SIGBUS", "SIGTRAP", "SIGFPE", "SIGKILL")
+            and isinstance(value["system"], str) and re.fullmatch(r"[0-9.]{1,16}", value["system"])
+            and type(value["touch_bar_kvo"]) is bool
+            and isinstance(value["offsets"], list) and len(value["offsets"]) <= 12
+            and all(type(n) is int and 0 <= n <= 4294967295 for n in value["offsets"]))
+
+
 def valid(p):
     def matches(key, regex):
         return isinstance(p[key], str) and re.fullmatch(regex, p[key]) is not None
 
-    return (isinstance(p, dict) and set(p) == FIELDS and type(p["schema"]) is int and p["schema"] == 2
-            and valid_contact(p["contact"])
+    if not isinstance(p, dict) or type(p.get("schema")) is not int or not valid_contact(p.get("contact")):
+        return False
+    if p["schema"] == 3:
+        return (set(p) - {"apple"} == {"schema", "contact", "problem", "phase", "build", "os", "arch"}
+                and p["problem"] == "unexpected_exit"
+                and p["phase"] in ("startup", "editor", "preview", "preview_close", "shutdown")
+                and matches("build", r"[0-9]{1,9}") and matches("os", "windows|macos|linux")
+                and p["arch"] in ("aarch64", "x86_64")
+                and ("apple" not in p or (p["os"] == "macos" and valid_apple(p["apple"]))))
+
+    return (set(p) == FIELDS and p["schema"] == 2
             and p["expected"] in FIRMWARE and p["detected"] in FIRMWARE + (None,)
             and p["phase"] in READS + ("$CD", "$N", "$SPINDLESH", None)
             and type(p["baud"]) is int and 0 <= p["baud"] <= 4294967295
             and matches("build", r"[0-9]{1,9}") and matches("os", "windows|macos|linux")
-            and all(matches(k, r"[^\x00-\x1f\x7f\ud800-\udfff]{0,64}") for k in ("brand", "model"))
+            and all(valid_label(p[k]) for k in ("brand", "model"))
             and matches("problem", "[a-z_]{1,48}") and matches("transport", "virtual|serial")
             and matches("version", r"[0-9a-z.]{0,24}") and matches("options", "[a-zA-Z0-9,]{0,40}")
             and matches("result", "read_only_complete|interrupted|initial")

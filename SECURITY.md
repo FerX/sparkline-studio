@@ -2,7 +2,7 @@
 
 English · [Italiano](SECURITY.it.md)
 
-SparkLine Studio is in beta. Security fixes target the current development branch.
+Security fixes target the current development branch.
 Older builds may miss fixes. We have no guaranteed response time or stable support period.
 
 ## Report a vulnerability
@@ -24,7 +24,8 @@ before sharing. Asking for a contact requires neither a ZIP nor debug mode.
 
 ## Updates
 
-Compatible builds check the project’s GitHub beta channel. The app uses an
+Compatible builds check the project’s stable channel on GitHub. Microsoft Store
+copies receive updates through the Store. The app uses an
 embedded Ed25519 public key and verifies the platform, version, expiry, sizes
 and file hashes before activation. The private key is excluded. Back up your
 data and update portable copies and DEB packages manually. Never post keys,

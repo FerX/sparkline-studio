@@ -2,7 +2,7 @@
 
 [English](SECURITY.md) · Italiano
 
-SparkLine Studio è in beta. Le correzioni riguardano il ramo di sviluppo
+Le correzioni riguardano il ramo di sviluppo
 corrente. Non sono ancora garantiti tempi di risposta o un periodo di
 supporto per una versione stabile. Le vecchie copie di prova non ricevono
 automaticamente correzioni di sicurezza.
@@ -33,7 +33,8 @@ recapito privato non servono né un archivio né la modalità di debug.
 
 ## Aggiornamenti
 
-Le versioni beta possono ricevere aggiornamenti dal canale GitHub del progetto.
+Le copie compatibili usano il canale stabile del progetto su GitHub.
+Le copie del Microsoft Store si aggiornano tramite lo Store.
 La verifica usa una chiave pubblica Ed25519 incorporata e controlla piattaforma,
 versione, scadenza, dimensioni e impronte prima dell’attivazione. La chiave
 privata non è inclusa. Per le versioni portatili e i pacchetti DEB aggiorna

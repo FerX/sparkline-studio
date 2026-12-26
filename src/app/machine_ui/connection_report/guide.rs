@@ -11,8 +11,8 @@ pub(super) struct Guide {
     preview: Option<String>,
     consent: bool,
     contact: submission::Contact,
-    upload: Option<std::sync::mpsc::Receiver<Result<String, ()>>>,
-    receipt: Option<Result<String, ()>>,
+    upload: Option<std::sync::mpsc::Receiver<submission::Receipt>>,
+    receipt: Option<submission::Receipt>,
 }
 
 impl Guide {
@@ -136,7 +136,8 @@ impl Guide {
                     return;
                 }
                 result => {
-                    self.receipt = Some(result.unwrap_or(Err(())));
+                    self.receipt =
+                        Some(result.unwrap_or(Err(submission::SubmitError::Unconfirmed)));
                     self.upload = None;
                 }
             }
@@ -148,9 +149,21 @@ impl Guide {
                     ui.strong(format!("{} {code}", text("guide.sent")));
                     return;
                 }
-                Err(()) => {
-                    ui.colored_label(ui.visuals().warn_fg_color, text("guide.failed"));
+                Err(error) => {
+                    ui.colored_label(
+                        ui.visuals().warn_fg_color,
+                        text(crate::app::interruption::error_key(*error, "guide.failed")),
+                    );
                 }
+            }
+        }
+        for (value, key) in [
+            (&draft.brand, "guide.invalid_brand"),
+            (&draft.model, "guide.invalid_model"),
+        ] {
+            if !submission::valid_device_label(value) {
+                ui.colored_label(ui.visuals().warn_fg_color, text(key));
+                return;
             }
         }
         if self.preview.is_none() {
@@ -187,4 +200,21 @@ impl Guide {
                 });
         }
     }
+}
+
+#[test]
+fn report841_reset_invalidates_preview_and_consent_but_keeps_contact() {
+    let mut guide = Guide {
+        preview: Some(Draft::default().summary()),
+        consent: true,
+        receipt: Some(Err(submission::SubmitError::Rejected)),
+        contact: submission::Contact {
+            email: "sample@example.org".into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    guide.reset_preview();
+    assert!(guide.preview.is_none() && !guide.consent && guide.receipt.is_none());
+    assert_eq!(guide.contact.email, "sample@example.org");
 }

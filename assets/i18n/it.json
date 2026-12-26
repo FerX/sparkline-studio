@@ -1,6 +1,6 @@
 {
   "usage.title": "Condividi statistiche di utilizzo",
-  "usage.help": "Per contare le installazioni attive, al massimo una volta al giorno inviamo ID casuale, versione, build, sistema, architettura e lingua. Nessun progetto o contatto. Puoi disattivare in Impostazioni → Generali ed eliminare l’ID locale.",
+  "usage.help": "Per contare i profili che aderiscono, al massimo una volta al giorno inviamo ID casuale, versione, build, sistema, architettura e lingua. Nessun progetto o contatto. Puoi disattivare in Impostazioni → Generali ed eliminare l’ID locale.",
   "usage.no": "No, grazie",
   "usage.yes": "Accetto",
   "usage.error": "Impossibile salvare la scelta sulle statistiche. Verifica in Impostazioni.",
@@ -712,6 +712,10 @@
   "guide.consent": "Acconsento a inviare il rapporto e i contatti per questo aggiornamento",
   "guide.send": "Invia allo sviluppatore",
   "guide.sent": "Ricevuta",
+  "guide.rejected": "Il servizio ha rifiutato i dati. Controlla la bozza prima di riprovare.",
+  "guide.limit": "Troppe segnalazioni. Attendi qualche minuto prima di riprovare.",
+  "guide.invalid_brand": "Marca — usa fino a 64 lettere, numeri, spazi o segni ._+()/-,:×&–—'’",
+  "guide.invalid_model": "Modello — usa fino a 64 lettere, numeri, spazi o segni ._+()/-,:×&–—'’",
   "guide.failed": "Ricezione non confermata. Puoi salvare lo ZIP.",
   "connection_report.partial": "Compatibilità parziale",
   "connection_report.recognized": "Controller riconosciuto",

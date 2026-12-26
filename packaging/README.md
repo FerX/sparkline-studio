@@ -1,4 +1,4 @@
-# Packaging v0.2.0 Stable
+# Packaging stable builds
 
 English · [Italiano](README.it.md)
 
@@ -7,11 +7,14 @@ and commit its contents locally. Install Python 3.11 or later, Rust 1.96.0 and t
 platform tools. Run the commands from the repository root. The first build needs
 network access.
 
+Before tagging, check the guides with `python3 scripts/check_release_docs.py --release-tag vX.Y.Z`. When publishing the website, add `--site /path/to/website`.
+
 ```sh
+REVISION=$(cat BUILD_REVISION)
 # macOS Apple Silicon
 python3 scripts/build-macos-app.py --target aarch64-apple-darwin --output "dist/arm/SparkLine Studio.app"
-python3 scripts/build-macos-dmg.py "dist/arm/SparkLine Studio.app" --output dist/arm/SparkLine-Studio-macOS-arm64-796.dmg
-bash packaging/portable-mac.sh "dist/arm/SparkLine Studio.app" dist/arm/SparkLine-Studio-macOS-arm64-796-Portable.zip
+python3 scripts/build-macos-dmg.py "dist/arm/SparkLine Studio.app" --output dist/arm/SparkLine-Studio-macOS-arm64-${REVISION}.dmg
+bash packaging/portable-mac.sh "dist/arm/SparkLine Studio.app" dist/arm/SparkLine-Studio-macOS-arm64-${REVISION}-Portable.zip
 # Windows x64, MinGW-w64 and 7-Zip
 python3 scripts/build-windows-app.py
 # Linux, native architecture

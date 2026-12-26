@@ -2,6 +2,14 @@ use super::*;
 use crate::diagnostics::{connection::submission, interruption::Session};
 use std::sync::mpsc::{Receiver, TryRecvError};
 
+pub(super) fn error_key(error: submission::SubmitError, fallback: &'static str) -> &'static str {
+    match error {
+        submission::SubmitError::Rejected => "guide.rejected",
+        submission::SubmitError::RateLimited => "guide.limit",
+        submission::SubmitError::Unconfirmed => fallback,
+    }
+}
+
 pub(super) fn contact_panel(
     ui: &mut egui::Ui,
     url: &str,
@@ -70,8 +78,8 @@ pub(super) struct Review {
     closed: Option<std::time::Instant>,
     contact: submission::Contact,
     consent: bool,
-    sending: Option<Receiver<Result<String, ()>>>,
-    receipt: Option<Result<String, ()>>,
+    sending: Option<Receiver<submission::Receipt>>,
+    receipt: Option<submission::Receipt>,
 }
 impl Review {
     pub fn track(&mut self, open: bool, ctx: &egui::Context) {
@@ -127,7 +135,8 @@ impl Studio {
                     ctx.request_repaint_after(std::time::Duration::from_millis(100))
                 }
                 result => {
-                    state.receipt = Some(result.unwrap_or(Err(())));
+                    state.receipt =
+                        Some(result.unwrap_or(Err(submission::SubmitError::Unconfirmed)));
                     state.sending = None;
                     state.consent = false;
                 }
@@ -152,8 +161,11 @@ impl Studio {
                 .max_height((ctx.screen_rect().height() - 162.).max(128.))
                 .show(ui, |ui| {
                     ui.label(text("interruption.intro"));
-                    if state.receipt.is_some() {
-                        ui.colored_label(ui.visuals().warn_fg_color, text("interruption.failed"));
+                    if let Some(Err(error)) = &state.receipt {
+                        ui.colored_label(
+                            ui.visuals().warn_fg_color,
+                            text(error_key(*error, "interruption.failed")),
+                        );
                     }
                     body = contact_panel(ui, url, summary, &mut state.contact, &mut state.consent);
                 });

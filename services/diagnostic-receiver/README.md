@@ -1,5 +1,7 @@
 # Optional compatibility report collector
 
+The local collector accepts connection summaries (schema 2) and unexpected exits (schema 3). The optional macOS metadata is limited to the signal, OS version, Touch Bar flag and up to 12 numeric offsets. It rejects raw crash reports. Brand and model accept up to 64 Unicode code points including common model punctuation.
+
 Run with Python 3.11+ under an unprivileged user. Use a private directory outside the web root (mode 0700) on persistent storage. The database is local to the service. Run one collector per database.
 
 ```sh

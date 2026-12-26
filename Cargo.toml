@@ -1,6 +1,6 @@
 [package]
 name = "sparkline-studio"
-version = "0.4.0"
+version = "0.4.1"
 edition = "2021"
 rust-version = "1.96"
 license = "AGPL-3.0-only"
@@ -32,6 +32,7 @@ serde = { version = "=1.0.228", features = ["derive", "rc"] }
 sha2 = "=0.10.8"
 
 [dependencies]
+icu_properties = { version = "=2.4.0", default-features = false, features = ["compiled_data"] }
 ring = "=0.17.14"
 zip = { version = "=9.4.2", default-features = false }
 tempfile = "=3.27.0"

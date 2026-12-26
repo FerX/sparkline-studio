@@ -30,6 +30,29 @@ class ReceiverTest(unittest.TestCase):
         c.close()
         return r.status, data
 
+    def test_device_labels(self):
+        for label in ["", "TTS-20 Pro", "Laser 10W (rev. 2)", "XY/AB", "Laser 10W, rev. 2",
+                      "400×400", "A & B", "Modello: XY", "20W – Pro", "雷射 e\u0301", "𐐀"*64]:
+            self.assertTrue(receiver.valid(self.payload | dict(model=label, brand=label)))
+        for bad in ["<A>", "a@b", "A\n", "a\u202e", "𐐀"*65]:
+            for key in ("brand", "model"):
+                self.assertEqual(self.send(**{key:bad})[0],400)
+
+    def test_crash(self):
+        self.payload = dict(schema=3, contact=self.payload["contact"], problem="unexpected_exit",
+                            phase="preview_close", build="840", os="macos", arch="x86_64")
+        apple = dict(signal="SIGILL",system="15.7",touch_bar_kvo=True,offsets=[12])
+        for bad in [dict(raw="private"), dict(apple=None), dict(arch="other"), dict(phase="unknown"),
+                    dict(apple=apple, os="linux"), dict(apple=apple | dict(raw="private")),
+                    dict(apple=apple | dict(offsets=[True])), dict(apple=apple | dict(offsets=[1]*13)),
+                    dict(apple=apple | dict(offsets=[2**32])), dict(apple=apple | dict(system="private"))]:
+            self.assertEqual(self.send(**bad)[0],400)
+        for fields in [dict(apple=apple),dict(os="windows"),dict(os="linux")]:
+            self.assertEqual(self.send(**fields)[0],201)
+        with sqlite3.connect(self.path) as db:
+            for row in db.execute("select payload from reports"):
+                self.assertNotIn("contact",json.loads(row[0]))
+
     def test_receipt(self):
         status, body = self.send()
         self.assertEqual(status, 201)

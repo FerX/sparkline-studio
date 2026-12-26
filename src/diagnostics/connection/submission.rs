@@ -10,6 +10,22 @@ pub(crate) struct Contact {
     pub last: String,
 }
 
+pub(crate) fn valid_device_label(value: &str) -> bool {
+    use icu_properties::{
+        props::{GeneralCategory, GeneralCategoryGroup as Group},
+        CodePointMapData,
+    };
+    let categories = CodePointMapData::<GeneralCategory>::new();
+    value.chars().count() <= 64
+        && value.chars().all(|c| {
+            let category = categories.get(c);
+            Group::Letter.contains(category)
+                || Group::Mark.contains(category)
+                || Group::Number.contains(category)
+                || " ._+()/-,:×&–—'’".contains(c)
+        })
+}
+
 impl Contact {
     pub fn valid_email(&self) -> bool {
         let Some((user, domain)) = self.email.split_once('@') else {
@@ -46,6 +62,13 @@ impl Contact {
             return None;
         }
         let mut data: Value = serde_json::from_str(summary).ok()?;
+        if data["schema"] == 2
+            && !["brand", "model"]
+                .iter()
+                .all(|key| data[*key].as_str().is_some_and(valid_device_label))
+        {
+            return None;
+        }
         data.as_object_mut()?.insert("contact".into(), json!(self));
         serde_json::to_string(&data).ok()
     }
@@ -158,13 +181,23 @@ pub(crate) fn endpoint() -> Option<&'static str> {
     })
 }
 
-pub(crate) fn post(url: &str, body: String) -> Result<String, ()> {
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum SubmitError {
+    Rejected,
+    RateLimited,
+    Unconfirmed,
+}
+pub(crate) type Receipt = Result<String, SubmitError>;
+
+pub(crate) fn post(url: &str, body: String) -> Receipt {
+    use SubmitError::*;
     if body.len() > 8192 {
-        return Err(());
+        return Err(Rejected);
     }
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .proxy(None)
         .timeout_global(Some(std::time::Duration::from_secs(10)))
+        .http_status_as_error(false)
         .max_redirects(0)
         .build()
         .into();
@@ -172,22 +205,25 @@ pub(crate) fn post(url: &str, body: String) -> Result<String, ()> {
         .post(url)
         .header("Content-Type", "application/json")
         .send(body.as_bytes())
-        .map_err(|_| ())?;
-    if response.status().as_u16() != 201 {
-        return Err(());
+        .map_err(|_| Unconfirmed)?;
+    match response.status().as_u16() {
+        201 => (),
+        400 | 413 | 422 => return Err(Rejected),
+        429 => return Err(RateLimited),
+        _ => return Err(Unconfirmed),
     }
     let bytes = response
         .body_mut()
         .with_config()
         .limit(512)
         .read_to_vec()
-        .map_err(|_| ())?;
-    let data: Value = serde_json::from_slice(&bytes).map_err(|_| ())?;
+        .map_err(|_| Unconfirmed)?;
+    let data: Value = serde_json::from_slice(&bytes).map_err(|_| Unconfirmed)?;
     data["receipt"]
         .as_str()
         .filter(|s| s.len() == 24 && s.bytes().all(|b| b.is_ascii_hexdigit()))
         .map(str::to_owned)
-        .ok_or(())
+        .ok_or(Unconfirmed)
 }
 
 #[test]
@@ -215,4 +251,74 @@ fn guided836_contact_is_required_only_for_direct_delivery() {
     assert!(!draft.summary().contains("contact"));
     contact.first = "Invalid\nname".into();
     assert!(contact.body(&draft.summary()).is_none());
+}
+
+#[test]
+fn report841_labels_preserve_valid_text_and_reject_invalid_fields() {
+    let contact = Contact {
+        email: "sample@example.org".into(),
+        ..Default::default()
+    };
+    let mut draft = Draft::default();
+    for label in [
+        "",
+        "TTS-20 Pro",
+        "Laser 10W (rev. 2)",
+        "XY/AB",
+        "Laser 10W, rev. 2",
+        "400×400",
+        "A & B",
+        "Modello: XY",
+        "20W – Pro",
+        "雷射 e\u{301}",
+        &"𐐀".repeat(64),
+    ] {
+        draft.model = label.into();
+        let data: Value = serde_json::from_str(&contact.body(&draft.summary()).unwrap()).unwrap();
+        assert_eq!(data["model"], label);
+    }
+    for bad in ["<A>", "a@b", "A\n", "a\u{202e}", &"𐐀".repeat(65)] {
+        draft.model = bad.into();
+        assert!(contact.body(&draft.summary()).is_none());
+        draft.model.clear();
+        draft.brand = bad.into();
+        assert!(contact.body(&draft.summary()).is_none());
+        draft.brand.clear();
+    }
+}
+
+#[test]
+fn report841_only_created_with_receipt_confirms_delivery() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    use SubmitError::*;
+    let receipt = "0123456789abcdef01234567";
+    let good = json!({"receipt":receipt}).to_string();
+    for (status, data, expected) in [
+        (201, good.as_str(), Ok(receipt.to_owned())),
+        (201, "{}", Err(Unconfirmed)),
+        (201, "invalid", Err(Unconfirmed)),
+        (200, good.as_str(), Err(Unconfirmed)),
+        (400, "{}", Err(Rejected)),
+        (413, "{}", Err(Rejected)),
+        (429, "{}", Err(RateLimited)),
+        (503, "{}", Err(Unconfirmed)),
+    ] {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/v1/reports", listener.local_addr().unwrap());
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+                let mut reader = BufReader::new(&stream);
+                for line in reader.by_ref().lines() {
+                    if line.unwrap().is_empty() { break; }
+                }
+                let mut bytes = [0;2];
+                reader.read_exact(&mut bytes).unwrap();
+                assert_eq!(&bytes,b"{}");
+                write!(stream, "HTTP/1.1 {status} Test\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{data}",data.len()).unwrap();
+            });
+            assert_eq!(post(&url, "{}".into()), expected);
+        });
+    }
 }

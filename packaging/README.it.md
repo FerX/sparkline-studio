@@ -1,4 +1,4 @@
-# Pacchetti per v0.2.0 Stable
+# Pacchetti del canale stabile
 
 [English](README.md) · Italiano
 
@@ -7,11 +7,14 @@ inizializza prima un repository Git locale e registra il contenuto in un
 commit locale. Servono Rust 1.96.0 e gli strumenti della piattaforma. Esegui
 i comandi dalla radice. Per la prima compilazione serve accesso alla rete.
 
+Prima del tag, verifica le guide con `python3 scripts/check_release_docs.py --release-tag vX.Y.Z`. Per la pubblicazione del sito aggiungi `--site /path/to/website`.
+
 ```sh
+REVISION=$(cat BUILD_REVISION)
 # macOS Apple Silicon
 python3 scripts/build-macos-app.py --target aarch64-apple-darwin --output "dist/arm/SparkLine Studio.app"
-python3 scripts/build-macos-dmg.py "dist/arm/SparkLine Studio.app" --output dist/arm/SparkLine-Studio-macOS-arm64-796.dmg
-bash packaging/portable-mac.sh "dist/arm/SparkLine Studio.app" dist/arm/SparkLine-Studio-macOS-arm64-796-Portable.zip
+python3 scripts/build-macos-dmg.py "dist/arm/SparkLine Studio.app" --output dist/arm/SparkLine-Studio-macOS-arm64-${REVISION}.dmg
+bash packaging/portable-mac.sh "dist/arm/SparkLine Studio.app" dist/arm/SparkLine-Studio-macOS-arm64-${REVISION}-Portable.zip
 # Windows x64, MinGW-w64 and 7-Zip
 python3 scripts/build-windows-app.py
 # Linux, native architecture
