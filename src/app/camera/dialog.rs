@@ -519,6 +519,9 @@ impl Editor {
                     row(ui, &t("cam.max"), format!("{:.3} mm", a.max_mm));
                 }
                 ui.label(t("cam.coverage"));
+                if self.basis.target.is_some() {
+                    ui.label(t("cam.relative"));
+                }
                 if !self.setup.source.virtualized() {
                     ui.label(t("cam.swap"));
                 }
@@ -618,6 +621,8 @@ impl Editor {
             Stage::Review => (
                 if self.already_applied || !self.visible {
                     "cam.apply"
+                } else if self.basis.target.is_some() {
+                    "cam.preview_only"
                 } else {
                     "cam.publish"
                 },

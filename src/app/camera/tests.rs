@@ -188,3 +188,46 @@ fn controller_corners_do_not_change_the_preview_coordinate_system() {
         assert_eq!(corner.map_um(physical, [400., 300.]).unwrap(), point);
     }
 }
+
+#[test]
+fn relative_photo_uses_final_plan_and_expires_on_anchor_change() {
+    let ctx = egui::Context::default();
+    let mut app = job(&ctx);
+    app.connect_simulator(&ctx).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(8);
+    loop {
+        app.poll_machine(&ctx);
+        if app.daily_coordinate_context().is_ok() {
+            break;
+        }
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    for fixed in [false, true] {
+        app.daily.options.start = StartFrom::CurrentPosition;
+        if fixed {
+            app.pin_daily_position().unwrap()
+        }
+        for anchor in crate::machine::FrameAnchor::ALL {
+            app.daily.options.anchor = anchor;
+            let basis = app.photo_basis().unwrap();
+            let placement = app
+                .build_daily_context()
+                .unwrap()
+                .request
+                .placement
+                .unwrap();
+            assert!(basis.target.is_some());
+            assert_eq!(basis.target, placement.anchor_target);
+        }
+        app.daily.options.anchor = crate::machine::FrameAnchor::BottomLeft;
+        virtual_photo(&mut app, &ctx);
+        app.poll_machine(&ctx);
+        prepare(&mut app);
+        assert!(app.preview_photo().is_some());
+        app.daily.options.anchor = crate::machine::FrameAnchor::TopRight;
+        assert!(app.preview_photo().is_none());
+        app.check_photo();
+        assert!(app.bed_camera.photo.is_none());
+    }
+}

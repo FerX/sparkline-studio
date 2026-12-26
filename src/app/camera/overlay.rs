@@ -52,6 +52,9 @@ impl Studio {
         let Some((b, photo)) = self.visible_photo() else {
             return;
         };
+        if b.target.is_some() {
+            return;
+        }
         let rect = projected(photo.setup.area, |p| on_sheet(b.size, page, p));
         photo.paint(
             &painter.with_clip_rect(page.intersect(painter.clip_rect())),
@@ -63,14 +66,14 @@ impl Studio {
         let (basis, photo) = self.visible_photo()?;
         let plan = &self.preview.as_ref()?.plan;
         let ctx = self.daily.accepted.as_ref()?;
-        // Connected Work Zero has a finalized workspace and an initial move,
-        // but no anchor offset. The plan is still in canonical bed coordinates.
+        // Relative paths have already been translated by Plan::finalize.
+        // Project the unshifted bed exactly once, never the source bounds.
         let same_frame = match &ctx.request.placement {
             None => !plan.is_placed() && plan.page == basis.size && basis.coordinates.is_none(),
             Some(p) => {
                 plan.is_placed()
                     && basis.coordinates.is_some()
-                    && p.anchor_target.is_none()
+                    && p.anchor_target == basis.target
                     && p.translation_um == [0, 0]
                     && plan.page == basis.bed
                     && p.workspace_mm == basis.bed
@@ -85,7 +88,12 @@ impl Studio {
         let Some(photo) = self.preview_photo().filter(|p| !p.hidden_here(ui.ctx())) else {
             return;
         };
-        let page = Rect::from_two_pos(map.screen([0., 0.]), map.screen(self.doc.page_size()));
+        let extent = if self.daily.options.start == StartFrom::WorkZero {
+            self.doc.page_size()
+        } else {
+            photo.setup.area.mm
+        };
+        let page = Rect::from_two_pos(map.screen([0., 0.]), map.screen(extent));
         let rect = projected(photo.setup.area, |p| map.screen(p));
         // Both preview rasters are opaque. Preserve path contrast at full sheet opacity.
         photo.paint(

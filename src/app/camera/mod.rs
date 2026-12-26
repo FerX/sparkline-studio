@@ -19,6 +19,8 @@ mod workflow;
 
 #[derive(Clone, PartialEq)]
 struct Basis {
+    start: StartFrom,
+    target: Option<(crate::machine::FrameAnchor, [i32; 2])>,
     project: u64,
     job: u64,
     page: u64,
@@ -115,6 +117,15 @@ struct Photo {
     opacity: f64,
     show: bool,
 }
+impl Basis {
+    fn notice(&self) -> &'static str {
+        if self.target.is_some() {
+            "cam.relative"
+        } else {
+            "cam.applied"
+        }
+    }
+}
 impl Photo {
     fn paint(&self, painter: &egui::Painter, rect: Rect, opacity: f64) {
         painter.image(
@@ -160,7 +171,7 @@ impl Station {
 
 impl Studio {
     fn photo_basis(&self) -> Option<Basis> {
-        if self.machine_busy() || self.daily.options.start != StartFrom::WorkZero {
+        if self.machine_busy() {
             return None;
         }
         let page = self.doc.active_page_record().ok()?;
@@ -182,7 +193,27 @@ impl Studio {
         } else {
             None
         };
+        let start = self.daily.options.start;
+        // Only a captured, current anchor can qualify a relative preview.
+        let target = match start {
+            StartFrom::WorkZero => None,
+            StartFrom::CurrentPosition | StartFrom::FixedPoint => {
+                coordinates?;
+                let xy = if start == StartFrom::FixedPoint {
+                    self.daily_fixed_position()?
+                } else {
+                    let (p, c, _) = self.daily_coordinate_context().ok()?;
+                    p.origin.map_point(c.work_mm, p.workspace_mm)
+                };
+                Some((
+                    self.daily.options.anchor,
+                    crate::machine::quantize_frame_point(xy).ok()?,
+                ))
+            }
+        };
         Some(Basis {
+            start,
+            target,
             project: self.project_epoch,
             job: self.doc.active_job,
             page: self.doc.active_page,
@@ -234,7 +265,7 @@ impl Studio {
             && self.import_job.is_none()
             && !self.project_io.is_busy()
             && !self.canvas_drag_active()
-            && self.daily.options.start == StartFrom::WorkZero;
+            && self.photo_basis().is_some();
         let mut tools = ui.new_child(egui::UiBuilder::new().max_rect(rect));
         if !enabled {
             tools.disable()
@@ -290,7 +321,7 @@ impl Studio {
         if e.step == Stage::Review && e.saved && self.photo_basis().as_ref() == Some(&e.basis) {
             if let Some(photo) = e.ready_photo() {
                 self.bed_camera.photo = Some(photo);
-                self.notice = text(ctx, "cam.applied");
+                self.notice = text(ctx, e.basis.notice());
                 return;
             }
         }
@@ -326,7 +357,7 @@ impl Studio {
                 }
                 if let Some(photo) = e.ready_photo() {
                     self.bed_camera.photo = Some(photo);
-                    self.notice = text(ctx, "cam.applied");
+                    self.notice = text(ctx, e.basis.notice());
                 }
                 None
             }

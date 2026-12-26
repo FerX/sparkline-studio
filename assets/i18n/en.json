@@ -1,4 +1,6 @@
 {
+  "cam.preview_only": "Use in Preview",
+  "cam.relative": "The photo is only shown in Preview, after the job is placed.",
   "cam.equidistant": "Equidistant",
   "cam.preview_hint": "Toggle the photo in Preview only. It is excluded from saved images and paths.",
   "cam.target_virtual": "The simulator places the target at the selected height. Red marks the top left corner and green the top right.",
@@ -13,7 +15,7 @@
   "cam.simulated": "Simulated photo",
   "cam.indicative": "Photo guide",
   "cam.hidden": "Photo hidden",
-  "cam.blocked": "Select Work Zero and wait for an idle machine with a current reference.",
+  "cam.blocked": "Wait for a current reference. Relative starts need a connection and a valid anchor.",
   "cam.retired": "The reference changed. Take a new photo before using it.",
   "cam.removed": "Photo removed from the page.",
   "cam.applied": "Local reference photo. Check the position on the material.",

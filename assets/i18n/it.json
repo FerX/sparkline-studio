@@ -1,4 +1,6 @@
 {
+  "cam.preview_only": "Usa in Anteprima",
+  "cam.relative": "La foto appare solo in Anteprima, dopo il posizionamento del lavoro.",
   "cam.equidistant": "Equidistante",
   "cam.preview_hint": "Mostra o nascondi la foto solo in Anteprima. La foto è esclusa dal salvataggio e dai percorsi.",
   "cam.target_virtual": "Il simulatore dispone la dima alla quota scelta. Il punto rosso identifica l’angolo in alto a sinistra, il verde quello a destra.",
@@ -13,7 +15,7 @@
   "cam.simulated": "Foto simulata",
   "cam.indicative": "Foto indicativa",
   "cam.hidden": "Foto nascosta",
-  "cam.blocked": "Scegli Zero di lavoro e attendi che la macchina sia ferma e il riferimento sia aggiornato.",
+  "cam.blocked": "Attendi un riferimento aggiornato. Per le origini relative servono connessione e ancoraggio validi.",
   "cam.retired": "Il riferimento è cambiato. Aggiorna la foto prima di usarla.",
   "cam.removed": "Foto rimossa dal foglio.",
   "cam.applied": "Foto di riferimento locale. Verifica la posizione sul materiale.",
