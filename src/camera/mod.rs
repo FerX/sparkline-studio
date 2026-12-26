@@ -190,4 +190,5 @@ pub mod live;
 pub mod optics;
 pub mod plane;
 pub mod region;
+pub mod registration;
 pub mod target;

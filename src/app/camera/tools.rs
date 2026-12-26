@@ -9,6 +9,7 @@ use crate::{
 use egui::{Pos2, Stroke};
 use std::sync::Arc;
 mod batch;
+mod registration;
 mod stock;
 mod trace;
 use photo::layout::Review;
@@ -18,6 +19,7 @@ enum Tool {
     Trace,
     Batch,
     Stock,
+    Print,
 }
 impl Tool {
     fn key(self) -> &'static str {
@@ -26,10 +28,12 @@ impl Tool {
             Self::Trace => "cam.trace",
             Self::Batch => "cam.copies",
             Self::Stock => "cam.stock",
+            Self::Print => "cam.print_cut",
         }
     }
 }
 pub(super) struct Desk {
+    marks: registration::Marks,
     batch: batch::Batch,
     planner: Slot<Review>,
     review: Option<Review>,
@@ -55,6 +59,7 @@ impl Desk {
     pub(super) fn new(app: &Studio, photo: Photo) -> Self {
         let grid = Grid::new(&photo.image.frame, photo.setup.area, app.doc.page_size()[1]);
         Self {
+            marks: registration::Marks::new(app.doc.page_size()),
             batch: Default::default(),
             planner: Slot::default(),
             review: None,
@@ -123,6 +128,15 @@ impl Desk {
             ]
         };
         let screen = |[x, y]: [u32; 2]| dst.min + egui::vec2(x as f32, y as f32) * dst.size() / s;
+        if self.tool == Tool::Print {
+            let pick = if !busy && input.clicked() {
+                input.interact_pointer_pos().map(pixel)
+            } else {
+                None
+            };
+            self.mark_photo(ui, dst, pick);
+            return;
+        }
         if self.tool != Tool::Crop {
             self.trace
                 .paint(ui, &self.image.frame, self.grid, &input, screen, busy);
@@ -185,6 +199,9 @@ impl Desk {
                 review.proposal.selection.len(),
                 t("cam.placed")
             ));
+            if self.tool == Tool::Print {
+                self.print_stats(ui)
+            }
             ui.label(t("cam.review_layout"));
             if dialog::button(ui, &t("cam.adjust")) {
                 self.review = None;
@@ -197,16 +214,25 @@ impl Desk {
             .width(ui.available_width())
             .selected_text(t(self.tool.key()))
             .show_ui(ui, |ui| {
-                for tool in [Tool::Crop, Tool::Trace, Tool::Batch, Tool::Stock] {
+                for tool in [
+                    Tool::Crop,
+                    Tool::Trace,
+                    Tool::Batch,
+                    Tool::Stock,
+                    Tool::Print,
+                ] {
                     ui.selectable_value(&mut self.tool, tool, t(tool.key()));
                 }
             });
         if before != self.tool {
             self.error = None;
             self.trace.chosen.fill(false);
-            if self.tool != Tool::Crop && self.trace.map.is_none() {
+            if !matches!(self.tool, Tool::Print | Tool::Crop) && self.trace.map.is_none() {
                 self.trace.scan(self.image.frame.clone(), self.grid);
             }
+        }
+        if self.tool == Tool::Print {
+            return self.print_fields(ui);
         }
         if self.tool == Tool::Stock {
             return self.stock_fields(ui);
@@ -253,6 +279,9 @@ impl Desk {
         valid
     }
     fn start(&mut self) {
+        if self.tool == Tool::Print {
+            return self.start_print();
+        }
         if self.tool == Tool::Stock {
             return self.start_nest();
         }
@@ -311,6 +340,8 @@ impl Desk {
                 Err(_) => {
                     self.error = Some(if self.tool == Tool::Stock {
                         "cam.no_fit"
+                    } else if self.tool == Tool::Print {
+                        "cam.cross_outside"
                     } else {
                         "cam.fit_error"
                     })
@@ -348,7 +379,7 @@ impl Desk {
                 ui.ctx(),
                 if self.review.is_some() {
                     "cam.commit"
-                } else if matches!(self.tool, Tool::Batch | Tool::Stock) {
+                } else if matches!(self.tool, Tool::Batch | Tool::Stock | Tool::Print) {
                     "cam.calculate"
                 } else {
                     "cam.insert"

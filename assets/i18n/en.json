@@ -1,4 +1,13 @@
 {
+  "cam.cross_outside": "Check page limits, selection and clearance from the marks.",
+  "cam.cross_failed": "No isolated dark cross found here.",
+  "cam.mark_bad": "Check order, scale and distances. Use four asymmetric marks.",
+  "cam.reset_crosses": "Clear measurements",
+  "cam.nominal": "Design · from top left",
+  "cam.mark_help": "Confirm each design coordinate, then click the corresponding dark cross in the photo. The fourth checks the result.",
+  "cam.fourth": "Independent check on 4",
+  "cam.fit_max": "Maximum on marks 1–3",
+  "cam.print_cut": "Print & Cut",
   "launch.title": "Count launches (local test)",
   "launch.help": "Version only, no ID. Counts launches, not people. Turn off in General and save.",
   "launch.unique": "Separate installation count with optional ID",

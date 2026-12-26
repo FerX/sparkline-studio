@@ -150,6 +150,49 @@ pub fn copies(
     }
     Review::build(draft, stop)
 }
+/// The four targets live exclusively in the editor. Apply one rigid world map
+/// to the approved objects, never to the page, camera or preview plan.
+pub fn register_print(
+    doc: &Document,
+    ids: &[u64],
+    grid: crate::camera::region::Grid,
+    model: [Point; 4],
+    measured: [Point; 4],
+    stop: &Stop,
+) -> Result<Review> {
+    let fit = crate::camera::registration::register(model, measured)?;
+    let source = footprint(doc, ids)?;
+    let clear = |[a, b]: Bounds, marks: [Point; 4]| {
+        marks
+            .iter()
+            .all(|p| (0..2).any(|i| p[i] < a[i] - 2. || p[i] > b[i] + 2.))
+    };
+    if !clear(source, model) {
+        return Err(Fault::InvalidTarget);
+    }
+    let rotated = transform(
+        doc,
+        ids,
+        ArtworkCommand::RotateAbout {
+            degrees: fit.degrees,
+            pivot: [0., 0.],
+        },
+        stop,
+    )?;
+    let result = transform(
+        &rotated.document,
+        ids,
+        ArtworkCommand::Translate { delta: fit.delta },
+        stop,
+    )?;
+    let target = footprint(&result.document, ids)?;
+    let [a, b] = grid.bounds([[0, 0], grid.dims])?;
+    if !clear(target, measured) || (0..2).any(|i| target[0][i] < a[i] || target[1][i] > b[i]) {
+        return Err(Fault::Dimensions);
+    }
+    Review::build(result, stop)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -157,6 +200,40 @@ mod tests {
         camera::{contour, region::Grid, Frame},
         document::Geometry,
     };
+    #[test]
+    fn print_registration_does_not_add_marks_or_scale_the_artwork() {
+        let mut d = Document::default();
+        d.pages[0].size = [400., 400.];
+        let id = d.add("Print", Geometry::Ellipse, [170., 154.], [30., 20.]);
+        let model = crate::camera::registration::NOMINAL.map(|p| p.map(|v| v * 400.));
+        let ground = crate::camera::registration::Fit {
+            degrees: 3.,
+            delta: [12., -8.],
+            residual: 0.,
+            check: 0.,
+        };
+        let grid = Grid {
+            origin: [20.; 2],
+            dims: [720, 720],
+            step: [0.5; 2],
+        };
+        let result = register_print(
+            &d,
+            &[id],
+            grid,
+            model,
+            model.map(|p| ground.map(p)),
+            &Stop::default(),
+        )
+        .unwrap()
+        .proposal;
+        assert_eq!(result.document.objects.len(), 1);
+        let o = &result.document.objects[0];
+        assert_eq!(o.size, d.objects[0].size);
+        let p = o.bounds().center();
+        let [x, y] = ground.map([185., 164.]);
+        assert!((x - p.x).hypot(y - p.y) < 0.001);
+    }
     #[test]
     fn only_approved_copies_are_published_as_a_single_proposal() {
         let stop = Stop::default();

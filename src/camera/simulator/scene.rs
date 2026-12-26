@@ -16,6 +16,7 @@ pub enum Subject {
     Card,
     Batch,
     Scrap,
+    Print,
     Missing,
     Glare,
 }
@@ -133,6 +134,26 @@ impl Scene {
     }
     fn pieces(self, x: f64, y: f64) -> [u8; 3] {
         let [w, h] = self.bed;
+        if self.subject == Subject::Print {
+            let (s, c) = 3_f64.to_radians().sin_cos();
+            let x0 = x - w * 0.5 - 5.;
+            let y0 = y - h * 0.5 + 2.;
+            let px = x0 * c + y0 * s + w * 0.5;
+            let py = y0 * c - x0 * s + h * 0.5;
+            if !(0.1..0.9).contains(&(px / w)) || !(0.1..0.9).contains(&(py / h)) {
+                return [46, 53, 60];
+            }
+            for [a, b] in crate::camera::registration::NOMINAL {
+                let (dx, dy) = ((px - w * a).abs(), (py - h * b).abs());
+                if dx.max(dy) <= 5. && dx.min(dy) < 0.85 {
+                    return [23, 25, 30];
+                }
+            }
+            if ((px - 0.4625 * w) / 15.).hypot((py - 0.41 * h) / 10.) < 1. {
+                return [15, 148, 165];
+            }
+            return [242, 242, 242];
+        }
         if self.subject == Subject::Scrap {
             let (a, b) = (x / w, y / h);
             let void = (a > 0.61 && b < 0.44)

@@ -1,4 +1,13 @@
 {
+  "cam.cross_outside": "Controlla i limiti della pagina, la selezione e la distanza dai crocini.",
+  "cam.cross_failed": "Qui manca un crocino scuro isolato.",
+  "cam.mark_bad": "Controlla ordine, scala e distanze. Usa quattro crocini asimmetrici.",
+  "cam.reset_crosses": "Azzera misure",
+  "cam.nominal": "Disegno · da sinistra e dall’alto",
+  "cam.mark_help": "Conferma le coordinate di ogni crocino e fai clic sulla croce scura nella foto. Il quarto controlla il risultato.",
+  "cam.fourth": "Verifica indipendente sul 4",
+  "cam.fit_max": "Massimo sui crocini 1–3",
+  "cam.print_cut": "Stampa e taglio",
   "launch.title": "Conta gli avvii (prova locale)",
   "launch.help": "Solo versione, senza ID. Un conteggio per avvio, non per persona. Disattiva in Generali e salva.",
   "launch.unique": "Conteggio separato delle installazioni con ID facoltativo",
