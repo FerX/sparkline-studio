@@ -31,7 +31,7 @@ impl Key {
             Self::Machine => dir.join("machine-preferences.json"),
             Self::Symbols => dir.join("symbols/libraries.sqlite"),
             Self::Font(s) => {
-                if !s.ends_with(".svg")
+                if !s.to_ascii_lowercase().ends_with(".svg")
                     || s.len() > 160
                     || s.starts_with('.')
                     || s.contains(['/', '\\', ':'])

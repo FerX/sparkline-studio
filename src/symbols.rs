@@ -9,6 +9,7 @@ mod motifs;
 pub(crate) use motifs::MOTIF_COLLECTION;
 pub mod library_operations;
 mod library_store;
+pub(crate) mod profile;
 pub mod registry;
 
 use kurbo::{Affine, BezPath, Circle, Point, Shape};
@@ -126,7 +127,7 @@ pub struct SymbolPlacementProposal {
     pub footprint_mm: [f64; 2],
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, serde::Serialize)]
 pub struct PackAdmission {
     pub prefix: String,
     pub collection: String,

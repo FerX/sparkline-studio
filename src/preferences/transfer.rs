@@ -443,3 +443,5 @@ impl Review {
 pub(crate) mod archive;
 pub(crate) mod journal;
 pub(crate) mod operations;
+pub(crate) mod merge;
+pub(crate) mod snapshot;
