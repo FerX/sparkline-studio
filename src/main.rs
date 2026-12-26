@@ -18,6 +18,7 @@ mod cad;
 pub mod calibration;
 mod calibration_integrity;
 mod calibration_processing;
+pub mod camera;
 mod carton_host;
 mod carton_presets;
 mod commands;
