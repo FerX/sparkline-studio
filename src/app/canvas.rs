@@ -706,10 +706,26 @@ impl Studio {
         }
         let band = Rect::from_two_pos(marquee.start, release);
         let crossing = release.x < marquee.start.x;
+        // Resolve membership once per marquee, preserving group_unit_in's first match.
+        let scope = self.current_group_scope();
+        let members = scope
+            .and_then(|id| self.doc.groups.iter().find(|g| g.id == id))
+            .map(|group| group.member_ids.iter().copied().collect::<BTreeSet<_>>());
+        let mut units = std::collections::BTreeMap::new();
+        for group in self
+            .doc
+            .groups
+            .iter()
+            .filter(|g| g.parent_id == scope && g.location == self.editing_location())
+        {
+            for id in &group.member_ids {
+                units.entry(*id).or_insert(group.id);
+            }
+        }
         let candidates = self
             .editable_objects()
             .filter(|object| self.doc.artwork_visible(object))
-            .filter(|object| self.object_in_group_scope(object.id))
+            .filter(|object| members.as_ref().is_none_or(|ids| ids.contains(&object.id)))
             .filter_map(|object| {
                 let bounds = match self.doc.construction_guide(object) {
                     Some(guide) => {
@@ -727,10 +743,7 @@ impl Studio {
                             self.screen([bounds.x1, bounds.y1], canvas),
                         )
                     };
-                let group_id = self
-                    .doc
-                    .group_unit_in(object.id, self.current_group_scope())
-                    .map(|group| group.id);
+                let group_id = units.get(&object.id).copied();
                 Some(MarqueeCandidate {
                     id: object.id,
                     group_id,
@@ -1030,6 +1043,11 @@ impl Studio {
                     }
                 }
                 let mut input_events = if input_owned { Vec::new() } else { raw_events };
+                if self.drawing_field_or_popup_active(ctx)
+                    || (self.drawing_session.is_some() && (self.menu_modal_open() || self.cad.quick_open()))
+                {
+                    input_events.retain(|event| !matches!(event, egui::Event::Key { key: Key::Enter | Key::C | Key::Escape, .. }));
+                }
                 let order_workspace_escape = input_events.iter().any(is_escape_press)
                     && take_deferred_workspace_escape(ctx);
                 let modifiers = ctx.input(|input| input.modifiers);
@@ -1053,7 +1071,7 @@ impl Studio {
                         pressed: false, modifiers } => Some((*pos, *modifiers)),
                     _ => None,
                 });
-                let primary_released = primary_release.is_some();
+                let mut primary_released = primary_release.is_some();
                 if self.fit {
                     let area = self.fit_area.take();
                     let bounds = if let Some(area) = area {
@@ -1160,13 +1178,37 @@ impl Studio {
                 if !input_events.is_empty() {
                     // Process ordered pointer events, including press/move/release delivered in
                     // one frame. Tool transactions must not depend on display refresh rate.
+                    // key_down reports the end of the frame. Replay Space transitions
+                    // in order so a fast press and release still belongs to the pan.
+                    let mut space = input_events.iter().find_map(|e| match e {
+                        egui::Event::Key { key: Key::Space, pressed, repeat: false, .. } => Some(!pressed),
+                        _ => None,
+                    }).unwrap_or(pan);
                     for event in input_events {
+                        match &event {
+                            egui::Event::Key { key: Key::Space, pressed, .. } => space = *pressed,
+                            egui::Event::WindowFocused(false) => {
+                                space = false;
+                                self.discard_primary_release = true;
+                            }
+                            egui::Event::PointerButton { button: PointerButton::Primary, pressed: true, .. } => {
+                                self.discard_primary_release = false;
+                            }
+                            _ => {}
+                        }
+                        let pan = self.tool == Tool::Pan || space;
                         let escape = is_escape_press(&event);
                         if ends_escape_press(&event) {
                             self.transform_escape_held = false;
                         }
                         if matches!(&event, egui::Event::WindowFocused(false) | egui::Event::PointerGone) {
                             if let Some(conic)=&mut self.conic {conic.clear_pointer();}
+                        }
+                        if matches!(&event, egui::Event::WindowFocused(false)) {
+                            primary_released = false;
+                            if let Some(session) = &mut self.drawing_session {
+                                session.cancel_pending_press();
+                            }
                         }
                         if escape || matches!(&event, egui::Event::WindowFocused(false)) {
                             self.cancel_drag();
@@ -1336,6 +1378,9 @@ impl Studio {
                                 if button == PointerButton::Middle
                                     || (button == PointerButton::Primary && pan)
                                 {
+                                    if button == PointerButton::Primary {
+                                        self.discard_primary_release = true;
+                                    }
                                     self.pan_last = Some(pos);
                                 } else if button == PointerButton::Primary && self.tool == Tool::Cad {
                                     if handle_point_in_canvas(pos) {
@@ -1558,6 +1603,12 @@ impl Studio {
                                 ..
                             } => {
                                 if button == PointerButton::Primary {
+                                    // The press owns its release even if Space was released first.
+                                    if std::mem::take(&mut self.discard_primary_release) {
+                                        self.pan_last = None;
+                                        primary_released = false;
+                                        continue;
+                                    }
                                     if self.finish_marquee(ctx, rect, pos, response.hovered()) {
                                         self.pan_last = None;
                                         continue;
@@ -1674,7 +1725,7 @@ impl Studio {
                         let is_bezier = kind == DrawingKind::BezierPath;
                         let double_click = response.double_clicked_by(PointerButton::Primary);
                         let click = response.clicked_by(PointerButton::Primary);
-                        if primary_released && !self.radial_shape_tool() && (double_click || (click && !is_bezier)) {
+                        if primary_released && !pan && !self.radial_shape_tool() && (double_click || (click && !is_bezier)) {
                             if let Some((pos, release_modifiers)) = primary_release {
                                 let modifiers = DrawingModifiers { shift: release_modifiers.shift };
                                 let raw = self.world(pos, rect);
@@ -4179,6 +4230,58 @@ mod minimum_stroke_preference_tests {
 #[cfg(test)]
 mod empty_selection_marquee_input_tests {
     use super::*;
+
+    #[test]
+    fn fluid842_marquee_respects_nested_scope_and_first_matching_unit() {
+        let ctx = egui::Context::default();
+        let mut app = Studio::initialize(&ctx, false, None);
+        let _ = ctx.run(
+            egui::RawInput {
+                focused: true,
+                ..Default::default()
+            },
+            |_| {},
+        );
+        assert!(ctx.input(|input| input.focused));
+        let ids: Vec<_> = (0..4)
+            .map(|i| {
+                app.doc.add(
+                    "Tile",
+                    Geometry::Rectangle,
+                    [20. + 10. * i as f64, 20.],
+                    [4., 4.],
+                )
+            })
+            .collect();
+        let loc = app.editing_location();
+        let root = app.doc.create_group(loc, "Outer", &ids[..3]).unwrap();
+        app.doc
+            .create_subgroup(loc, "Inner", &ids[..2], Some(root))
+            .unwrap();
+        let original = app.doc.clone();
+        let canvas = Rect::from_min_size(Pos2::ZERO, Vec2::new(800., 600.));
+        app.zoom = 2.;
+        let start = app.screen([18., 18.], canvas);
+        let end = app.screen([35., 26.], canvas);
+        for (scope, expected) in [(None, 0), (Some(root), 2)] {
+            app.group_scope = scope;
+            set_marquee_state(
+                &ctx,
+                MarqueeState {
+                    start,
+                    current: start,
+                    base: BTreeSet::new(),
+                    additive: false,
+                    revision: app.revision,
+                    page_id: app.doc.active_page,
+                },
+            );
+            assert!(app.finish_marquee(&ctx, canvas, end, true));
+            assert_eq!(app.selection, ids[..expected].iter().copied().collect());
+        }
+        assert_eq!(app.doc, original);
+        assert!(app.history.undo.is_empty());
+    }
 
     #[test]
     fn first_containment_drag_from_empty_selection_selects_without_geometry_or_history_change() {

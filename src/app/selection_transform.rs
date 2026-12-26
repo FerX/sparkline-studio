@@ -300,20 +300,25 @@ impl Studio {
         self.content_placement.is_none() && self.canvas_commands_idle(document_idle)
     }
 
+    pub(super) fn construction_in_progress(&self) -> bool {
+        self.conic_input_in_progress()
+            || (self.tool == Tool::Cad
+                && (self.cad.reference().is_some() || self.cad.snap_locked()))
+            || self.drawing_session.as_ref().is_some_and(|session| {
+                session.is_active()
+                    && (session.source_point_count() != 0
+                        || session.is_dragging_handle()
+                        || session.is_dragging_radial())
+            })
+    }
+
     pub(super) fn canvas_commands_idle(&self, document_idle: bool) -> bool {
-        let drawing_in_progress = self.drawing_session.as_ref().is_some_and(|session| {
-            session.is_active()
-                && (session.source_point_count() != 0
-                    || session.is_dragging_handle()
-                    || session.is_dragging_radial())
-        });
         document_idle
             && self.document_editors_idle()
             && self.arrangement_job.is_none()
             && !self.laser_targeting_active()
             && self.pan_last.is_none()
-            && !self.conic_input_in_progress()
-            && !drawing_in_progress
+            && !self.construction_in_progress()
     }
 
     pub(super) fn editing_owner_visible(&self) -> bool {

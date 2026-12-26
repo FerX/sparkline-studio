@@ -314,6 +314,7 @@ pub(crate) struct Studio {
     primitive_drag: Option<primitive_drawing::Draft>,
     rectangle_input: Option<primitive_drawing::RectangleInput>,
     pan_last: Option<Pos2>,
+    discard_primary_release: bool,
     textures: ArtworkTextures,
     engraving_areas: canvas::EngravingAreas,
     sheet_patterns: pattern_view::SheetCache,
@@ -587,6 +588,7 @@ impl Studio {
             primitive_drag: None,
             rectangle_input: None,
             pan_last: None,
+            discard_primary_release: false,
             textures: HashMap::new(),
             engraving_areas: Default::default(),
             sheet_patterns: Default::default(),
@@ -1729,6 +1731,14 @@ impl Studio {
             self.resolve_smooth_curve_review(true);
         }
     }
+    fn drawing_field_or_popup_active(&self, ctx: &egui::Context) -> bool {
+        self.drawing_session.is_some()
+            && (ctx.memory(|m| m.any_popup_open())
+                || ctx
+                    .memory(|m| m.focused())
+                    .is_some_and(|id| egui::text_edit::TextEditState::load(ctx, id).is_some()))
+    }
+
     fn shortcuts(&mut self, ctx: &egui::Context) {
         if Self::toolbar_overflow_owns_keyboard(ctx) {
             return;
@@ -1823,6 +1833,10 @@ impl Studio {
             return;
         }
         if self.menu_modal_open() {
+            return;
+        }
+        if self.drawing_field_or_popup_active(ctx) {
+            form_controls::close_popup_on_escape(ctx);
             return;
         }
         let (escape_pressed, primary_pressed) = ctx.input(|input| {
@@ -1934,7 +1948,19 @@ impl Studio {
         } else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, Key::D)) {
             self.dispatch_menu(ctx, Action::Duplicate);
         }
-        if ctx.input(|i| i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace)) {
+        if Self::plain_key_pressed(ctx, Key::Backspace) && self.construction_in_progress() {
+            if let Some(session) = self.drawing_session.as_mut() {
+                if session.replace_object_id().is_none()
+                    && !session.is_dragging_handle()
+                    && !session.is_dragging_radial()
+                    && session.remove_last_source_point().is_ok()
+                {
+                    self.snap_feedback = None;
+                }
+            }
+        } else if Self::plain_key_pressed(ctx, Key::Delete)
+            || Self::plain_key_pressed(ctx, Key::Backspace)
+        {
             self.dispatch_menu(ctx, Action::Delete);
         }
         if self.tool_switch_available(ctx) {

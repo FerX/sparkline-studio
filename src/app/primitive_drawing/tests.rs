@@ -321,3 +321,203 @@ fn rectangle_by_center_uses_independent_dimensions_and_one_undo() {
     app.undo_action();
     assert_eq!(app.doc, before);
 }
+
+#[test]
+fn fluid842_pan_owns_the_release() {
+    use crate::drawing::DrawingKind;
+    for test in [
+        "click",
+        "space-click",
+        "space-drag",
+        "early-release",
+        "single-frame",
+        "lost-focus",
+        "middle",
+    ] {
+        let (mut app, ctx, rect) = fixture(Tool::Select, 8.);
+        app.start_drawing(DrawingKind::Line);
+        let before = app.doc.objects.len();
+        let start = app.screen([20., 20.], rect);
+        let end = app.screen([40., 40.], rect);
+        let key = |pressed| Event::Key {
+            key: Key::Space,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        };
+        frame(
+            &mut app,
+            &ctx,
+            vec![
+                Event::PointerMoved(start),
+                button(start, true, Modifiers::NONE),
+            ],
+        );
+        frame(&mut app, &ctx, vec![button(start, false, Modifiers::NONE)]);
+        let first = app.drawing_session.as_ref().map(|s| s.source_point_count());
+        assert_eq!(first, Some(1));
+        if test == "single-frame" {
+            frame(
+                &mut app,
+                &ctx,
+                vec![
+                    Event::PointerMoved(end),
+                    key(true),
+                    button(end, true, Modifiers::NONE),
+                    key(false),
+                    button(end, false, Modifiers::NONE),
+                ],
+            );
+        } else if test == "middle" {
+            let middle = |pressed| Event::PointerButton {
+                pos: end,
+                button: PointerButton::Middle,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+            frame(
+                &mut app,
+                &ctx,
+                vec![Event::PointerMoved(end), middle(true), middle(false)],
+            );
+        } else {
+            if test != "click" {
+                frame(&mut app, &ctx, vec![key(true)]);
+            }
+            frame(
+                &mut app,
+                &ctx,
+                vec![Event::PointerMoved(end), button(end, true, Modifiers::NONE)],
+            );
+            if test == "lost-focus" {
+                frame(
+                    &mut app,
+                    &ctx,
+                    vec![Event::WindowFocused(false), key(false)],
+                );
+                frame(&mut app, &ctx, vec![Event::WindowFocused(true)]);
+            }
+            if test == "early-release" {
+                frame(&mut app, &ctx, vec![key(false)]);
+            }
+            let pos = if test == "space-drag" {
+                end + Vec2::new(10., 10.)
+            } else {
+                end
+            };
+            frame(&mut app, &ctx, vec![Event::PointerMoved(pos)]);
+            frame(&mut app, &ctx, vec![button(pos, false, Modifiers::NONE)]);
+            frame(&mut app, &ctx, vec![key(false)]);
+        }
+        let draw = test == "click";
+        assert_eq!(app.doc.objects.len(), before + usize::from(draw), "{test}");
+        assert_eq!(
+            app.drawing_session.as_ref().unwrap().source_point_count(),
+            usize::from(!draw)
+        );
+        assert_eq!(app.history.undo.len(), usize::from(draw));
+
+        if !draw {
+            let next = app.screen([50., 45.], rect);
+            frame(
+                &mut app,
+                &ctx,
+                vec![
+                    Event::PointerMoved(next),
+                    button(next, true, Modifiers::NONE),
+                ],
+            );
+            frame(&mut app, &ctx, vec![button(next, false, Modifiers::NONE)]);
+            assert_eq!(app.doc.objects.len(), before + 1, "{test}");
+            assert_eq!(app.history.undo.len(), 1);
+        }
+    }
+}
+
+#[test]
+fn fluid842_modal_owns_keys_and_a_different_tool_discards_only_the_draft() {
+    use crate::drawing::{DrawingEvent, DrawingKind, DrawingModifiers};
+    for key in [Key::C, Key::Enter, Key::Escape] {
+        let (mut app, ctx, _) = fixture(Tool::Select, 8.);
+        let original = app.doc.clone();
+        app.start_drawing(DrawingKind::Polyline);
+        for world in [
+            Point::new(20., 20.),
+            Point::new(40., 20.),
+            Point::new(40., 40.),
+        ] {
+            app.drawing_event(DrawingEvent::Click {
+                world,
+                modifiers: DrawingModifiers::default(),
+            });
+        }
+        app.about_open = true;
+        frame(
+            &mut app,
+            &ctx,
+            vec![Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            }],
+        );
+        assert_eq!(
+            app.drawing_session.as_ref().unwrap().source_point_count(),
+            3
+        );
+        app.about_open = false;
+        for tool in [Tool::Rectangle, Tool::Circle, Tool::Select] {
+            app.activate_tool(tool);
+            assert_eq!(app.tool, tool);
+            assert!(app.drawing_session.is_none());
+        }
+        assert_eq!(app.doc, original);
+        assert!(app.history.undo.is_empty());
+    }
+}
+
+#[test]
+fn fluid842_focus_loss_discards_pending_handles_and_radial_drags() {
+    use crate::drawing::DrawingKind;
+    for kind in [
+        DrawingKind::BezierPath,
+        DrawingKind::Star {
+            tips: 5,
+            inner_ratio: 0.5,
+        },
+    ] {
+        let (mut app, ctx, rect) = fixture(Tool::Select, 8.);
+        app.start_drawing(kind);
+        let original = app.doc.clone();
+        let start = app.screen([20., 20.], rect);
+        let end = app.screen([40., 40.], rect);
+        frame(
+            &mut app,
+            &ctx,
+            vec![
+                Event::PointerMoved(start),
+                button(start, true, Modifiers::NONE),
+            ],
+        );
+        let session = app.drawing_session.as_ref().unwrap();
+        assert!(session.is_dragging_handle() || session.is_dragging_radial());
+        frame(&mut app, &ctx, vec![Event::WindowFocused(false)]);
+        frame(
+            &mut app,
+            &ctx,
+            vec![
+                Event::WindowFocused(true),
+                Event::PointerMoved(end),
+                button(end, false, Modifiers::NONE),
+            ],
+        );
+        let session = app.drawing_session.as_ref().unwrap();
+        assert!(!session.is_dragging_handle() && !session.is_dragging_radial());
+        assert_eq!(session.source_point_count(), 0);
+        assert_eq!(app.doc, original);
+        assert!(app.history.undo.is_empty());
+    }
+}

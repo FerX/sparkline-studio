@@ -45,6 +45,9 @@ impl Studio {
         if self.reject_pending_node_job() {
             return;
         }
+        if self.conic_mode() == Some(mode) && self.conic_input_in_progress() {
+            return;
+        }
         self.activate_tool(match mode {
             Mode::CircleThreePoints => Tool::Circle,
             Mode::EllipseCenterAxes => Tool::Ellipse,

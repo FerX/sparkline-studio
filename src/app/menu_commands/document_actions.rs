@@ -370,8 +370,9 @@ impl Studio {
         document: bool,
         ids: &[u64],
     ) -> DocumentActions {
-        let history = document || self.node_history_admitted(ctx);
-        let selection = document && !ids.is_empty();
+        let editable = document && !self.construction_in_progress();
+        let history = editable || self.node_history_admitted(ctx);
+        let selection = editable && !ids.is_empty();
         let select_tool = self.tool == Tool::Select;
         let copy = selection
             && select_tool
@@ -383,7 +384,7 @@ impl Studio {
             document,
             editor_input: self.editor_input_for(ctx, document),
             selection,
-            artwork: document
+            artwork: editable
                 && self
                     .editable_objects()
                     .any(|object| self.doc.artwork_visible(object)),

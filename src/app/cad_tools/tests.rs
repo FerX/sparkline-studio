@@ -281,3 +281,19 @@ fn command_prefix_selects_the_correct_left_rail_for_every_variant() {
     assert_eq!(a.doc, original);
     assert!(a.history.undo.is_empty());
 }
+
+#[test]
+fn fluid842_quick_reselection_keeps_cad_pick_and_closes_menu() {
+    let ctx = egui::Context::default();
+    let mut a = Studio::initialize(&ctx, false, None);
+    a.activate_cad(Through);
+    a.cad_step(at(12., 16.), true).unwrap();
+    assert!(key(&ctx, &mut a, Key::G));
+    assert!(key(&ctx, &mut a, info(Through).1));
+    assert!(a.cad.quick.is_none());
+    assert_eq!(a.cad.reference(), Some(Point::new(12., 16.)));
+    assert!(a.construction_in_progress());
+    a.activate_cad(Radius);
+    assert!(a.cad.reference().is_none());
+    assert!(a.history.undo.is_empty());
+}

@@ -738,12 +738,36 @@ enum SamePathContacts<'a> {
     Admitted(Option<&'a mut ContourSets>),
 }
 
+// Keep source order so the first reported contact stays deterministic. Only
+// reject complete blocks whose bounding boxes cannot touch within tolerance.
+const EDGE_BLOCK: usize = 16;
+
+fn segment_blocks(
+    segments: &[Segment],
+    cancel: &AtomicBool,
+) -> Result<Vec<kurbo::Rect>, FillError> {
+    let mut bounds = Vec::with_capacity(segments.len().div_ceil(EDGE_BLOCK));
+    for chunk in segments.chunks(EDGE_BLOCK) {
+        checkpoint(cancel)?;
+        let first = chunk[0];
+        let mut rect = kurbo::Rect::from_points(first.a, first.b);
+        for edge in &chunk[1..] {
+            rect = rect.union_pt(edge.a).union_pt(edge.b);
+        }
+        bounds.push(rect);
+    }
+    Ok(bounds)
+}
+
 fn validate_topology(
     segments: &[Segment],
     tolerance: f64,
     mut same_path: SamePathContacts<'_>,
     cancel: &AtomicBool,
 ) -> Result<(), FillError> {
+    let scan = matches!(same_path, SamePathContacts::Admitted(_));
+    let blocks = segment_blocks(segments, cancel)?;
+    let mut visits = 0usize;
     let mut comparisons = 0usize;
     for (left_index, left) in segments.iter().enumerate() {
         checkpoint(cancel)?;
@@ -755,39 +779,66 @@ fn validate_topology(
             }
             _ => left_index + 1,
         };
-        for right in &segments[first..] {
-            if left.contour == right.contour {
-                match same_path {
-                    SamePathContacts::Refused if !adjacent(left, right) => {}
-                    _ => continue,
-                }
-            } else if left.path == right.path {
-                if let SamePathContacts::Admitted(Some(sets)) = &mut same_path {
-                    if sets.find(left.contour) == sets.find(right.contour) {
-                        continue;
-                    }
-                }
+        let range =
+            kurbo::Rect::from_points(left.a, left.b).inflate(2. * tolerance, 2. * tolerance);
+        for (index, bounds) in blocks.iter().enumerate().skip(first / EDGE_BLOCK) {
+            visits += 1;
+            if visits.is_multiple_of(1024) {
+                checkpoint(cancel)?;
             }
-            comparisons += 1;
-            if comparisons > MAX_TOPOLOGY_COMPARISONS {
-                return Err(FillError::WorkLimit(format!(
-                    "Fill topology exceeds {MAX_TOPOLOGY_COMPARISONS} edge comparisons"
-                )));
+            if visits > MAX_TOPOLOGY_COMPARISONS {
+                return Err(FillError::WorkLimit(
+                    "Fill topology exceeds the edge block budget".into(),
+                ));
             }
-            if segment_contact(*left, *right, tolerance) == SegmentContact::None {
+            let start = index * EDGE_BLOCK;
+            let candidate = start.max(first);
+            // Preserve the work budget for merging contours of a compound
+            // object. Segments from subsequent paths are contiguous.
+            if scan
+                && candidate < segments.len()
+                && segments[candidate].path != left.path
+                && (range.x1 < bounds.x0
+                    || range.y1 < bounds.y0
+                    || range.x0 > bounds.x1
+                    || range.y0 > bounds.y1)
+            {
                 continue;
             }
-            match &mut same_path {
-                SamePathContacts::Admitted(Some(sets)) if left.path == right.path => {
-                    sets.union(left.contour, right.contour);
+            for right in &segments[candidate..(start + EDGE_BLOCK).min(segments.len())] {
+                if left.contour == right.contour {
+                    match same_path {
+                        SamePathContacts::Refused if !adjacent(left, right) => {}
+                        _ => continue,
+                    }
+                } else if left.path == right.path {
+                    if let SamePathContacts::Admitted(Some(sets)) = &mut same_path {
+                        if sets.find(left.contour) == sets.find(right.contour) {
+                            continue;
+                        }
+                    }
                 }
-                _ => {
-                    return Err(FillError::TopologyContact {
-                        left: left.contour,
-                        right: right.contour,
-                        left_path: left.path,
-                        right_path: right.path,
-                    });
+                comparisons += 1;
+                if comparisons > MAX_TOPOLOGY_COMPARISONS {
+                    return Err(FillError::WorkLimit(format!(
+                        "Fill topology exceeds {MAX_TOPOLOGY_COMPARISONS} edge comparisons"
+                    )));
+                }
+                if segment_contact(*left, *right, tolerance) == SegmentContact::None {
+                    continue;
+                }
+                match &mut same_path {
+                    SamePathContacts::Admitted(Some(sets)) if left.path == right.path => {
+                        sets.union(left.contour, right.contour);
+                    }
+                    _ => {
+                        return Err(FillError::TopologyContact {
+                            left: left.contour,
+                            right: right.contour,
+                            left_path: left.path,
+                            right_path: right.path,
+                        });
+                    }
                 }
             }
         }
@@ -1102,6 +1153,49 @@ mod tests {
     use super::*;
     use crate::geometry::Geometry;
     use crate::placement::AffinePlacement;
+
+    #[test]
+    fn fluid842_sparse_paths_and_late_contact() {
+        let mut paths: Vec<_> = (0..1000)
+            .map(|i| {
+                let x = (i % 40) as f64 * 3.;
+                let y = (i / 40) as f64 * 3.;
+                rectangle(x, y, x + 2., y + 2., true)
+            })
+            .collect();
+        let make = |paths: &[BezPath]| {
+            generate(
+                paths,
+                &FillSettings::default(),
+                0.01,
+                &AtomicBool::new(false),
+            )
+        };
+        let proposal = make(&paths).unwrap();
+        assert_eq!(proposal.regions.len(), 1);
+        paths.push(rectangle(119.005, 72., 121., 74., true));
+        assert!(matches!(
+            make(&paths),
+            Err(FillError::TopologyContact { .. })
+        ));
+    }
+
+    #[test]
+    fn fluid842_overlapping_blocks_still_enforce_the_exact_work_budget() {
+        // Alternate opposite corners so no full block can be culled.
+        let paths: Vec<_> = (0..1000)
+            .map(|i| {
+                let x = if i % 2 == 0 {
+                    1000. - i as f64
+                } else {
+                    1000. + i as f64
+                };
+                rectangle(x, 0., x + 0.5, 1., true)
+            })
+            .collect();
+        assert!(matches!(generate(&paths, &FillSettings::default(), 0.01,
+            &AtomicBool::new(false)), Err(FillError::WorkLimit(message)) if message.contains("edge comparisons")));
+    }
 
     fn rectangle(x0: f64, y0: f64, x1: f64, y1: f64, clockwise: bool) -> BezPath {
         let mut path = BezPath::new();

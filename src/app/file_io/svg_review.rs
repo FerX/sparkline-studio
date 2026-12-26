@@ -28,8 +28,17 @@ impl Studio {
                 let unassigned = localization::text(ctx, "svg_import.unassigned");
                 let target_layer = localization::text(ctx, "svg_import.target_layer");
                 let document = &review.prepared.document;
+                let many = review.prepared.svg_colors.len() > 1;
+                if many {
+                    bulk_destination(ui, document, &mut review.prepared.svg_colors, &unassigned);
+                    ui.separator();
+                }
                 egui::ScrollArea::vertical()
-                    .max_height((ctx.screen_rect().height() * 0.55).min(350.))
+                    .max_height(
+                        (ctx.screen_rect().height() * 0.55).min(350.).min(
+                            (ctx.screen_rect().height() - ui.min_rect().height() - 112.).max(60.),
+                        ),
+                    )
                     .show(ui, |ui| {
                         egui::Grid::new("svg-color-mapping")
                             .striped(true)
@@ -44,6 +53,7 @@ impl Studio {
                                         mapping,
                                         &unassigned,
                                         &target_layer,
+                                        many,
                                     );
                                     ui.end_row();
                                 }
@@ -84,6 +94,7 @@ fn color_mapping_row(
     mapping: &mut ColorMapping,
     unassigned: &str,
     target_layer: &str,
+    many: bool,
 ) {
     let [r, g, b] = mapping.color;
     let color = format!("#{r:02X}{g:02X}{b:02X}");
@@ -96,28 +107,118 @@ fn color_mapping_row(
             ui.visuals().widgets.inactive.fg_stroke,
             egui::StrokeKind::Inside,
         );
-        ui.label(format!("{color} ({})", mapping.objects.len()));
+        let caption = format!("{color} ({})", mapping.objects.len());
+        if many {
+            ui.checkbox(&mut mapping.checked, caption);
+        } else {
+            ui.label(caption);
+        }
     });
-    let selected = match mapping.destination {
+    destination_combo(
+        ui,
+        document,
+        mapping.color,
+        &format!("{target_layer} · {color}"),
+        unassigned,
+        &mut mapping.destination,
+        None,
+    );
+}
+
+fn bulk_destination(
+    ui: &mut egui::Ui,
+    document: &Document,
+    rows: &mut [ColorMapping],
+    unassigned: &str,
+) {
+    let ctx = ui.ctx().clone();
+    let mut all = rows.iter().all(|r| r.checked);
+    let partial = !all && rows.iter().any(|r| r.checked);
+    let (count, objects, pages) = ui
+        .horizontal(|ui| {
+            if ui
+                .add(
+                    egui::Checkbox::new(
+                        &mut all,
+                        localization::text(&ctx, "svg_import.select_all"),
+                    )
+                    .indeterminate(partial),
+                )
+                .changed()
+            {
+                for row in rows.iter_mut() {
+                    row.checked = all;
+                }
+            }
+            let selected = rows.iter().filter(|r| r.checked);
+            let count = selected.clone().count();
+            let objects: usize = selected.clone().map(|r| r.objects.len()).sum();
+            let pages = selected
+                .flat_map(|r| r.pages.iter())
+                .collect::<BTreeSet<_>>()
+                .len();
+            let caption = localization::text(&ctx, "svg_import.assign_selected");
+            let mut destination = None;
+            let picked = ui
+                .add_enabled_ui(count > 0, |ui| {
+                    destination_combo(
+                        ui,
+                        document,
+                        "svg-bulk",
+                        &caption,
+                        unassigned,
+                        &mut destination,
+                        Some(&caption),
+                    )
+                })
+                .inner;
+            if picked {
+                for row in rows.iter_mut().filter(|r| r.checked) {
+                    row.destination = destination;
+                }
+            }
+            (count, objects, pages)
+        })
+        .inner;
+    ui.weak(localization::text_with(
+        &ctx,
+        "svg_import.selection_counts",
+        &[
+            ("count", count.to_string()),
+            ("objects", objects.to_string()),
+            ("pages", pages.to_string()),
+        ],
+    ));
+}
+
+fn destination_combo(
+    ui: &mut egui::Ui,
+    document: &Document,
+    id: impl std::hash::Hash,
+    name: &str,
+    unassigned: &str,
+    value: &mut Option<Destination>,
+    prompt: Option<&str>,
+) -> bool {
+    let selected = match *value {
         Some(Destination::Existing(id)) => document
             .layer(id)
             .map_or_else(String::new, |layer| layer.name.clone()),
         Some(Destination::Palette(key)) => new_palette_name(ui.ctx(), key),
         None => unassigned.to_owned(),
     };
-    let selector = egui::ComboBox::from_id_salt(mapping.color)
+    let selected = prompt.unwrap_or(&selected);
+    let selector = egui::ComboBox::from_id_salt(id)
         .width(195.)
         .height(230.)
         .truncate()
-        .selected_text(&selected)
+        .selected_text(selected)
         .show_ui(ui, |ui| {
-            let mut chosen = ui
-                .selectable_value(&mut mapping.destination, None, unassigned)
-                .clicked();
+            let mut chosen = ui.selectable_value(value, None, unassigned).clicked();
             for layer in document.active_job_layers() {
                 chosen |= destination_option(
                     ui,
-                    mapping,
+                    value,
                     Destination::Existing(layer.id),
                     layer.color,
                     &layer.name,
@@ -132,7 +233,7 @@ fn color_mapping_row(
                 {
                     chosen |= destination_option(
                         ui,
-                        mapping,
+                        value,
                         Destination::Palette(key),
                         key.display_rgb(),
                         &new_palette_name(ui.ctx(), key),
@@ -141,11 +242,9 @@ fn color_mapping_row(
             }
             chosen
         });
-    crate::app::form_controls::finish_named_combo_choice(
-        selector,
-        &format!("{target_layer} · {color}"),
-        &selected,
-    );
+    let picked = selector.inner == Some(true);
+    crate::app::form_controls::finish_named_combo_choice(selector, name, selected);
+    picked
 }
 
 fn new_palette_name(ctx: &egui::Context, key: PaletteKey) -> String {
@@ -159,14 +258,14 @@ fn new_palette_name(ctx: &egui::Context, key: PaletteKey) -> String {
 
 fn destination_option(
     ui: &mut egui::Ui,
-    mapping: &mut ColorMapping,
+    value: &mut Option<Destination>,
     destination: Destination,
     [r, g, b]: [u8; 3],
     name: &str,
 ) -> bool {
     ui.horizontal(|ui| {
         ui.colored_label(egui::Color32::from_rgb(r, g, b), "●");
-        ui.selectable_value(&mut mapping.destination, Some(destination), name)
+        ui.selectable_value(value, Some(destination), name)
             .clicked()
     })
     .inner

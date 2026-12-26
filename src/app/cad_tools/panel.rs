@@ -137,7 +137,7 @@ impl Studio {
                 });
             });
         if let Some(mode) = selected {
-            self.activate_cad(mode)
+            self.choose_cad_mode(mode)
         } else if area.response.clicked_elsewhere() {
             self.cad.quick = None
         }

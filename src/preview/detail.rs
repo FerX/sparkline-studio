@@ -537,7 +537,8 @@ pub fn render_with_retained(
         return Err("Cancelled".into());
     }
     projection_work_bytes(plan, view, retained_bytes)?;
-    let parallel = plan.count >= 1_000_000
+    // Above twice the retained path budget a full view often restarts in two passes.
+    let parallel = plan.count >= 2 * MAX_DEFERRED_SEGMENTS
         && u64::from(view.size[0]) * u64::from(view.size[1]) >= 262_144
         && std::thread::available_parallelism().is_ok_and(|n| n.get() >= 2);
     let pixmap = if parallel {

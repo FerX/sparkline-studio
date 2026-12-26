@@ -508,7 +508,17 @@ impl DrawingSession {
                 actual: 0,
             });
         }
+        self.cursor = None;
         Ok(())
+    }
+
+    pub fn cancel_pending_press(&mut self) {
+        self.pending_bezier = None;
+        // A radial press immediately inserts the temporary center.
+        if self.pending_radial.take().is_some() {
+            self.points.clear();
+        }
+        self.cursor = None;
     }
 
     pub fn kind(&self) -> DrawingKind {

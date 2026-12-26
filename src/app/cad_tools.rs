@@ -119,6 +119,9 @@ fn explanation(error: Error) -> &'static str {
 }
 
 impl State {
+    pub(super) fn quick_open(&self) -> bool {
+        self.quick.is_some()
+    }
     pub(super) fn cancel(&mut self) {
         self.line_count = None;
         self.joinery.clear();
@@ -188,6 +191,18 @@ impl State {
 }
 
 impl Studio {
+    fn choose_cad_mode(&mut self, mode: Mode) {
+        if self.tool == Tool::Cad
+            && self.cad.mode == mode
+            && (self.cad.reference().is_some() || self.cad.snap_locked())
+        {
+            self.cad.quick = None;
+            self.contextual_family = Some(contextual_rail::Family::from_cad(mode));
+            return;
+        }
+        self.activate_cad(mode);
+    }
+
     pub(super) fn activate_cad(&mut self, mode: Mode) {
         if self.tool != Tool::Cad {
             self.activate_tool(Tool::Cad)
@@ -266,7 +281,7 @@ impl Studio {
                     .iter()
                     .find(|&&mode| Self::plain_key_pressed(ctx, info(mode).1))
                 {
-                    self.activate_cad(mode);
+                    self.choose_cad_mode(mode);
                     break;
                 }
             }

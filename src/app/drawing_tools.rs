@@ -51,6 +51,15 @@ impl Studio {
         if self.reject_pending_node_job() {
             return;
         }
+        if self.tool == Tool::Drawing(kind)
+            && self
+                .drawing_session
+                .as_ref()
+                .is_some_and(|session| session.is_active() && session.kind() == kind)
+        {
+            self.contextual_family = contextual_rail::Family::for_tool(self.tool);
+            return;
+        }
         // Keep tool/editor exclusivity in one place so newly introduced editors
         // cannot remain active merely because this list was not updated.
         self.activate_tool(Tool::Drawing(kind));

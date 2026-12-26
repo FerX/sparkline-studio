@@ -481,3 +481,49 @@ fn import_progress_and_omission_review_expose_only_the_active_dialog() {
     frame(&ctx, &mut app, vec![click(cancel)]);
     assert_cancelled(&ctx, &mut app, &before);
 }
+
+#[test]
+fn fluid842_svg_bulk_applies_only_to_checked_colors_across_pages() {
+    let (ctx, mut app) = studio();
+    app.doc.layers[0].name = "Batch target".into();
+    let before = app.doc.clone();
+    let temp = tempfile::tempdir().unwrap();
+    let files=["one.svg","two.svg"].map(|name|{
+        let file=temp.path().join(name);
+        std::fs::write(&file,br##"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="20mm" viewBox="0 0 40 20"><rect width="10" height="10" fill="#2266AA"/><rect x="20" width="10" height="10" fill="#CC4422"/></svg>"##).unwrap();
+        (file,true)
+    });
+    let prepared = prepare_import_batch(
+        before.clone(),
+        &files,
+        &AtomicBool::new(false),
+        &AtomicU8::new(0),
+    )
+    .unwrap();
+    assert!(prepared
+        .svg_colors
+        .iter()
+        .all(|row| row.pages.len() == 2 && !row.checked));
+    review(&mut app, prepared);
+    frame(&ctx, &mut app, vec![]);
+    let mut activate = |name: &str, role: Role| {
+        let tree = frame(&ctx, &mut app, vec![]);
+        let (id, _) = control(&tree, dialog(&tree, "Assign SVG colors"), name, role);
+        frame(&ctx, &mut app, vec![click(id)]);
+    };
+    activate("All colors", Role::CheckBox);
+    activate("Assign to selected", Role::ComboBox);
+    activate("Batch target", Role::Button);
+    activate("#2266AA (2)", Role::CheckBox);
+    activate("Assign to selected", Role::ComboBox);
+    activate("Unassigned", Role::Button);
+    let rows = &app.import_review.as_ref().unwrap().prepared.svg_colors;
+    assert_eq!(
+        rows[0].destination,
+        Some(svg_colors::Destination::Existing(before.layers[0].id))
+    );
+    assert_eq!(rows[1].destination, None);
+    assert_eq!(app.doc, before);
+    frame(&ctx, &mut app, vec![escape()]);
+    assert_cancelled(&ctx, &mut app, &before);
+}

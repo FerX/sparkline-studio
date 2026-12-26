@@ -16,12 +16,14 @@ pub(super) enum Destination {
 #[derive(Debug)]
 pub(super) struct ColorMapping {
     pub(super) color: [u8; 3],
+    pub(super) checked: bool,
+    pub(super) pages: std::collections::BTreeSet<crate::document::PageId>,
     pub(super) objects: Vec<u64>,
     pub(super) destination: Option<Destination>,
 }
 
 pub(super) fn collect_colors(document: &Document, first_id: u64) -> Vec<ColorMapping> {
-    let mut groups = BTreeMap::<_, Vec<_>>::new();
+    let mut groups = BTreeMap::new();
     for object in &document.objects {
         if object.id >= first_id
             && !matches!(object.geometry, crate::document::Geometry::Image { .. })
@@ -30,17 +32,20 @@ pub(super) fn collect_colors(document: &Document, first_id: u64) -> Vec<ColorMap
                 .as_ref()
                 .is_some_and(|source| source.format == ImportedFormat::Svg)
         {
-            groups.entry(object.color).or_default().push(object.id);
+            let row = groups.entry(object.color).or_insert_with(|| ColorMapping {
+                color: object.color,
+                checked: false,
+                pages: Default::default(),
+                objects: Vec::new(),
+                destination: None,
+            });
+            row.objects.push(object.id);
+            if let crate::document::ArtworkLocation::Page(page) = object.location {
+                row.pages.insert(page);
+            }
         }
     }
-    groups
-        .into_iter()
-        .map(|(color, objects)| ColorMapping {
-            color,
-            objects,
-            destination: None,
-        })
-        .collect()
+    groups.into_values().collect()
 }
 
 pub(super) fn apply_colors(

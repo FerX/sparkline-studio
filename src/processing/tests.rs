@@ -3264,3 +3264,37 @@ fn motif815_zero_gap_reads_old_tiles_and_invalid_gaps_fail_validation() {
         assert!(settings.validate().is_err());
     }
 }
+
+#[test]
+fn fluid842_automatic_scan_plans_a_thousand_disjoint_rectangles() {
+    let mut doc = Document::default();
+    update_layer(&mut doc, 0, |s| {
+        s.set_mode(LayerMode::Fill).unwrap();
+        s.fill.method = FillMethod::Scan;
+        s.fill.spacing_mm = 0.1;
+    });
+    for i in 0..1000 {
+        doc.add(
+            "Tile",
+            Geometry::Rectangle,
+            [10. + 3. * (i % 40) as f64, 10. + 3. * (i / 40) as f64],
+            [2., 2.],
+        );
+    }
+    let before = doc.clone();
+    let plan = prepare_with_optimization(
+        &doc,
+        path_optimization::OptimizationSettings {
+            enabled: false,
+            ..Default::default()
+        },
+        &AtomicBool::new(false),
+        |_, _| {},
+    )
+    .unwrap();
+    let marks = (0..plan.count)
+        .filter(|&i| plan.motion(i).unwrap().power > 0)
+        .count();
+    assert_eq!(marks, 20000);
+    assert_eq!(doc, before);
+}

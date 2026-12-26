@@ -120,3 +120,18 @@ fn established_point_uses_shared_snap_override_without_changing_preferences() {
     );
     assert_eq!(app.doc.snapping, prefs);
 }
+
+#[test]
+fn fluid842_reselect_keeps_conic_points_and_switch_discards_only_draft() {
+    for mode in [Mode::CircleThreePoints, Mode::EllipseCenterAxes] {
+        let (mut app, ctx, rect) = fixture(mode);
+        let before = app.doc.clone();
+        click(&mut app, &ctx, rect, [20., 20.]);
+        app.start_conic(mode);
+        assert!(app.conic_input_in_progress());
+        app.activate_tool(Tool::Rectangle);
+        assert!(app.conic.is_none());
+        assert_eq!(app.doc, before);
+        assert!(app.history.undo.is_empty());
+    }
+}

@@ -309,3 +309,99 @@ fn blocked_or_text_focused_tool_switch_cannot_discard_other_context() {
     assert_eq!(app.doc, before);
     assert!(app.history.undo.is_empty());
 }
+
+#[test]
+fn fluid842_drawing_owns_points_and_protects_the_previous_selection() {
+    use crate::drawing::{DrawingEvent, DrawingKind, DrawingModifiers};
+    for command in [
+        Action::Delete,
+        Action::Undo,
+        Action::Duplicate,
+        Action::DrawPolyline,
+    ] {
+        let (ctx, mut app) = fixture();
+        app.select_single(Some(1));
+        assert!(app.dispatch_menu(&ctx, Action::Duplicate));
+        let original = app.doc.clone();
+        let selection = app.selected_ids();
+        let revision = app.revision;
+        app.start_drawing(DrawingKind::Polyline);
+        for world in [Point::new(20., 20.), Point::new(40., 30.)] {
+            app.drawing_event(DrawingEvent::Click {
+                world,
+                modifiers: DrawingModifiers::default(),
+            });
+        }
+        assert_eq!(
+            app.dispatch_menu(&ctx, command),
+            command == Action::DrawPolyline
+        );
+        let count = |app: &Studio| app.drawing_session.as_ref().unwrap().source_point_count();
+        assert_eq!(count(&app), 2);
+        press(&ctx, &mut app, egui::Key::Delete);
+        assert_eq!(count(&app), 2);
+        for expected in [1, 0] {
+            press(&ctx, &mut app, egui::Key::Backspace);
+            assert_eq!(count(&app), expected);
+            if expected == 1 {
+                let _ = ctx.run(
+                    egui::RawInput {
+                        events: vec![egui::Event::Key {
+                            key: egui::Key::Backspace,
+                            physical_key: None,
+                            pressed: false,
+                            repeat: false,
+                            modifiers: egui::Modifiers::NONE,
+                        }],
+                        ..Default::default()
+                    },
+                    |ctx| app.shortcuts(ctx),
+                );
+            }
+        }
+        let _ = ctx.run(
+            egui::RawInput {
+                events: vec![egui::Event::Key {
+                    key: egui::Key::Backspace,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: true,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+                ..Default::default()
+            },
+            |ctx| app.shortcuts(ctx),
+        );
+        assert_eq!(app.doc, original);
+        assert_eq!(app.selected_ids(), selection);
+        assert_eq!(app.revision, revision);
+        assert_eq!(app.history.undo.len(), 1);
+        assert!(app.history.redo.is_empty());
+        press(&ctx, &mut app, egui::Key::R);
+        assert_eq!(app.tool, Tool::Rectangle);
+        assert!(app.drawing_session.is_none());
+    }
+}
+
+#[test]
+fn fluid842_popup_owns_backspace_and_escape_before_the_draft() {
+    use crate::drawing::{DrawingEvent, DrawingKind, DrawingModifiers};
+    let (ctx, mut app) = fixture();
+    app.start_drawing(DrawingKind::Polyline);
+    app.drawing_event(DrawingEvent::Click {
+        world: kurbo::Point::new(1., 1.),
+        modifiers: DrawingModifiers::default(),
+    });
+    ctx.memory_mut(|m| m.open_popup(egui::Id::new("drawing-options")));
+    press(&ctx, &mut app, egui::Key::Backspace);
+    assert_eq!(
+        app.drawing_session.as_ref().unwrap().source_point_count(),
+        1
+    );
+    press(&ctx, &mut app, egui::Key::Escape);
+    assert!(!ctx.memory(|m| m.any_popup_open()));
+    assert_eq!(
+        app.drawing_session.as_ref().unwrap().source_point_count(),
+        1
+    );
+}
