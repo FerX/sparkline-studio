@@ -27,6 +27,7 @@ pub(super) fn community(ui: &mut egui::Ui) {
 pub(super) struct Wizard {
     page: usize,
     usage: Option<bool>,
+    launches: Option<bool>,
     restore: bool,
     language: LanguagePreference,
     preview: bool,
@@ -64,6 +65,7 @@ impl Studio {
         self.support.welcome = Some(Wizard {
             page: 0,
             usage: None,
+            launches: (!preview && self.launch_default()).then_some(true),
             restore: false,
             language: self.preferences.display.language,
             preview,
@@ -82,6 +84,9 @@ impl Studio {
                 Ok(true) => {
                     self.support.restore = wizard.restore;
                     self.preferences.display.language = wizard.language;
+                    if wizard.launches.is_some() {
+                        self.launch_choice(wizard.launches);
+                    }
                     if wizard.usage.is_some() {
                         self.usage_choice(wizard.usage);
                     }
@@ -119,6 +124,9 @@ impl Studio {
             );
         } else if wizard.language == self.preferences.display.language {
             self.support.restore = wizard.restore;
+            if wizard.launches.is_some() {
+                self.launch_choice(wizard.launches);
+            }
             if wizard.usage.is_some() {
                 self.usage_choice(wizard.usage);
             }
@@ -169,7 +177,12 @@ impl Wizard {
             if self.saving.is_some() {
                 ui.disable();
             }
-            let h = (ctx.screen_rect().height() - 165.).clamp(48., 156.);
+            let max_height = if self.page == 2 && self.launches.is_some() {
+                305.
+            } else {
+                156.
+            };
+            let h = (ctx.screen_rect().height() - 165.).clamp(48., max_height);
             egui::ScrollArea::vertical()
                 .id_salt(self.page)
                 .max_height(h)
@@ -216,6 +229,12 @@ impl Wizard {
                             ui.checkbox(&mut self.restore, text(ctx, "profile.welcome"));
                         }
                         2 => {
+                            if let Some(value) = &mut self.launches {
+                                ui.checkbox(value, text(ctx, "launch.title"));
+                                ui.label(text(ctx, "launch.help"));
+                                ui.separator();
+                                ui.label(text(ctx, "launch.unique"));
+                            }
                             ui.label(text(ctx, "usage.help"));
                             ui.horizontal(|ui| {
                                 ui.radio_value(&mut self.usage, Some(false), text(ctx, "usage.no"));
@@ -258,6 +277,7 @@ impl Wizard {
             if actions.cancel {
                 if self.page == 0 || self.failed {
                     self.restore = false;
+                    self.launches = None;
                     self.usage = None;
                     finish = true;
                 } else {
@@ -273,6 +293,7 @@ impl Wizard {
         });
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.restore = false;
+            self.launches = None;
             self.usage = None;
             finish = true;
         }

@@ -72,6 +72,7 @@ mod localization;
 pub(crate) fn profile_recovery_message() -> String {
     localization::text_for(localization::system_locale(), "backup.recovery_required")
 }
+mod launch_count;
 mod machine_interruption;
 mod machine_job_status;
 mod machine_port_picker;
@@ -434,6 +435,7 @@ pub(crate) struct Studio {
     last_menu_key: Option<menu_commands::NativeMenuKey>,
     about_open: bool,
     usage_allowed: bool,
+    launch_attempted: bool,
     support: support::Reminder,
     updates: updates::Updates,
     effect_job: Option<effect_editor::EffectJob>,
@@ -472,6 +474,7 @@ impl Studio {
         studio.initialize_support(&cc.egui_ctx, demo);
         studio.usage_allowed = !demo && studio.automation.is_none();
         studio.usage_choice(None);
+        studio.launch_choice(None);
         if cc.gl.is_some() {
             studio.assembly_renderer = Some(box_surface_gpu::install(&cc.egui_ctx));
         }
@@ -669,6 +672,7 @@ impl Studio {
             last_menu_key: None,
             about_open: false,
             usage_allowed: false,
+            launch_attempted: false,
             support: Default::default(),
             updates: updates::Updates::default(),
             gcode_editor: None,

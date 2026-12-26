@@ -1,4 +1,7 @@
 {
+  "launch.title": "Conta gli avvii (prova locale)",
+  "launch.help": "Solo versione, senza ID. Un conteggio per avvio, non per persona. Disattiva in Generali e salva.",
+  "launch.unique": "Conteggio separato delle installazioni con ID facoltativo",
   "cam.no_fit": "Nessuna disposizione verificata. Controlla chiusura delle forme, dimensioni e margini.",
   "cam.stock_help": "Griglia prudenziale · La distanza vale anche per gli ostacoli. Includi il taglio nel margine aggiuntivo.",
   "cam.photo_allowance": "Taratura + pixel",

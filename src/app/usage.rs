@@ -99,6 +99,8 @@ fn endpoint() -> Option<&'static str> {
             Some(url)
         }
         #[cfg(debug_assertions)]
+        Some(url @ "http://127.0.0.1:18742/v1/usage") => Some(url),
+        #[cfg(debug_assertions)]
         Some(url @ "http://127.0.0.1:18740/v1/usage") => Some(url),
         _ => None,
     }

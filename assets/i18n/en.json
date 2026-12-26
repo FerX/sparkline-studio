@@ -1,4 +1,7 @@
 {
+  "launch.title": "Count launches (local test)",
+  "launch.help": "Version only, no ID. Counts launches, not people. Turn off in General and save.",
+  "launch.unique": "Separate installation count with optional ID",
   "cam.no_fit": "No verified layout. Check for closed shapes, size and margins.",
   "cam.stock_help": "Conservative grid · Spacing also applies to obstacles. Allow for the cut in the extra margin.",
   "cam.photo_allowance": "Calibration + pixel",

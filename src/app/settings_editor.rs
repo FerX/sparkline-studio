@@ -41,6 +41,8 @@ pub(super) struct SettingsEditor {
     draft: Preferences,
     usage: bool,
     initial_usage: bool,
+    launches: bool,
+    initial_launches: bool,
     tab: SettingsTab,
     search: search::Search,
     error: Option<String>,
@@ -57,6 +59,8 @@ impl SettingsEditor {
             draft: preferences.clone(),
             usage: false,
             initial_usage: false,
+            launches: false,
+            initial_launches: false,
             tab: SettingsTab::General,
             search: Default::default(),
             error: None,
@@ -87,6 +91,8 @@ impl Studio {
         let mut editor = SettingsEditor::new(&self.preferences, warning);
         editor.usage = self.usage_enabled();
         editor.initial_usage = editor.usage;
+        editor.launches = self.launch_enabled();
+        editor.initial_launches = editor.launches;
         self.settings_editor = Some(editor);
     }
 
@@ -138,6 +144,11 @@ impl Studio {
                         self.preferences.motion.jog_feed_mm_min,
                         draft.motion.jog_feed_mm_min,
                     );
+                    let launches = self
+                        .settings_editor
+                        .as_ref()
+                        .filter(|e| e.save.is_some() && e.launches != e.initial_launches)
+                        .map(|e| e.launches);
                     let choice = self
                         .settings_editor
                         .as_ref()
@@ -166,6 +177,9 @@ impl Studio {
                             editor.backup.completed();
                         }
                         ctx.request_repaint();
+                    }
+                    if launches.is_some() {
+                        self.launch_choice(launches);
                     }
                     if choice.is_some() {
                         self.usage_choice(choice);
@@ -274,7 +288,8 @@ impl Studio {
                             SettingsTab::Backup => {
                                 let blocked = if blocked {
                                     Some("backup.disconnect")
-                                } else if editor.usage != editor.initial_usage
+                                } else if editor.launches != editor.initial_launches
+                                    || editor.usage != editor.initial_usage
                                     || editor.draft != self.preferences
                                     || editor.damaged_file_warning.is_some()
                                     || editor.ai.has_pending_changes()
@@ -292,9 +307,13 @@ impl Studio {
                                 )
                             }
                             SettingsTab::Ai => ai::contents(ui, editor, target),
-                            SettingsTab::General => {
-                                general_settings(ui, &mut editor.draft, target, &mut editor.usage)
-                            }
+                            SettingsTab::General => general_settings(
+                                ui,
+                                &mut editor.draft,
+                                target,
+                                &mut editor.usage,
+                                &mut editor.launches,
+                            ),
                             SettingsTab::Display => display_settings(ui, &mut editor.draft, target),
                             SettingsTab::Drawing => drawing_settings(ui, &mut editor.draft, target),
                             SettingsTab::Navigation => {
@@ -396,6 +415,7 @@ fn general_settings(
     preferences: &mut Preferences,
     target: Option<&str>,
     usage: &mut bool,
+    launches: &mut bool,
 ) {
     use super::form_controls::{field_row, note, numeric_field, section_title};
     let language = preferences.display.language;
@@ -557,7 +577,13 @@ fn general_settings(
     section_title(ui, tr(language, "prefs.diagnostics"));
     ui.checkbox(&mut preferences.debug_mode, tr(language, "feedback.debug"));
     note(ui, tr(language, "feedback.debug_help"));
-    ui.checkbox(usage, tr(language, "usage.title"));
+    if super::launch_count::available() {
+        ui.checkbox(launches, tr(language, "launch.title"));
+        note(ui, tr(language, "launch.help"));
+        ui.checkbox(usage, tr(language, "launch.unique"));
+    } else {
+        ui.checkbox(usage, tr(language, "usage.title"));
+    }
     note(ui, tr(language, "usage.help"));
 }
 
