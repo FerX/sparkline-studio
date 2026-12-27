@@ -296,10 +296,29 @@ impl RecoveryController {
     pub(super) fn awaits_review(&self, index: usize) -> bool {
         self.candidates.get(index).is_some_and(|candidate| {
             self.current.recovered_origin.as_ref().is_none_or(|open| {
-                open.session_id != candidate.snapshot.session_id
-                    || open.document_id != candidate.snapshot.document_id
+                !self.candidates.iter().any(|other| {
+                    open.session_id == other.snapshot.session_id
+                        && open.document_id == other.snapshot.document_id
+                        && candidate.sha256 == other.sha256
+                })
             })
         })
+    }
+
+    // Only group verified bytes for display. Each origin keeps its own actions.
+    fn review_groups(&self) -> Vec<Vec<usize>> {
+        let mut groups: Vec<Vec<usize>> = Vec::new();
+        let mut positions = std::collections::HashMap::new();
+        for (index, candidate) in self.candidates.iter().enumerate() {
+            if self.awaits_review(index) {
+                let position = *positions.entry(&candidate.sha256).or_insert_with(|| {
+                    groups.push(Vec::new());
+                    groups.len() - 1
+                });
+                groups[position].push(index);
+            }
+        }
+        groups
     }
 
     /// Clone a verified candidate for application adoption without deleting its
@@ -953,27 +972,21 @@ impl super::Studio {
     }
 
     pub(super) fn recovery_review_modal(&mut self, ctx: &eframe::egui::Context) {
-        let rows: Vec<_> = self
-            .recovery
-            .candidates()
-            .iter()
-            .enumerate()
-            .filter(|(index, _)| self.recovery.awaits_review(*index))
-            .map(|(index, candidate)| {
-                let name = candidate
-                    .snapshot
-                    .saved_path
-                    .as_ref()
-                    .and_then(|path| path.file_name())
-                    .and_then(|name| name.to_str())
-                    .unwrap_or(&candidate.document.name)
-                    .to_owned();
-                (index, name, candidate.snapshot.revision)
-            })
-            .collect();
-        if rows.is_empty() {
+        let groups = self.recovery.review_groups();
+        if groups.is_empty() {
             return;
         }
+        let name_for = |index: usize| {
+            let candidate = &self.recovery.candidates()[index];
+            candidate
+                .snapshot
+                .saved_path
+                .as_ref()
+                .and_then(|path| path.file_name())
+                .and_then(|name| name.to_str())
+                .unwrap_or(&candidate.document.name)
+                .to_owned()
+        };
         let can_replace = !self.dirty()
             && !self.machine_busy()
             && !self.project_io.is_busy()
@@ -1001,12 +1014,14 @@ impl super::Studio {
                     );
                 }
                 ui.separator();
-                for (index, name, revision) in &rows {
+                let mut row = |ui: &mut eframe::egui::Ui, index: &usize| {
+                    let name = name_for(*index);
+                    let revision = self.recovery.candidates()[*index].snapshot.revision;
                     ui.horizontal(|ui| {
                         ui.label(super::localization::text_with(
                             ctx,
                             "recovery.item",
-                            &[("name", name.clone()), ("revision", revision.to_string())],
+                            &[("name", name), ("revision", revision.to_string())],
                         ));
                         ui.with_layout(
                             eframe::egui::Layout::right_to_left(eframe::egui::Align::Center),
@@ -1032,6 +1047,33 @@ impl super::Studio {
                             },
                         );
                     });
+                };
+                for group in &groups {
+                    let first = group[0];
+                    if group.len() == 1 {
+                        row(ui, &first);
+                        continue;
+                    }
+                    let named = group
+                        .iter()
+                        .copied()
+                        .find(|&i| self.recovery.candidates()[i].snapshot.saved_path.is_some())
+                        .unwrap_or(first);
+                    let title = super::localization::text_with(
+                        ctx,
+                        "recovery.identical",
+                        &[
+                            ("name", name_for(named)),
+                            ("count", group.len().to_string()),
+                        ],
+                    );
+                    eframe::egui::CollapsingHeader::new(title)
+                        .id_salt(&self.recovery.candidates()[first].sha256)
+                        .show(ui, |ui| {
+                            for index in group {
+                                row(ui, index);
+                            }
+                        });
                 }
             });
         if let Some(index) = discard {
@@ -1450,6 +1492,37 @@ mod tests {
         controller.acknowledge_saved(4, 21);
         wait_until(&mut controller, |controller| !controller.is_busy());
         assert_eq!(controller.current.document_id, None);
+    }
+
+    #[test]
+    fn quality867_double_crash_groups_only_identical_verified_snapshots() {
+        let root = tempdir().unwrap();
+        let store =
+            RecoveryStore::new(root.path().to_path_buf(), RecoveryLimits::default()).unwrap();
+        let original = document("recovered");
+        let other = document("another");
+        let mut paths = Vec::new();
+        for (time, doc, path) in [
+            (1, &original, Some(root.path().join("B.spark"))),
+            (4, &original, None),
+            (7, &other, None),
+        ] {
+            let session = store.begin_session(time).unwrap();
+            let id = session.allocate_document(path.clone(), time + 1).unwrap();
+            paths.push(
+                session
+                    .write_snapshot(&id, doc, time, path, time + 2, &AtomicBool::new(false))
+                    .unwrap()
+                    .snapshot_path,
+            );
+        }
+        let mut controller = RecoveryController::start(root.path().to_path_buf(), 10);
+        wait_until(&mut controller, |c| c.session.is_some());
+        assert_eq!(controller.review_groups(), vec![vec![0], vec![1, 2]]);
+        let origin = controller.candidate_for_recovery(1).unwrap().origin;
+        controller.adopt_recovered_after_success(origin, 9, 20);
+        assert_eq!(controller.review_groups(), vec![vec![0]]);
+        assert!(paths.iter().all(|p| p.exists()));
     }
 
     #[test]

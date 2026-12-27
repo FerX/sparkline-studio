@@ -1216,8 +1216,29 @@ mod creation_default_tests {
         assert_eq!(app.doc, original);
         assert!(app.history.undo.is_empty());
         assert!(app.dispatch_workspace_menu(action, Some(page)));
-        for _ in 0..10 {
-            let _ = ctx.run(egui::RawInput::default(), |ctx| app.workspace_modal(ctx));
+        // A fixed delay can click Create before the background review is ready.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let label = super::super::localization::text(&ctx, "division.create");
+        loop {
+            let frame = ctx.run(egui::RawInput::default(), |ctx| app.workspace_modal(ctx));
+            if frame
+                .platform_output
+                .accesskit_update
+                .unwrap()
+                .nodes
+                .iter()
+                .any(|(_, node)| {
+                    node.role() == egui::accesskit::Role::Button
+                        && node.label() == Some(&label)
+                        && !node.is_disabled()
+                })
+            {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "division review never became ready"
+            );
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         assert_eq!(app.doc, original);

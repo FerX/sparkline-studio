@@ -306,25 +306,27 @@ impl Studio {
             }
         }
         self.preview_show_power = state.shade_power;
+        let layer_color = match layers.as_slice() {
+            [layer] if state.by_layer => Some(layer.color),
+            _ if state.by_layer => Some([190; 3]),
+            _ => None,
+        };
+        // The aggregate bitmap has no layer IDs. Never show a hidden layer
+        // or imply that a power color belongs to one of several layers.
+        let provisional = !state.hidden.is_empty() || (state.by_layer && layers.len() != 1);
         let selected = result
             .display
             .selected(state.shade_power, state.show_travel);
         let mode = format!(
-            "{}-{}-{}-{}",
-            plan.id, state.shade_power, state.show_travel, state.invert
+            "{}-{}-{}-{}-{:?}",
+            plan.id, state.shade_power, state.show_travel, state.invert, layer_color
         );
         let cache_id = egui::Id::new("preview-cpu-texture");
         let cached = ctx.data_mut(|d| d.get_temp::<PreviewTextureCache>(cache_id));
         let texture = if let Some(cache) = cached.filter(|cache| cache.key == mode) {
             cache.texture
         } else {
-            let pixels = if state.invert {
-                let mut inverted = selected.as_ref().clone();
-                invert_rgba(&mut inverted);
-                std::borrow::Cow::Owned(inverted)
-            } else {
-                std::borrow::Cow::Borrowed(selected.as_slice())
-            };
+            let pixels = thumbnail_pixels(&selected, &plan.thumbnail, layer_color, state.invert);
             let texture = ctx.load_texture(
                 mode.clone(),
                 egui::ColorImage::from_rgba_unmultiplied([result.width, result.height], &pixels),
@@ -538,8 +540,8 @@ impl Studio {
                 let _ = refined.seconds;
             }
         }
-        if refined_view.is_none() {
-            // The complete thumbnail stands in until the exact drawing arrives.
+        let pending_layers = refined_view.is_none() && provisional;
+        if refined_view.is_none() && state.hidden.is_empty() {
             ui.painter()
                 .with_clip_rect(viewport)
                 .image(texture.id(), rect, uv, tint);
@@ -664,6 +666,8 @@ impl Studio {
         // Drawn last, so the pointer reaches them before the drawing.
         if plan.contour_contact {
             preview_canvas::drawing_note(ui, viewport, tr(ctx, "preview_ui.contour_contact"));
+        } else if pending_layers {
+            preview_canvas::drawing_note(ui, viewport, tr(ctx, "preview_ui.layer_detail"));
         }
         self.preview_photo_control(ui, viewport);
         let (fit, save) = preview_canvas::view_buttons(ui, viewport, self.export_job.is_none());
@@ -1421,6 +1425,31 @@ fn format_duration(ctx: &egui::Context, seconds: f64) -> String {
         &[("time", format!("{}:{:02}", total / 60, total % 60))],
     )
 }
+fn thumbnail_pixels<'a>(
+    selected: &'a [u8],
+    thumbnail: &[u8],
+    layer_color: Option<[u8; 3]>,
+    invert: bool,
+) -> std::borrow::Cow<'a, [u8]> {
+    let mut pixels = std::borrow::Cow::Borrowed(selected);
+    if let Some(color) = layer_color {
+        let palette: [_; 256] = std::array::from_fn(|i| preview::layer_ink(color, i as u8));
+        for (pixel, raw) in pixels
+            .to_mut()
+            .chunks_exact_mut(4)
+            .zip(thumbnail.chunks_exact(4))
+        {
+            if raw[0] != 255 {
+                pixel.copy_from_slice(&palette[usize::from(255 - raw[0])]);
+            }
+        }
+    }
+    if invert {
+        invert_rgba(pixels.to_mut());
+    }
+    pixels
+}
+
 fn invert_rgba(pixels: &mut [u8]) {
     for pixel in pixels.chunks_exact_mut(4) {
         pixel[0] = 255 - pixel[0];
@@ -1969,6 +1998,25 @@ mod tests {
         );
         assert_eq!(app.doc, doc);
         assert!(Arc::ptr_eq(&app.preview.as_ref().unwrap().plan, &plan));
+    }
+
+    #[test]
+    fn quality867_thumbnail_matches_layer_and_keeps_travel_and_power() {
+        let color = [0, 130, 200];
+        let raw = [0, 0, 0, 255, 255, 255, 255, 255];
+        let selected = [preview::display_ink(255, true), preview::DISPLAY_TRAVEL].concat();
+        let expected = [preview::layer_ink(color, 255), preview::DISPLAY_TRAVEL].concat();
+        assert_eq!(
+            &*thumbnail_pixels(&selected, &raw, Some(color), false),
+            expected
+        );
+        assert_eq!(&*thumbnail_pixels(&selected, &raw, None, false), selected);
+        let mut inverted = expected;
+        invert_rgba(&mut inverted);
+        assert_eq!(
+            &*thumbnail_pixels(&selected, &raw, Some(color), true),
+            inverted
+        );
     }
 
     #[test]

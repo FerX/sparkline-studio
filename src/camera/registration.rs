@@ -140,8 +140,15 @@ pub fn cross(frame: &Frame, grid: Grid, [x, y]: [u32; 2]) -> Result<Point> {
     // A diagonal stripe can have the same box and ink coverage as a cross.
     // Require two significant axes regardless of the orientation of the paper.
     let mut moment = [0.; 3];
+    // The fourth angular harmonic gives both perpendicular axes modulo 90°.
+    let (mut cos4, mut sin4) = (0., 0.);
+    let mut radius_sq: f64 = 0.;
     for &(a, b) in &used {
         let (u, v) = (a as f64 - cx, b as f64 - cy);
+        radius_sq = radius_sq.max(u * u + v * v);
+        let (a2, b2) = (u * u - v * v, 2. * u * v);
+        cos4 += a2 * a2 - b2 * b2;
+        sin4 += 2. * a2 * b2;
         moment[0] += u * u;
         moment[1] += v * v;
         moment[2] += u * v;
@@ -156,6 +163,25 @@ pub fn cross(frame: &Frame, grid: Grid, [x, y]: [u32; 2]) -> Result<Point> {
         || !dark(cx.round() as i32, cy.round() as i32)
     {
         return Err(Fault::InvalidTarget);
+    }
+    // A filled diamond has the same centroid and moments as a cross.
+    // Sample two distances per arm and require clear gaps well inside its tips.
+    let (mut s, mut c) = (sin4.atan2(cos4) / 4.).sin_cos();
+    let radius = radius_sq.sqrt();
+    let ink_at = |u: f64, v: f64| {
+        used.contains(&(
+            (cx + radius * u).round() as i32,
+            (cy + radius * v).round() as i32,
+        ))
+    };
+    for _ in 0..4 {
+        if !ink_at(c * 0.50, s * 0.50)
+            || !ink_at(c * 0.75, s * 0.75)
+            || ink_at((c - s) * 0.43, (s + c) * 0.43)
+        {
+            return Err(Fault::InvalidTarget);
+        }
+        (c, s) = (-s, c);
     }
     Ok([0, 1].map(|i| grid.origin[i] + (m[i] / count + 0.5) * grid.step[i]))
 }
@@ -202,6 +228,39 @@ mod tests {
         };
         assert!(cross(&f, grid, [50, 50]).is_err());
     }
+    #[test]
+    fn quality867_cross_requires_arms_and_gaps_at_any_rotation() {
+        for (radius, half_width) in [(9., 1.), (14., 1.), (14., 2.), (23., 4.)] {
+            for angle in [0_f64, 6., 23., 45., 68., 87.] {
+                let (s, c) = angle.to_radians().sin_cos();
+                for shape in ["cross", "diamond", "disc", "bar"] {
+                    let frame = Frame::generate([100, 100], &Stop::default(), |[x, y]| {
+                        let (x, y) = (x - 50., y - 50.);
+                        let (u, v) = ((c * x + s * y).abs(), (c * y - s * x).abs());
+                        let black = match shape {
+                            "diamond" => u + v <= radius,
+                            "disc" => u.hypot(v) <= radius,
+                            "bar" => u <= radius && v <= half_width,
+                            _ => u.max(v) <= radius && u.min(v) <= half_width,
+                        };
+                        [if black { 0 } else { 255 }; 3]
+                    })
+                    .unwrap();
+                    let grid = Grid {
+                        origin: [0.; 2],
+                        step: [0.1; 2],
+                        dims: frame.size(),
+                    };
+                    assert_eq!(
+                        cross(&frame, grid, [52, 48]).is_ok(),
+                        shape == "cross",
+                        "{shape} {radius} {angle}"
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn missing_marker_and_solid_square_cannot_be_substituted_for_a_cross() {
         let f = Frame::generate([100, 100], &Stop::default(), |[x, y]| {

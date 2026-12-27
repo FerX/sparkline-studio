@@ -1581,28 +1581,39 @@ impl Studio {
         if cancel {
             self.notice = self.notice_text("text.notice.cancelled");
         } else if apply {
+            let field_id = editor.panel_input_id();
             self.text_editor = Some(editor);
             self.apply_text_editor();
+            if self.text_editor.is_some() {
+                ctx.memory_mut(|m| m.request_focus(field_id));
+            }
         } else {
             self.text_editor = Some(editor);
         }
     }
 
     fn apply_text_editor(&mut self) {
-        let Some(editor) = self.text_editor.take() else {
+        let Some(editor) = self.text_editor.as_mut() else {
             return;
         };
+        editor.typing.confirm = false;
         if editor.source_revision != self.revision {
+            self.text_editor = None;
             self.notice = self.notice_text("text.notice.document_changed");
             return;
         }
-        let Some(path) = editor.preview_local_path else {
+        if editor.object_id.is_none()
+            && self.doc.objects.len() >= crate::document::MAX_DOCUMENT_OBJECTS
+        {
+            self.notice = self.notice_text("text.notice.object_limit");
+            return;
+        }
+        let Some(path) = editor.preview_local_path.as_ref() else {
             if let Some(error) = editor.error.clone() {
                 self.fail_notice("text.notice.preview_failed", error);
             } else {
                 self.notice = self.notice_text("text.notice.wait_for_preview");
             }
-            self.text_editor = Some(editor);
             return;
         };
         let editing_existing = editor.object_id.is_some();
@@ -1617,14 +1628,14 @@ impl Studio {
             },
         };
         let source = TextSource {
-            content: editor.content,
-            font_family: editor.font_family,
-            font_style: editor.font_style,
+            content: editor.content.clone(),
+            font_family: editor.font_family.clone(),
+            font_style: editor.font_style.clone(),
             font_weight: editor.font_weight,
             italic: editor.italic,
             welded: editor.welded,
             bend_angle_degrees: editor.bend_angle_degrees,
-            font_data: editor.font_data,
+            font_data: editor.font_data.clone(),
             face_index: editor.face_index,
             monoline: editor.kind == TextKind::SingleLine,
             height_mm: editor.height_mm,
@@ -1637,7 +1648,7 @@ impl Studio {
         let prepared = match crate::commands::text::propose_generated(
             &self.doc,
             source,
-            path,
+            path.clone(),
             &target,
             &AtomicBool::new(false),
         ) {
@@ -1647,6 +1658,7 @@ impl Studio {
                 return;
             }
         };
+        self.text_editor = None;
         let object_id = prepared.selection[0];
         self.doc = prepared.document;
         if self.commit_change(before) {
@@ -1954,6 +1966,55 @@ mod tests {
         editor.dirty_since = None;
         editor.job = None;
         editor.error = None;
+    }
+
+    #[test]
+    fn quality867_object_limit_preserves_draft_but_allows_edits() {
+        use crate::document::MAX_DOCUMENT_OBJECTS;
+        use crate::geometry::{Geometry, Op};
+        let ctx = egui::Context::default();
+        let mut studio = Studio::initialize(&ctx, false, None);
+        while studio.doc.objects.len() < MAX_DOCUMENT_OBJECTS - 1 {
+            studio.doc.add(
+                "line",
+                Geometry::Path {
+                    ops: vec![Op::M([0., 0.]), Op::L([1., 1.])],
+                },
+                [0., 0.],
+                [1., 1.],
+            );
+        }
+        for (edit, text) in [(false, "create"), (true, "edit")] {
+            studio.open_text_editor_at(edit, [20., 20.]);
+            let draft = studio.text_editor.as_mut().unwrap();
+            draft.content = text.into();
+            set_ready_preview(draft);
+            studio.apply_text_editor();
+            assert!(studio.text_editor.is_none());
+            assert_eq!(studio.doc.objects.len(), MAX_DOCUMENT_OBJECTS);
+            let Some(ContentSource::Text(source)) =
+                &studio.doc.objects.last().unwrap().content_source
+            else {
+                panic!()
+            };
+            assert_eq!(source.content, text);
+        }
+        let selected = studio.selection.clone();
+        let revision = studio.revision;
+        studio.open_text_editor_at(false, [20., 20.]);
+        let draft = studio.text_editor.as_mut().unwrap();
+        draft.content = "keep me".into();
+        set_ready_preview(draft);
+        let placement = draft.placement;
+        draft.typing.confirm = true;
+        studio.apply_text_editor();
+        let draft = studio.text_editor.as_ref().expect("rejected draft");
+        assert_eq!(draft.content, "keep me");
+        assert_eq!(draft.placement, placement);
+        assert!(draft.preview_local_path.is_some() && !draft.typing.confirm);
+        assert_eq!(studio.revision, revision);
+        assert_eq!(studio.history.undo.len(), 2);
+        assert_eq!(studio.selection, selected);
     }
 
     #[test]

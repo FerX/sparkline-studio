@@ -114,6 +114,7 @@ pub struct RecoverySnapshot {
 
 #[derive(Clone, Debug)]
 pub struct RecoveryCandidate {
+    pub(crate) sha256: String,
     pub snapshot: RecoverySnapshot,
     pub document: Document,
 }
@@ -323,6 +324,7 @@ impl RecoveryStore {
                         }
                     };
                 candidates.push(RecoveryCandidate {
+                    sha256: snapshot.sha256,
                     snapshot: RecoverySnapshot {
                         session_id: manifest.session_id.clone(),
                         document_id: record.document_id,
