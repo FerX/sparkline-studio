@@ -362,18 +362,7 @@ impl Studio {
                 (controls.rect.top() - 8.).max(available_rect.top()),
             ),
         );
-        // The thumbnail crop in millimetres: left, bottom, right, top.
-        let [left_mm, bottom_mm, right_mm, top_mm] = plan.display_bounds;
-        let across =
-            |pixel: usize| left_mm + pixel as f64 / result.width as f64 * (right_mm - left_mm);
-        let down =
-            |pixel: usize| top_mm - pixel as f64 / result.height as f64 * (top_mm - bottom_mm);
-        let content = [
-            across(bounds[0]),
-            down(bounds[3]),
-            across(bounds[2]),
-            down(bounds[1]),
-        ];
+        let content = preview_content(result, bounds);
         // Fit shows the artwork together with its Page when coordinates agree.
         let framed = if plan.is_placed() {
             content
@@ -1119,6 +1108,20 @@ fn export_error_key(error: &str) -> Option<&'static str> {
         _ => None,
     }
 }
+fn preview_content(result: &preview::ResultData, bounds: [usize; 4]) -> [f64; 4] {
+    let plan = &result.plan;
+    // The thumbnail crop in millimetres: left, bottom, right, top.
+    let [left_mm, bottom_mm, right_mm, top_mm] = plan.display_bounds;
+    let across = |pixel: usize| left_mm + pixel as f64 / result.width as f64 * (right_mm - left_mm);
+    let down = |pixel: usize| top_mm - pixel as f64 / result.height as f64 * (top_mm - bottom_mm);
+    [
+        across(bounds[0]),
+        down(bounds[3]),
+        across(bounds[2]),
+        down(bounds[1]),
+    ]
+}
+
 /// Longest side of a saved Preview image, in pixels.
 const SAVED_SIDE: f64 = 2048.;
 
@@ -2123,6 +2126,80 @@ mod tests {
             &*thumbnail_pixels(&selected, &raw, Some(color), true),
             inverted
         );
+    }
+
+    #[test]
+    fn quality870_placed_crop_and_png_include_cuts_and_optional_parking() {
+        use crate::processing::{placement::Placement, DailyRequest};
+        let mut doc = crate::document::Document::default();
+        doc.set_page_size([100.; 2]).unwrap();
+        doc.add(
+            "Outline",
+            crate::document::Geometry::Rectangle,
+            [10., 10.],
+            [80., 80.],
+        );
+        let c = Arc::new(AtomicBool::new(false));
+        let request = DailyRequest {
+            scope: Default::default(),
+            placement: Some(Placement {
+                policy: Default::default(),
+                initial_um: [0, 0],
+                translation_um: [0, 0],
+                anchor_target: None,
+                finish_um: Some([350_000, 300_000]),
+                workspace_mm: [400.; 2],
+                signature: "crop".into(),
+            }),
+        };
+        let result = preview::calculate_daily_with_progress(
+            doc,
+            Arc::clone(&c),
+            &request,
+            None,
+            &mut |_| {},
+        )
+        .unwrap();
+        let plan = &result.plan;
+        let layers = preview_canvas::layers(&egui::Context::default(), &result.legend);
+        let spans = Arc::new(preview::inspect::layer_spans(plan));
+        for show_travel in [false, true] {
+            let state = PreviewDisplayState {
+                show_travel,
+                ..Default::default()
+            };
+            let frame = preview_content(&result, result.display.bounds(show_travel));
+            let view = saved_view(frame, &state, &layers, &spans).unwrap();
+            let [l, b, r, t] = view.world;
+            assert_eq!(r > 300., show_travel);
+            let mut last = plan.initial_position;
+            for i in 0..plan.count {
+                let m = plan.motion(i).unwrap();
+                if show_travel || m.power > 0 {
+                    for pt in [last, m.end] {
+                        let [x, y] = pt.map(|v| f64::from(v) / 1000.);
+                        assert!(x >= l && x <= r && y >= b && y <= t);
+                    }
+                }
+                last = m.end;
+            }
+            let pixels = preview::detail::render(plan, &view, &c).unwrap();
+            let temp = tempfile::tempdir().unwrap();
+            let file = temp.path().join("capture.png");
+            let [w, h] = view.size.map(|v| v as usize);
+            save_rgba_png(&file, &pixels, w, h).unwrap();
+            let image = image::open(&file).unwrap().to_rgba8();
+            for x in [10., 90.] {
+                for y in [10., 90.] {
+                    let sx = ((x - l) / (r - l) * w as f64) as u32;
+                    let sy = ((t - y) / (t - b) * h as f64) as u32;
+                    assert!((sx - 3..=sx + 3)
+                        .any(|px| (sy - 3..=sy + 3)
+                            .any(|py| image.get_pixel(px, py).0[..3]
+                                != preview::DISPLAY_BACKGROUND[..3])));
+                }
+            }
+        }
     }
 
     #[test]

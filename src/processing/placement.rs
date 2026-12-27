@@ -224,37 +224,73 @@ impl Plan {
         metrics.thumb = vec![255; metrics.size[0] * metrics.size[1] * 4];
         // Thumbnails are display-only. Reproject the retained raster/vector
         // surface instead of replacing raster tones with scan-line strokes.
-        for y in 0..metrics.size[1] {
-            if y % 32 == 0 && cancel.load(Ordering::Acquire) {
-                return Err("Cancelled".into());
-            }
-            for x in 0..metrics.size[0] {
-                let world_x = x as f64 / (metrics.size[0] - 1).max(1) as f64
-                    * (display_bounds[2] - display_bounds[0])
-                    + display_bounds[0]
-                    - f64::from(translation[0]) / 1000.;
-                let world_y = (1. - y as f64 / (metrics.size[1] - 1).max(1) as f64)
-                    * (display_bounds[3] - display_bounds[1])
-                    + display_bounds[1]
-                    - f64::from(translation[1]) / 1000.;
-                if world_x < 0. || world_y < 0. || world_x > self.page[0] || world_y > self.page[1]
-                {
+        if extent[0].max(extent[1]) > self.page[0].max(self.page[1]) {
+            // In a reduction, inverse nearest sampling can miss thin features entirely.
+            // Project each source sample and retain the strongest ink per display pixel.
+            let [sw, sh] = self.thumbnail_size;
+            let [dw, dh] = metrics.size;
+            let [dx, dy] = translation.map(|v| f64::from(v) / 1000.);
+            for (y, row) in self.thumbnail.chunks_exact(sw * 4).enumerate() {
+                if y.is_multiple_of(32) && cancel.load(Ordering::Acquire) {
+                    return Err("Cancelled".into());
+                }
+                let wy = (1. - y as f64 / (sh - 1).max(1) as f64) * self.page[1] + dy;
+                let ty = ((display_bounds[3] - wy) / extent[1] * (dh - 1) as f64).round();
+                if ty < 0. || ty >= dh as f64 {
                     continue;
                 }
-                let source_x =
-                    (world_x / self.page[0] * (self.thumbnail_size[0] - 1) as f64).round() as i64;
-                let source_y = ((1. - world_y / self.page[1]) * (self.thumbnail_size[1] - 1) as f64)
-                    .round() as i64;
-                if source_x >= 0
-                    && source_y >= 0
-                    && source_x < self.thumbnail_size[0] as i64
-                    && source_y < self.thumbnail_size[1] as i64
-                {
-                    let source =
-                        (source_y as usize * self.thumbnail_size[0] + source_x as usize) * 4;
-                    let target = (y * metrics.size[0] + x) * 4;
-                    metrics.thumb[target..target + 4]
-                        .copy_from_slice(&self.thumbnail[source..source + 4]);
+                for (x, pixel) in row.chunks_exact(4).enumerate() {
+                    if pixel[0] == 255 {
+                        continue;
+                    }
+                    let wx = x as f64 / (sw - 1).max(1) as f64 * self.page[0] + dx;
+                    let tx = ((wx - display_bounds[0]) / extent[0] * (dw - 1) as f64).round();
+                    if tx < 0. || tx >= dw as f64 {
+                        continue;
+                    }
+                    let target = (ty as usize * dw + tx as usize) * 4;
+                    if pixel[0] < metrics.thumb[target] {
+                        metrics.thumb[target..target + 4].copy_from_slice(pixel);
+                    }
+                }
+            }
+        } else {
+            for y in 0..metrics.size[1] {
+                if y % 32 == 0 && cancel.load(Ordering::Acquire) {
+                    return Err("Cancelled".into());
+                }
+                for x in 0..metrics.size[0] {
+                    let world_x = x as f64 / (metrics.size[0] - 1).max(1) as f64
+                        * (display_bounds[2] - display_bounds[0])
+                        + display_bounds[0]
+                        - f64::from(translation[0]) / 1000.;
+                    let world_y = (1. - y as f64 / (metrics.size[1] - 1).max(1) as f64)
+                        * (display_bounds[3] - display_bounds[1])
+                        + display_bounds[1]
+                        - f64::from(translation[1]) / 1000.;
+                    if world_x < 0.
+                        || world_y < 0.
+                        || world_x > self.page[0]
+                        || world_y > self.page[1]
+                    {
+                        continue;
+                    }
+                    let source_x = (world_x / self.page[0] * (self.thumbnail_size[0] - 1) as f64)
+                        .round() as i64;
+                    let source_y = ((1. - world_y / self.page[1])
+                        * (self.thumbnail_size[1] - 1) as f64)
+                        .round() as i64;
+                    if source_x >= 0
+                        && source_y >= 0
+                        && source_x < self.thumbnail_size[0] as i64
+                        && source_y < self.thumbnail_size[1] as i64
+                    {
+                        let source =
+                            (source_y as usize * self.thumbnail_size[0] + source_x as usize) * 4;
+                        let target = (y * metrics.size[0] + x) * 4;
+                        metrics.thumb[target..target + 4]
+                            .copy_from_slice(&self.thumbnail[source..source + 4]);
+                    }
                 }
             }
         }
@@ -308,8 +344,16 @@ impl Plan {
         }
         let mut output = Vec::new();
         resources::reserve(&mut output, 256)?;
-        output.extend_from_slice(b"(SparkLine finalized GRBL 1.1h M4)\n(Captured G54 start; explicit finalized travel)\nM5\nS0\nG21 G17 G90 G94 G54 G40 G49 G92.1\nM4 S0\n");
-        if !self.is_placed() {
+        output.extend_from_slice(b"(SparkLine finalized GRBL 1.1h M4)\n");
+        if self.is_placed() {
+            output.extend_from_slice(b"(Captured G54 start; explicit finalized travel)\n");
+        } else {
+            output.extend_from_slice(b"(Offline G54 start; explicit finalized travel)\n");
+        }
+        output.extend_from_slice(b"M5\nS0\nG21 G17 G90 G94 G54 G40 G49 G92.1\nM4 S0\n");
+        // A placed path may omit its first rapid when already at the start.
+        // Establish both absolute axes with power off even in a standalone file.
+        if !self.is_placed() || self.motion(0)?.kind != 0 {
             let initial = origin.map_um(self.initial_position, workspace)?;
             policy.validate_point(initial, workspace)?;
             resources::reserve(&mut output, 128)?;
@@ -416,6 +460,87 @@ mod tests {
             signature: "captured-epoch1-sequence3".into(),
         }
     }
+
+    #[test]
+    fn quality870_placed_program_round_trips_without_sidecar() {
+        use crate::gcode_import::{review_bytes, ReviewPrimitive};
+        let c = AtomicBool::new(false);
+        let placed = fixture().finalize(&placement(), &c).unwrap();
+        for origin in crate::machine::OriginCorner::ALL {
+            let profile = MachineExportProfile {
+                origin,
+                workspace_mm: [400.; 2],
+                s_max: 1000,
+                policy: CoordinatePolicy::DeclaredBounds,
+                air: Default::default(),
+            };
+            let bound = placed.export_for_machine(&profile, &c).unwrap();
+            let reviewed = review_bytes(
+                &bound.bytes,
+                &profile.external_import_profile(true),
+                &c,
+                |_, _| {},
+            )
+            .unwrap();
+            let cuts: Vec<_> = reviewed
+                .primitives
+                .iter()
+                .filter_map(|p| match p {
+                    ReviewPrimitive::Line {
+                        from, to, power, ..
+                    } if *power > 0. => Some((*from, *to)),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(cuts.len(), placed.count);
+            let mut last = placed.initial_position;
+            for (i, (from, to)) in cuts.into_iter().enumerate() {
+                let end = placed.motion(i).unwrap().end;
+                assert_eq!(from, last.map(|v| f64::from(v) / 1000.));
+                assert_eq!(to, end.map(|v| f64::from(v) / 1000.));
+                last = end;
+            }
+        }
+    }
+    #[test]
+    fn quality870_origin_changes_invalidate_external_review() {
+        let mut p = MachineExportProfile {
+            origin: crate::machine::OriginCorner::LowerLeft,
+            workspace_mm: [400.; 2],
+            s_max: 1000,
+            policy: CoordinatePolicy::DeclaredBounds,
+            air: Default::default(),
+        };
+        let c = AtomicBool::new(false);
+        let b = fixture().export_for_machine(&p, &c).unwrap();
+        let r = crate::gcode_import::review_bytes(
+            &b.bytes,
+            &p.external_import_profile(true),
+            &c,
+            |_, _| {},
+        )
+        .unwrap();
+        p.origin = crate::machine::OriginCorner::UpperRight;
+        assert!(admit_external_program(&r, &p, true, &c).is_err());
+        let offline = fixture().export_for_machine(&p, &c).unwrap();
+        assert!(!String::from_utf8_lossy(&offline.bytes).contains("Captured G54 start"));
+    }
+
+    #[test]
+    fn quality870_downsampling_does_not_erase_a_thin_mark() {
+        let mut plan = fixture();
+        plan.thumbnail.fill(255);
+        let offset = (121 * plan.thumbnail_size[0] + 101) * 4;
+        plan.thumbnail[offset..offset + 4].copy_from_slice(&[21, 22, 23, 255]);
+        let mut config = placement();
+        config.workspace_mm = [1600., 1600.];
+        let placed = plan.finalize(&config, &AtomicBool::new(false)).unwrap();
+        assert!(placed
+            .thumbnail
+            .chunks_exact(4)
+            .any(|p| p == [21, 22, 23, 255]));
+    }
+
     #[test]
     fn placement_preserves_retained_raster_tones_instead_of_scanline_substitution() {
         let mut plan = fixture();
@@ -587,7 +712,7 @@ mod anchor_tests {
         let mut document = Document::default();
         document.add("Exact", Geometry::Rectangle, [10., 20.], [20., 30.]);
         let settings = path_optimization::OptimizationSettings::default();
-        let oracle = super::super::prepare_optimized_reported(
+        let (oracle, _) = super::super::prepare_optimized_reported(
             &document,
             settings,
             &scope::PreparationScope::ActivePage,

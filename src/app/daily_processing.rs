@@ -150,6 +150,7 @@ impl Studio {
         context: Option<Context>,
     ) -> Result<(), String> {
         if revision != self.revision
+            || (context.is_none() && self.requires_daily_capture())
             || context
                 .as_ref()
                 .is_some_and(|context| !self.daily_context_current(context))
@@ -273,6 +274,12 @@ impl Studio {
                 .then(|| self.parking_after_job())
                 .flatten()
     }
+    fn requires_daily_capture(&self) -> bool {
+        self.daily_machine_connected()
+            || self.daily.options.start != StartFrom::WorkZero
+            || self.daily.options.return_to_finish
+    }
+
     pub(super) fn build_daily_context(&self) -> Result<Context, String> {
         let options = self.daily.options.clone();
         let profile =
@@ -293,9 +300,7 @@ impl Studio {
                 workspace_mm: profile.workspace_mm,
             }
                 });
-        let needs_start = self.daily_machine_connected()
-            || options.start != StartFrom::WorkZero
-            || options.return_to_finish;
+        let needs_start = self.requires_daily_capture();
         let start = needs_start
             .then(|| self.capture_daily_position())
             .transpose()?;
@@ -380,7 +385,8 @@ impl Studio {
         })
     }
     pub(super) fn daily_context_current(&self, context: &Context) -> bool {
-        if context.options != self.daily.options
+        if context.start.is_some() != self.requires_daily_capture()
+            || context.options != self.daily.options
             || context.request.scope != self.daily_scope()
             || !self.fixed_anchor_current(context)
         {
@@ -416,7 +422,8 @@ impl Studio {
                 .accepted
                 .as_ref()
                 .is_none_or(|context| self.daily_context_current(context))
-            && (self.daily.accepted.is_some() || self.daily.options == Options::default())
+            && (self.daily.accepted.is_some()
+                || (!self.requires_daily_capture() && self.daily.options == Options::default()))
     }
     pub(super) fn retained_daily_program(
         &self,

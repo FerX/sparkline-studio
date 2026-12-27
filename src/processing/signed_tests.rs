@@ -220,10 +220,8 @@ fn complete_signed_program_matches_independent_review_primitives() {
         f64::from(placed.initial_position[0]) / 1_000.0,
         f64::from(placed.initial_position[1]) / 1_000.0,
     ];
-    let mut source = format!("G0 X{:.3} Y{:.3}\n", seed[0], seed[1]).into_bytes();
-    source.extend_from_slice(&emitted.bytes);
     let reviewed = crate::gcode_import::review_bytes(
-        &source,
+        &emitted.bytes,
         &machine.external_import_profile(false),
         &cancel,
         |_, _| {},

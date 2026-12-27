@@ -477,6 +477,8 @@ fn review_layout(viewport: Vec2, has_review: bool) -> (f32, f32) {
 
 fn review_error_key(error: &str) -> Option<&'static str> {
     match error {
+        _ if error.ends_with(gcode_import::AMBIGUOUS_ARC) => Some("gcode_review.ambiguous_arc"),
+        _ if error.ends_with(gcode_import::UNKNOWN_START) => Some("gcode_review.unknown_start"),
         "G-code review worker stopped unexpectedly" => Some("gcode_review.worker_stopped"),
         "Choose a nonempty regular G-code file no larger than 16 MiB" => {
             Some("gcode_review.choose_file")
@@ -542,23 +544,22 @@ fn build_preview(review: &ReviewedGcode, rect: Rect) -> PreviewCache {
                 from,
                 to,
                 center: arc_center,
+                sweep,
                 clockwise,
                 power,
                 ..
             } => {
                 let radius = (from[0] - arc_center[0]).hypot(from[1] - arc_center[1]);
                 let first = (from[1] - arc_center[1]).atan2(from[0] - arc_center[0]);
-                let last = (to[1] - arc_center[1]).atan2(to[0] - arc_center[0]);
-                let sweep = if from == to {
-                    std::f64::consts::TAU
-                } else if clockwise {
-                    (first - last).rem_euclid(std::f64::consts::TAU)
-                } else {
-                    (last - first).rem_euclid(std::f64::consts::TAU)
-                };
                 let steps = ((radius * scale * sweep / 2.0).ceil() as usize).clamp(2, 4096);
                 let points = (0..=steps)
                     .map(|index| {
+                        if index == 0 {
+                            return map(from);
+                        }
+                        if index == steps {
+                            return map(to);
+                        }
                         let fraction = index as f64 / steps as f64;
                         let angle = if clockwise {
                             first - sweep * fraction
@@ -636,6 +637,7 @@ mod tests {
             s_max: 1000,
             declared_bounds: true,
             assumes_g54_page_origin: true,
+            origin: Default::default(),
         }
     }
 
@@ -683,6 +685,59 @@ mod tests {
                     .iter()
                     .all(|bits| f32::from_bits(*bits).is_finite()));
             }
+        }
+    }
+
+    #[test]
+    fn quality870_circle_survives_unit_switch_and_axis_reflection() {
+        use crate::machine::OriginCorner::*;
+        for origin in [LowerLeft, UpperLeft, LowerRight, UpperRight] {
+            let device = ImportProfile {
+                workspace_mm: [120., 100.],
+                origin,
+                ..profile()
+            };
+            let check = |s: &str| {
+                gcode_import::review_bytes(
+                    s.as_bytes(),
+                    &device,
+                    &AtomicBool::new(false),
+                    |_, _| {},
+                )
+            };
+            for direction in ["G2", "G3"] {
+                for (units, x, i) in [("G20", "3", "-1"), ("G21", "76.2", "-25.4")] {
+                    let code = |y| format!("G21G90G0X76.2Y{y}\n{units}{direction}X{x}I{i}F60\n");
+                    assert!(check(&code(10)).unwrap_err().contains("workspace"));
+                    let inside = check(&code(50)).unwrap();
+                    let [l, b, r, t] = inside.geometry_bounds;
+                    assert!((r - l - 50.8).abs() < 1e-10 && (t - b - 50.8).abs() < 1e-10);
+                    let preview = build_preview(
+                        &inside,
+                        Rect::from_min_size(Pos2::ZERO, Vec2::new(500., 500.)),
+                    );
+                    let pts = &preview.strokes[1].1;
+                    assert!(pts.len() > 100 && pts.first() == pts.last());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn quality870_arc_joins_the_next_line_at_the_reviewed_endpoint() {
+        let review = gcode_import::review_bytes(
+            b"G0X20Y10\nG3X10Y19.991I-10F300\nG1X15\n",
+            &profile(),
+            &AtomicBool::new(false),
+            |_, _| {},
+        )
+        .unwrap();
+        let p = build_preview(
+            &review,
+            Rect::from_min_size(Pos2::ZERO, Vec2::new(500., 500.)),
+        );
+        for pair in p.strokes.windows(2) {
+            assert_eq!(pair[0].1.last(), pair[1].1.first());
         }
     }
 

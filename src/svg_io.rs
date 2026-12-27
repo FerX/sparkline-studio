@@ -85,7 +85,7 @@ fn object_svg_for(object: &Object, include_reference: bool) -> String {
             format!(" transform=\"matrix({a} {b} {c} {d} {e} {f})\"")
         };
         return format!(
-            "<image data-name=\"{}\" data-layer-id=\"{}\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"{}{} href=\"data:image/png;base64,{}\"/>",
+            "<image data-name=\"{}\" data-layer-id=\"{}\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"{} preserveAspectRatio=\"none\" href=\"data:image/png;base64,{}\"/>",
             escaped(&object.name),
             object.layer_id,
             object.origin[0],
@@ -93,11 +93,6 @@ fn object_svg_for(object: &Object, include_reference: bool) -> String {
             object.size[0],
             object.size[1],
             transform,
-            if include_reference {
-                " preserveAspectRatio=\"none\""
-            } else {
-                ""
-            },
             base64(&bytes.into_inner())
         );
     }
@@ -1539,6 +1534,59 @@ mod tests {
             .reduce(|a, b| a.union(b))
             .unwrap();
         assert!((bounds.width() - 18.).abs() < 1e-5 && (bounds.height() - 18.).abs() < 1e-5);
+    }
+
+    #[test]
+    fn quality870_ordinary_svg_keeps_image_extent() {
+        let mut d = Document::default();
+        d.add(
+            "Picture",
+            Geometry::Image {
+                width: 2,
+                height: 1,
+                rgba: vec![0, 20, 50, 255, 90, 120, 222, 255].into(),
+            },
+            [10., 15.],
+            [40., 30.],
+        );
+        let svg = export(&d).unwrap();
+        let (copy, _) = complete(&svg);
+        let b = copy.objects[0].path().bounding_box();
+        assert!(
+            (b.width() - 40.).abs() < 1e-4 && (b.height() - 30.).abs() < 1e-4,
+            "{b:?}"
+        );
+
+        // Import recenters the drawing, so compare the four ordered offsets.
+        let corners = |image: &Object| {
+            let at = |u: f64, v: f64| {
+                image.placement.map_point(kurbo::Point::new(
+                    image.origin[0] + u * image.size[0],
+                    image.origin[1] + v * image.size[1],
+                ))
+            };
+            [at(0., 0.), at(1., 0.), at(1., 1.), at(0., 1.)].map(|p| p - at(0.5, 0.5))
+        };
+        let center = d.objects[0].bounds().center();
+        d.objects[0].placement = d.objects[0]
+            .placement
+            .rotate_about_world(0.37, center)
+            .unwrap();
+        for mirror in [false, true] {
+            if mirror {
+                d.objects[0].placement = d.objects[0]
+                    .placement
+                    .mirror_about_world(crate::placement::MirrorAxis::Vertical, center)
+                    .unwrap();
+            }
+            let (copy, _) = complete(&export(&d).unwrap());
+            for (a, b) in corners(&d.objects[0])
+                .into_iter()
+                .zip(corners(&copy.objects[0]))
+            {
+                assert!((a - b).hypot() < 1e-4, "{a:?} {b:?}");
+            }
+        }
     }
 
     fn complete(source: &str) -> (Document, SvgInspection) {

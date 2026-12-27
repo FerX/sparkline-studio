@@ -321,6 +321,26 @@ fn multipage_annotations_and_selected_sample_keep_exact_order_and_scope() {
             .find(|object| object.location.is_page(page) && object.name.starts_with("Sample "))
             .unwrap()
             .id;
+        let daily = processing::DailyRequest {
+            scope: PreparationScope::Selected {
+                roots: BTreeSet::from([sample]),
+            },
+            placement: None,
+        };
+        let shown = crate::preview::calculate_daily_with_progress(
+            compact.clone(),
+            std::sync::Arc::new(AtomicBool::new(false)),
+            &daily,
+            None,
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(shown.legend.len(), 1);
+        assert!(shown
+            .plan
+            .provenance
+            .iter()
+            .all(|span| span.layer_id == shown.legend[0].layer));
         assert_plan_equivalent(
             &compact,
             &legacy,
@@ -367,4 +387,89 @@ fn schema3_roundtrip_schema4_tamper_and_cancel_remain_bounded() {
             [220.0, 140.0]
         )
     );
+}
+
+#[test]
+fn quality870_compact_cells_keep_air_and_legend() {
+    use crate::machine::automation::{Air, AirPlan};
+    let mut d = publish(
+        CalibrationConfig {
+            horizontal: Sweep::explicit(AxisParameter::Power, vec![10., 40.]).unwrap(),
+            vertical: None,
+            headers: false,
+            grid_lines: false,
+            ..CalibrationConfig::default()
+        },
+        [220., 140.],
+    );
+    let layer = d
+        .objects
+        .iter()
+        .find(|o| o.name.starts_with("Sample "))
+        .unwrap()
+        .layer_id;
+    let source = d.layers.iter_mut().find(|l| l.id == layer).unwrap();
+    source.air_assist = true;
+    source.view_enabled = false;
+    let c = AtomicBool::new(false);
+    let plan = prepared(&d, &PreparationScope::ActivePage);
+    assert!(plan.needs_air());
+    assert!(plan.export(&c).is_err());
+    let machine = processing::MachineExportProfile {
+        air: AirPlan {
+            whole_job: false,
+            output: Air::M7,
+        },
+        origin: Default::default(),
+        policy: Default::default(),
+        s_max: 1000,
+        workspace_mm: [400.; 2],
+    };
+    let bound = plan.export_for_machine(&machine, &c).unwrap();
+    assert!(String::from_utf8_lossy(&bound.bytes)
+        .lines()
+        .any(|l| l == "M7"));
+    assert!(plan
+        .verification
+        .rows
+        .iter()
+        .any(|r| r.kind == processing::verification::Kind::HiddenOutput && r.layer == layer));
+    let mut legacy = independent_schema3_reference(&d);
+    for layer in &mut legacy.layers {
+        if layer.name.starts_with("Legacy calibration ") {
+            layer.air_assist = true;
+        }
+    }
+    let reference = prepared(&legacy, &PreparationScope::ActivePage);
+    for whole_job in [false, true] {
+        let mut device = machine.clone();
+        device.air.whole_job = whole_job;
+        assert_eq!(
+            plan.export_for_machine(&device, &c).unwrap().bytes,
+            reference.export_for_machine(&device, &c).unwrap().bytes
+        );
+    }
+    let preview = crate::preview::calculate(d, std::sync::Arc::new(c)).unwrap();
+    assert!(preview.legend.iter().filter(|l| l.air_assist).count() >= 2);
+    assert!(plan
+        .provenance
+        .iter()
+        .all(|span| preview.legend.iter().any(|l| l.layer == span.layer_id)));
+}
+#[test]
+fn quality870_legend_covers_all_compact_spans() {
+    let d = publish(
+        CalibrationConfig {
+            headers: true,
+            ..CalibrationConfig::default()
+        },
+        [220., 140.],
+    );
+    let preview =
+        crate::preview::calculate(d, std::sync::Arc::new(AtomicBool::new(false))).unwrap();
+    assert!(preview
+        .plan
+        .provenance
+        .iter()
+        .all(|span| preview.legend.iter().any(|l| l.layer == span.layer_id)));
 }

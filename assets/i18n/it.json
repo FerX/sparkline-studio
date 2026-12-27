@@ -3776,6 +3776,8 @@
   "effect_editor.notice.open_failed": "Impossibile aprire l’editor Effetti",
   "effect_editor.notice.publish_failed": "Impossibile applicare il risultato dell’effetto",
   "gcode_review.open_failed": "Impossibile aprire il programma G-code",
+  "gcode_review.ambiguous_arc": "Angolo troppo piccolo per distinguere un arco da un cerchio intero. Verifica gli estremi del percorso.",
+  "gcode_review.unknown_start": "Manca la posizione iniziale. Il file deve indicare X e Y assolute a laser spento prima di movimenti relativi, archi o accensione del laser.",
   "gcode_review.review_failed": "Impossibile verificare il programma G-code",
   "gcode_review.stop_before_open": "Arresta l’operazione in corso prima di esaminare un altro programma",
   "import.notice.worker_failed": "L’importazione dell’elemento si è interrotta prima del completamento",

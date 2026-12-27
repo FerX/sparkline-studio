@@ -18,6 +18,7 @@ const FOOTER: &[u8] = b"M5\nS0\nG21 G17 G90 G94 G54 G40 G49\n";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ImportProfile {
+    pub origin: crate::machine::OriginCorner,
     pub air: crate::machine::automation::Air,
     pub workspace_mm: [f64; 2],
     pub s_max: u32,
@@ -54,6 +55,7 @@ impl ImportProfile {
             digest.update(value.to_bits().to_le_bytes());
         }
         digest.update(self.s_max.to_le_bytes());
+        digest.update(self.origin.label_key().as_bytes());
         if self.air != Default::default() {
             digest.update([self.air as u8]);
         }
@@ -85,6 +87,7 @@ pub enum ReviewPrimitive {
         to: [f64; 2],
         center: [f64; 2],
         clockwise: bool,
+        sweep: f64,
         feed_mm_min: f64,
         power: f64,
     },
@@ -116,6 +119,55 @@ pub struct ReviewedGcode {
 }
 
 impl ReviewedGcode {
+    /// Interpret and validate in native coordinates first. Only the displayed
+    /// primitives and their bounds belong in the application's coordinate frame.
+    fn orient_preview(
+        &mut self,
+        profile: &ImportProfile,
+        cancel: &AtomicBool,
+    ) -> Result<(), String> {
+        let origin = profile.origin;
+        if origin == crate::machine::OriginCorner::LowerLeft {
+            return Ok(());
+        }
+        let extent = crate::machine::quantize_frame_point(profile.workspace_mm)?
+            .map(|v| f64::from(v) / 1000.);
+        let map = |p| origin.map_point(p, extent);
+        let [sx, sy] = origin.signs();
+        for (index, primitive) in self.primitives.iter_mut().enumerate() {
+            if index.is_multiple_of(1024) && cancel.load(Ordering::Relaxed) {
+                return Err("Cancelled".into());
+            }
+            match primitive {
+                ReviewPrimitive::Line { from, to, .. } => {
+                    *from = map(*from);
+                    *to = map(*to);
+                }
+                ReviewPrimitive::Arc {
+                    from,
+                    to,
+                    center,
+                    clockwise,
+                    ..
+                } => {
+                    *from = map(*from);
+                    *to = map(*to);
+                    *center = map(*center);
+                    if sx != sy {
+                        *clockwise = !*clockwise;
+                    }
+                }
+                ReviewPrimitive::Dwell { at, .. } => *at = map(*at),
+            }
+        }
+        for b in [&mut self.motion_bounds, &mut self.geometry_bounds] {
+            let [x, y] = map([b[0], b[1]]);
+            let [u, v] = map([b[2], b[3]]);
+            *b = [x.min(u), y.min(v), x.max(u), y.max(v)];
+        }
+        Ok(())
+    }
+
     pub fn validate_integrity(
         &self,
         profile: &ImportProfile,
@@ -180,12 +232,20 @@ pub fn review_bytes(
         state.apply(block)?;
     }
     progress(data.len(), data.len());
-    state.finish(blocks, source_sha256, profile)
+    let mut review = state.finish(blocks, source_sha256, profile)?;
+    review.orient_preview(profile, cancel)?;
+    Ok(review)
 }
+
+pub(crate) const AMBIGUOUS_ARC: &str = "Arc angle too small to distinguish from a full circle";
+
+pub(crate) const UNKNOWN_START: &str =
+    "Set absolute X and Y with power off before relative motion, arcs or laser use";
 
 struct Interpreter<'a> {
     profile: &'a ImportProfile,
     position: [f64; 2],
+    located: [bool; 2],
     scale: f64,
     absolute: bool,
     motion: u8,
@@ -211,6 +271,7 @@ impl<'a> Interpreter<'a> {
         Self {
             profile,
             position: [0.0, 0.0],
+            located: [false; 2],
             scale: 1.0,
             absolute: true,
             motion: 0,
@@ -315,6 +376,9 @@ impl<'a> Interpreter<'a> {
         } else {
             0.0
         };
+        if self.spindle == 3 && active_power > 0. && self.located != [true; 2] {
+            return Err(UNKNOWN_START.into());
+        }
         self.max_power = self.max_power.max(active_power);
         self.apply_motion_and_nonmodal(&values, &groups, active_power)
     }
@@ -382,6 +446,18 @@ impl<'a> Interpreter<'a> {
                     self.absolute,
                 ),
             ];
+            // A G0 to zero still establishes an axis even if the assumed position was zero.
+            if self.located != [true; 2]
+                && (!self.absolute
+                    || matches!(self.motion, 2 | 3)
+                    || (self.motion != 0 && active_power > 0.))
+            {
+                return Err(UNKNOWN_START.into());
+            }
+            if self.absolute {
+                self.located[0] |= values.contains_key(&'X');
+                self.located[1] |= values.contains_key(&'Y');
+            }
             let changed = end != self.position || matches!(self.motion, 2 | 3);
             if changed {
                 let primitive = if matches!(self.motion, 2 | 3) {
@@ -396,6 +472,7 @@ impl<'a> Interpreter<'a> {
                         to: end,
                         center: arc.center,
                         clockwise: arc.clockwise,
+                        sweep: arc.sweep,
                         feed_mm_min: self.feed.expect("feed checked"),
                         power: active_power,
                     }
@@ -600,9 +677,14 @@ fn arc_geometry(
     scale: f64,
     clockwise: bool,
 ) -> Result<ArcGeometry, String> {
+    // Account only for floating-point roundoff when switching units (e.g. 3 in vs 76.2 mm).
+    let coincident = start
+        .into_iter()
+        .zip(end)
+        .all(|(a, b)| (a - b).abs() <= 4.0 * f64::EPSILON * a.abs().max(b.abs()));
     let (center, radius);
     if let Some(raw_radius) = words.get(&'R') {
-        if words.contains_key(&'I') || words.contains_key(&'J') || start == end {
+        if words.contains_key(&'I') || words.contains_key(&'J') || coincident {
             return Err("Radius arcs need distinct endpoints and no I/J offsets".into());
         }
         let signed_radius = *raw_radius * scale;
@@ -642,13 +724,19 @@ fn arc_geometry(
     }
     let start_angle = (start[1] - center[1]).atan2(start[0] - center[0]);
     let end_angle = (end[1] - center[1]).atan2(end[0] - center[0]);
-    let sweep = if start == end {
+    let sweep = if coincident {
         std::f64::consts::TAU
     } else if clockwise {
         (start_angle - end_angle).rem_euclid(std::f64::consts::TAU)
     } else {
         (end_angle - start_angle).rem_euclid(std::f64::consts::TAU)
     };
+    // GRBL may interpolate a full turn at or below ARC_ANGULAR_TRAVEL_EPSILON.
+    // Do not approve a short segment when controller and review may disagree.
+    const MIN_UNAMBIGUOUS_SWEEP: f64 = 5e-7;
+    if sweep <= MIN_UNAMBIGUOUS_SWEEP {
+        return Err(AMBIGUOUS_ARC.into());
+    }
     Ok(ArcGeometry {
         center,
         radius,
@@ -734,6 +822,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn quality870_arc_rejects_ambiguous_near_zero_sweep_and_radius_circle() {
+        for program in [
+            "G0X20Y10\nG3X20Y10.000001I-10F500\n",
+            "G0X76.2Y10\nG20G2X3R1F20\n",
+        ] {
+            assert!(review(program.as_bytes()).is_err());
+        }
+        assert!(review(b"G0X20Y10\nG3X20Y10.001I-10F500\n").is_ok());
+    }
+
+    #[test]
     fn audit_nonfinite_and_extreme_coordinates_fail_review() {
         for value in [
             "NaN",
@@ -788,6 +887,79 @@ mod tests {
         }
     }
 
+    #[test]
+    fn quality870_rejects_powered_start_without_absolute_xy() {
+        for g in ["", "G0X5\n", "G91G0X1Y1\nG90\n"] {
+            let s = format!(
+                "(Captured G54 start; explicit finalized travel)\n{g}M4 S0\nG1 X20 Y30 F600 S200\n"
+            );
+            assert!(review(s.as_bytes()).is_err());
+        }
+        assert!(review(b"G0 X0 Y0\nM4 S0\nG1 X20 Y30 F600 S200\n").is_ok());
+    }
+
+    #[test]
+    fn quality870_orientation_keeps_native_bytes_arcs_dwell_and_unit_modes() {
+        use crate::machine::OriginCorner;
+        let source = b"G20 G90\nG0X1Y1\nG21\nM3S50\nG4P0.05\nG91\nG3X10Y10I0J10F300\nM5\n";
+        let baseline = review(source).unwrap();
+        for origin in OriginCorner::ALL {
+            let p = ImportProfile {
+                origin,
+                ..profile()
+            };
+            let r = review_bytes(source, &p, &AtomicBool::new(false), |_, _| {}).unwrap();
+            assert_eq!(r.bytes, baseline.bytes);
+            let map = |v| origin.map_point(v, p.workspace_mm);
+            assert!(
+                matches!(r.primitives[1],ReviewPrimitive::Dwell{at,..} if at==map([25.4,25.4]))
+            );
+            let ReviewPrimitive::Arc {
+                from,
+                to,
+                center,
+                clockwise,
+                ..
+            } = r.primitives[2]
+            else {
+                panic!("arc expected")
+            };
+            assert_eq!(from, map([25.4, 25.4]));
+            assert_eq!(to, map([35.4, 35.4]));
+            assert_eq!(center, map([25.4, 35.4]));
+            assert_eq!(
+                clockwise,
+                matches!(origin, OriginCorner::LowerRight | OriginCorner::UpperLeft)
+            );
+            for [x, y] in [from, to] {
+                let [l, b, r, t] = r.geometry_bounds;
+                assert!(x >= l - 1e-8 && y >= b - 1e-8 && x <= r + 1e-8 && y <= t + 1e-8);
+            }
+        }
+        assert!(review(b"M3S30\nG4P1\nG0X1Y2\nG1X2F500\n")
+            .unwrap_err()
+            .contains(UNKNOWN_START));
+    }
+
+    #[test]
+    fn quality870_relative_motion_and_arcs_need_a_known_start_even_at_zero_power() {
+        for program in [
+            "G20G91\nG1X1F10\n",
+            "G90G0Y2\nG91G0X1\nG90G1X1F600\n",
+            "G2X10Y0I5J0F500\n",
+            "M3S100\nG0X1Y2S0\nG1X3F500\n",
+        ] {
+            assert!(
+                review(program.as_bytes())
+                    .unwrap_err()
+                    .contains(UNKNOWN_START),
+                "{program}"
+            );
+        }
+        let limit = review(b"G0X90Y50\nG20G91\nG1X1F10\n").unwrap_err();
+        assert!(limit.contains("workspace"));
+    }
+
     fn profile() -> ImportProfile {
         ImportProfile {
             air: Default::default(),
@@ -795,6 +967,7 @@ mod tests {
             s_max: 1_000,
             declared_bounds: true,
             assumes_g54_page_origin: true,
+            origin: Default::default(),
         }
     }
     fn review(source: &[u8]) -> Result<ReviewedGcode, String> {
@@ -818,7 +991,7 @@ mod tests {
 
     #[test]
     fn relative_inches_and_arc_extrema_are_analytic() {
-        let inches = review(b"G20G91\nG1X1F10\nG21\nY1\n").unwrap();
+        let inches = review(b"G0X0Y0\nG20G91\nG1X1F10\nG21\nY1\n").unwrap();
         assert_eq!(inches.motion_bounds, [0.0, 0.0, 25.4, 1.0]);
         assert_eq!(inches.feed_range_mm_min, [254.0, 254.0]);
         let circle = review(b"G0X20Y10\nG3I-10J0F300\n").unwrap();

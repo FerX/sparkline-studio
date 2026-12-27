@@ -195,37 +195,38 @@ fn calculate_requested(
     let start = Instant::now();
     progress(ProgressSnapshot::indeterminate(ProgressPhase::Preflight));
     let mut progress_error = None;
-    let plan = processing::prepare_daily_reported(&doc, request, &cancel, |event| {
-        let snapshot = match event {
-            processing::PreparationProgress::Artwork { completed, total } => {
-                ProgressSnapshot::determinate(ProgressPhase::PreparingArtwork, completed, total)
+    let (plan, working) =
+        processing::prepare_daily_with_sources(&doc, request, &cancel, |event| {
+            let snapshot = match event {
+                processing::PreparationProgress::Artwork { completed, total } => {
+                    ProgressSnapshot::determinate(ProgressPhase::PreparingArtwork, completed, total)
+                }
+                processing::PreparationProgress::RasterRows { completed, total } => {
+                    ProgressSnapshot::determinate(ProgressPhase::RasterizingImage, completed, total)
+                }
+                processing::PreparationProgress::ImagePlanRows { completed, total } => {
+                    ProgressSnapshot::determinate(ProgressPhase::PlanningImage, completed, total)
+                }
+                processing::PreparationProgress::ImageResourceRows { completed, total } => {
+                    ProgressSnapshot::determinate(
+                        ProgressPhase::CheckingImageResources,
+                        completed,
+                        total,
+                    )
+                }
+                processing::PreparationProgress::Optimizing => Ok(ProgressSnapshot::indeterminate(
+                    ProgressPhase::OptimizingPaths,
+                )),
+                processing::PreparationProgress::Finalizing => Ok(ProgressSnapshot::indeterminate(
+                    ProgressPhase::FinalizingPlan,
+                )),
+            };
+            match snapshot {
+                Ok(snapshot) => progress(snapshot),
+                Err(error) if progress_error.is_none() => progress_error = Some(error),
+                Err(_) => {}
             }
-            processing::PreparationProgress::RasterRows { completed, total } => {
-                ProgressSnapshot::determinate(ProgressPhase::RasterizingImage, completed, total)
-            }
-            processing::PreparationProgress::ImagePlanRows { completed, total } => {
-                ProgressSnapshot::determinate(ProgressPhase::PlanningImage, completed, total)
-            }
-            processing::PreparationProgress::ImageResourceRows { completed, total } => {
-                ProgressSnapshot::determinate(
-                    ProgressPhase::CheckingImageResources,
-                    completed,
-                    total,
-                )
-            }
-            processing::PreparationProgress::Optimizing => Ok(ProgressSnapshot::indeterminate(
-                ProgressPhase::OptimizingPaths,
-            )),
-            processing::PreparationProgress::Finalizing => Ok(ProgressSnapshot::indeterminate(
-                ProgressPhase::FinalizingPlan,
-            )),
-        };
-        match snapshot {
-            Ok(snapshot) => progress(snapshot),
-            Err(error) if progress_error.is_none() => progress_error = Some(error),
-            Err(_) => {}
-        }
-    })?;
+        })?;
     if let Some(error) = progress_error {
         return Err(error);
     }
@@ -251,7 +252,7 @@ fn calculate_requested(
         .iter()
         .map(|span| (span.layer_id, span.stage_id))
         .collect();
-    let legend = doc
+    let legend = working
         .active_job_layers()
         .flat_map(|layer| {
             layer
@@ -278,6 +279,7 @@ fn calculate_requested(
                 })
         })
         .collect();
+    drop(working);
     let display_bytes = processing::resources::bytes(plan.thumbnail.len(), 4)?;
     let mask_bytes = plan.thumbnail.len() / 4;
     let bound_bytes = bound
@@ -378,6 +380,16 @@ fn build_display_images_reported(
             return Err("Cancelled".into());
         }
         let m = plan.motion(i)?;
+        // The thumbnail can lose entire contours when projected onto a larger bed.
+        for point in [previous, m.end] {
+            let [x, y] = plan.display_normalized(point.map(|v| f64::from(v) / 1000.));
+            let x = ((x * w as f64) as usize).min(w - 1);
+            let y = (((1. - y) * h as f64) as usize).min(h - 1);
+            all.add(x, y);
+            if m.power != 0 {
+                content.add(x, y);
+            }
+        }
         if m.power == 0 {
             let a = map(previous, plan, w, h);
             let b = map(m.end, plan, w, h);
@@ -485,6 +497,37 @@ impl Bounds {
 mod tests {
     use super::*;
     use std::sync::atomic::Ordering;
+
+    #[test]
+    fn quality870_crop_includes_unpainted_extrema() {
+        let mut d = Document::default();
+        d.set_page_size([100.; 2]).unwrap();
+        d.add(
+            "Corners",
+            crate::document::Geometry::Rectangle,
+            [10., 10.],
+            [80., 80.],
+        );
+        let c = AtomicBool::new(false);
+        let mut plan = processing::prepare_daily_reported(
+            &d,
+            &processing::DailyRequest::default(),
+            &c,
+            |_| {},
+        )
+        .unwrap();
+        plan.thumbnail.fill(255);
+        plan.thumbnail[0] = 0;
+        let display = build_display_images(&plan, &c).unwrap();
+        let [w, h] = plan.thumbnail_size;
+        for show in [false, true] {
+            let [x, y, r, b] = display.bounds(show);
+            assert!(
+                x <= w / 10 && y <= h / 10 && r >= w * 9 / 10 && b >= h * 9 / 10,
+                "{x} {y} {r} {b}"
+            );
+        }
+    }
 
     #[test]
     #[ignore = "explicit local 50000-contour qualification; requires SPARKLINE_VECTOR_FIXTURE"]

@@ -3776,6 +3776,8 @@
   "effect_editor.notice.open_failed": "The Effects editor could not be opened",
   "effect_editor.notice.publish_failed": "The effect result could not be applied",
   "gcode_review.open_failed": "The G-code program could not be opened",
+  "gcode_review.ambiguous_arc": "Arc angle too small to distinguish from a full circle. Check the endpoints.",
+  "gcode_review.unknown_start": "Unknown start position. The file must establish absolute X and Y with the laser off before relative moves, arcs or laser use.",
   "gcode_review.review_failed": "The G-code program could not be reviewed",
   "gcode_review.stop_before_open": "Stop the running operation before reviewing another program",
   "import.notice.worker_failed": "Artwork import stopped before completion",

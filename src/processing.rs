@@ -180,6 +180,7 @@ impl MachineExportProfile {
     ) -> crate::gcode_import::ImportProfile {
         crate::gcode_import::ImportProfile {
             air: self.air.output,
+            origin: self.origin,
             workspace_mm: self.workspace_mm,
             s_max: self.s_max,
             declared_bounds,
@@ -2354,14 +2355,15 @@ fn powered_stage_count(layer: &Layer, family: ProcessingFamily) -> Option<usize>
     )
 }
 
-fn prepare_optimized_reported(
-    doc: &Document,
+fn prepare_optimized_reported<'a>(
+    doc: &'a Document,
     settings: path_optimization::OptimizationSettings,
     scope: &scope::PreparationScope,
     placement: Option<&placement::Placement>,
     cancel: &AtomicBool,
     mut progress: impl FnMut(PreparationProgress),
-) -> Result<Plan, String> {
+) -> Result<(Plan, std::borrow::Cow<'a, Document>), String> {
+    let source = doc;
     let requested = scope;
     let scope = scope.resolve(doc)?;
     validate_plan_processing_policies(doc, &scope, cancel)?;
@@ -3031,7 +3033,7 @@ fn prepare_optimized_reported(
             proposal_bytes,
         ])?,
     )?;
-    verification.sources(doc, requested, false, cancel)?;
+    verification.sources(doc, source, requested, false, cancel)?;
     let old_headers = resources::bytes(units.capacity(), std::mem::size_of::<PreparedUnit>())?;
     resources::admit(&[
         retained,
@@ -3135,10 +3137,9 @@ fn prepare_optimized_reported(
     plan.contour_contact = contour_contact;
     plan.verification = verification;
     if let Some(placement) = resolved_placement {
-        plan.finalize(&placement, cancel)
-    } else {
-        Ok(plan)
+        plan = plan.finalize(&placement, cancel)?;
     }
+    Ok((plan, expanded))
 }
 
 fn validate_plan_processing_policies(
@@ -3211,9 +3212,16 @@ pub(crate) fn prepare_daily_reported(
     cancel: &AtomicBool,
     progress: impl FnMut(PreparationProgress),
 ) -> Result<Plan, String> {
-    if request.placement.is_none() {
-        return prepare_scoped_reported(doc, &request.scope, cancel, progress);
-    }
+    prepare_daily_with_sources(doc, request, cancel, progress).map(|(plan, _)| plan)
+}
+
+/// The legend needs the actual working layers, including expanded calibration cells.
+pub(crate) fn prepare_daily_with_sources<'a>(
+    doc: &'a Document,
+    request: &DailyRequest,
+    cancel: &AtomicBool,
+    progress: impl FnMut(PreparationProgress),
+) -> Result<(Plan, std::borrow::Cow<'a, Document>), String> {
     let settings = doc
         .jobs
         .iter()
@@ -3231,20 +3239,22 @@ pub(crate) fn prepare_daily_reported(
     )
 }
 
+#[cfg(test)]
 pub(crate) fn prepare_scoped_reported(
     doc: &Document,
     scope: &scope::PreparationScope,
     cancel: &AtomicBool,
     progress: impl FnMut(PreparationProgress),
 ) -> Result<Plan, String> {
-    let settings = doc
-        .jobs
-        .iter()
-        .find(|job| job.id == doc.active_job)
-        .and_then(|job| job.optimization.as_ref())
-        .map(|profile| profile.settings.clone())
-        .unwrap_or_default();
-    prepare_optimized_reported(doc, settings, scope, None, cancel, progress)
+    prepare_daily_reported(
+        doc,
+        &DailyRequest {
+            scope: scope.clone(),
+            placement: None,
+        },
+        cancel,
+        progress,
+    )
 }
 
 pub(crate) fn prepare_with_optimization(
@@ -3266,6 +3276,7 @@ pub(crate) fn prepare_with_optimization(
             }
         },
     )
+    .map(|(plan, _)| plan)
 }
 
 #[cfg(test)]

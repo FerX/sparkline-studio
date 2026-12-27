@@ -60,17 +60,20 @@ impl Report {
         scope: &scope::PreparationScope,
         cancel: &AtomicBool,
     ) -> Result<(), String> {
-        self.sources(doc, scope, true, cancel)
+        self.sources(doc, doc, scope, true, cancel)
     }
     pub(super) fn sources(
         &mut self,
         doc: &Document,
+        source: &Document,
         scope: &scope::PreparationScope,
         failed: bool,
         cancel: &AtomicBool,
     ) -> Result<(), String> {
         let mut hidden = std::collections::BTreeSet::new();
-        for o in doc.active_objects() {
+        // Expansion preserves object identity and order, but assigns temporary layers.
+        for (o, original) in doc.active_objects().zip(source.active_objects()) {
+            debug_assert_eq!(o.id, original.id);
             if cancel.load(Ordering::Relaxed) {
                 return Err("Cancelled".into());
             }
@@ -84,7 +87,7 @@ impl Report {
                 self.excluded += 1;
                 continue;
             }
-            let mut issue = |kind| self.push(o.layer_id, o.id, kind, None);
+            let mut issue = |kind| self.push(original.layer_id, o.id, kind, None);
             if !o.processing_assigned {
                 if failed {
                     issue(Kind::Unassigned)
@@ -117,7 +120,7 @@ impl Report {
                 }
                 continue;
             }
-            if !l.view_enabled && hidden.insert(l.id) {
+            if !l.view_enabled && hidden.insert(original.layer_id) {
                 issue(Kind::HiddenOutput)
             }
             if !failed {

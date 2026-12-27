@@ -183,12 +183,18 @@ pub fn expand_verified_job<'a>(
             }],
             cell.program.global_passes(),
         )?;
-        working
+        let source = document
+            .layer(cell.source_layer)
+            .ok_or("Missing calibration source layer")?;
+        let transient = working
             .layers
             .iter_mut()
             .find(|layer| layer.id == layer_id)
-            .ok_or("Transient calibration layer disappeared")?
-            .program = program;
+            .ok_or("Transient calibration layer disappeared")?;
+        transient.program = program;
+        transient.air_assist = source.air_assist;
+        transient.view_enabled = source.view_enabled;
+        transient.enabled = source.is_processing_output();
         working
             .objects
             .iter_mut()

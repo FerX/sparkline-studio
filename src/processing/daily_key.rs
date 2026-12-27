@@ -477,7 +477,6 @@ mod tests {
             f64::from(plan.initial_position[0]) / 1000.0,
             f64::from(plan.initial_position[1]) / 1000.0,
         ];
-        let mut source = format!("G0 X{:.3} Y{:.3}\n", seed[0], seed[1]).into_bytes();
         let emitted_lines = text
             .lines()
             .filter(|line| line.starts_with("G0 X") || line.starts_with("G1 X"))
@@ -486,15 +485,15 @@ mod tests {
         for (index, line) in emitted_lines.iter().enumerate() {
             assert_emitted_line_matches_motion(line, plan.motion(index).unwrap());
         }
-        source.extend_from_slice(&emitted.bytes);
         let reviewed = crate::gcode_import::review_bytes(
-            &source,
+            &emitted.bytes,
             &ImportProfile {
                 air: Default::default(),
                 workspace_mm: machine.workspace_mm,
                 s_max: machine.s_max,
                 declared_bounds: true,
                 assumes_g54_page_origin: true,
+                origin: Default::default(),
             },
             &cancel,
             |_, _| {},

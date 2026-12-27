@@ -3525,7 +3525,7 @@ fn offline_outline_switches_shapes_and_cancels_without_connection_or_history() {
 }
 #[test]
 fn typed_hull_frame_from_nonzero_head_returns_exactly_without_intermediate_completion() {
-    let (mut app, _) = fixture();
+    let (mut app, ctx) = fixture();
     let profile = app.machine_ui.active().unwrap().clone();
     let jog = crate::machine::build_absolute_jog(&profile, [0., 0.], [50., 60.], 1000.).unwrap();
     app.machine_ui
@@ -3539,6 +3539,7 @@ fn typed_hull_frame_from_nonzero_head_returns_exactly_without_intermediate_compl
         assert!(std::time::Instant::now() < deadline);
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
+    super::daily_integration_tests::adopt(&mut app, &ctx);
     open_ready_frame(&mut app);
     app.machine_ui.frame_editor.as_mut().unwrap().draft.shape = crate::machine::FrameShape::Hull;
     app.machine_ui.frame_editor.as_mut().unwrap().draft.anchor =
@@ -3605,6 +3606,7 @@ fn typed_hull_frame_from_nonzero_head_returns_exactly_without_intermediate_compl
 #[test]
 fn contour334_click_runs_validated_frame_without_confirmation_or_document_mutation() {
     let (mut app, ctx) = fixture();
+    super::daily_integration_tests::adopt(&mut app, &ctx);
     open_ready_frame(&mut app);
     let before = app.doc.clone();
     app.machine_ui
@@ -3639,8 +3641,11 @@ fn contour334_click_runs_validated_frame_without_confirmation_or_document_mutati
 fn frame_reference_form_aligns_xy_and_preserves_precise_drafts_333() {
     for decimals in [0, 2, 6] {
         let (mut app, ctx) = fixture();
+        // Absolute targets are editable only before the plan has been placed.
+        app.machine_ui.runtime = None;
         app.preferences.display.decimal_places = decimals;
         ctx.memory_mut(|memory| memory.set_everything_is_visible(true));
+        super::daily_integration_tests::adopt(&mut app, &ctx);
         app.open_frame_review();
         let editor = app.machine_ui.frame_editor.as_mut().unwrap();
         editor.absolute_target = [100.123456789, 100.987654321];
@@ -3715,7 +3720,13 @@ fn frame_reference_form_aligns_xy_and_preserves_precise_drafts_333() {
 
 #[test]
 fn frame_requires_post_open_observation_and_all_absolute_anchors_share_immutable_input() {
-    let (mut app, _) = fixture();
+    let (mut app, ctx) = fixture();
+    // The fixture's original preview predates the virtual connection.
+    let unplaced = app.preview.as_ref().unwrap().plan.clone();
+    let profile = app.machine_ui.active().unwrap().clone();
+    app.open_frame_review();
+    assert!(app.machine_ui.frame_editor.is_none());
+    super::daily_integration_tests::adopt(&mut app, &ctx);
     app.open_frame_review();
     assert!(!app.frame_position_ready());
     assert!(app
@@ -3729,6 +3740,29 @@ fn frame_requires_post_open_observation_and_all_absolute_anchors_share_immutable
         let editor = app.machine_ui.frame_editor.as_mut().unwrap();
         editor.draft.anchor = anchor;
         editor.draft.mode = crate::machine::FramePlacementMode::Absolute([100., 100.]);
+        let mut offline = editor.draft.clone();
+        offline.plan_id = unplaced.id.clone();
+        let free = crate::machine::build_placed_frame_cancellable(
+            &unplaced,
+            &profile,
+            &offline,
+            [0., 0.],
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert_eq!(free.anchor_target_um, [100000, 100000]);
+        assert_eq!(free.source_plan_id, unplaced.id);
+
+        // A connected plan must retain the placement reviewed in Preview.
+        let expected =
+            crate::machine::frame_anchor(editor.outline.as_ref().unwrap().source_bounds_um, anchor);
+        assert!(app
+            .prepare_frame()
+            .unwrap_err()
+            .contains("retain the finalized daily placement"));
+        assert!(app.machine_ui.frame_job.is_none());
+        app.machine_ui.frame_editor.as_mut().unwrap().draft.mode =
+            crate::machine::FramePlacementMode::Absolute(expected.map(|v| f64::from(v) / 1000.));
         app.prepare_frame().unwrap();
         let job = app.machine_ui.frame_job.take().unwrap();
         let proposal = job
@@ -3737,7 +3771,7 @@ fn frame_requires_post_open_observation_and_all_absolute_anchors_share_immutable
             .unwrap()
             .unwrap()
             .proposal;
-        assert_eq!(proposal.anchor_target_um, [100000, 100000]);
+        assert_eq!(proposal.anchor_target_um, expected);
         assert_eq!(proposal.start_um, [0, 0]);
         assert_eq!(proposal.source_plan_id, original_plan.id);
         assert_eq!(app.doc, before);
@@ -3748,12 +3782,16 @@ fn frame_requires_post_open_observation_and_all_absolute_anchors_share_immutable
     app.machine_ui.runtime = None;
     assert!(app.frame_available());
     app.open_frame_review();
+    assert!(app.machine_ui.frame_editor.is_none());
+    super::daily_integration_tests::adopt(&mut app, &ctx);
+    app.open_frame_review();
     assert!(app.machine_ui.frame_editor.is_some());
     assert!(!app.frame_position_ready());
 }
 #[test]
 fn frame_review_guard_binds_plan_page_revision_profile_epoch_and_quantized_position() {
-    let (mut app, _) = fixture();
+    let (mut app, ctx) = fixture();
+    super::daily_integration_tests::adopt(&mut app, &ctx);
     open_ready_frame(&mut app);
     let before = app.doc.clone();
     app.prepare_frame().unwrap();
@@ -3793,7 +3831,8 @@ fn frame_review_guard_binds_plan_page_revision_profile_epoch_and_quantized_posit
 }
 #[test]
 fn reviewed_frame_executes_once_on_virtual_controller_without_document_mutation() {
-    let (mut app, _) = fixture();
+    let (mut app, ctx) = fixture();
+    super::daily_integration_tests::adopt(&mut app, &ctx);
     open_ready_frame(&mut app);
     app.prepare_frame().unwrap();
     let job = app.machine_ui.frame_job.take().unwrap();
@@ -3842,6 +3881,7 @@ fn reviewed_frame_executes_once_on_virtual_controller_without_document_mutation(
 #[test]
 fn frame_cancel_wins_ready_worker_and_stale_review_cannot_start() {
     let (mut app, ctx) = fixture();
+    super::daily_integration_tests::adopt(&mut app, &ctx);
     open_ready_frame(&mut app);
     app.prepare_frame().unwrap();
     let guard = app.machine_ui.frame_job.as_ref().unwrap().guard.clone();

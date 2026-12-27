@@ -19,7 +19,7 @@ impl CoordinatePolicy {
         match self {
             Self::DeclaredBounds => {
                 if point.iter().enumerate().any(|(axis, value)| {
-                    *value < 0 || f64::from(*value) > workspace[axis] * 1_000.0
+                    *value < 0 || f64::from(*value) / 1_000.0 > workspace[axis]
                 }) {
                     return Err(WORKSPACE_ERROR.into());
                 }
@@ -57,6 +57,16 @@ mod tests {
 
     const WORKSPACE: [f64; 2] = [400.0, 300.0];
 
+    #[test]
+    fn quality870_exact_decimal_edge_is_inside() {
+        for um in [32_010, 64_020, 128_010, 256_020] {
+            let mm = f64::from(um) / 1000.;
+            let p = CoordinatePolicy::DeclaredBounds;
+            p.validate_point([um, um], [mm; 2]).unwrap();
+            assert!(p.validate_point([um + 1, um], [mm; 2]).is_err());
+            assert!(p.validate_point([um, um], [mm, mm - 0.0001]).is_err());
+        }
+    }
     #[test]
     fn declared_bounds_accept_edges_and_reject_negative_axes_or_overrun() {
         let policy = CoordinatePolicy::DeclaredBounds;

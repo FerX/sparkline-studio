@@ -1175,3 +1175,38 @@ fn fixed_point_never_falls_back_to_current_or_outlives_the_reference() {
     wait_idle(&mut app, &ctx);
     assert!(app.build_daily_context().is_err());
 }
+
+#[test]
+fn quality870_same_profile_connection_invalidates_offline_adoption_and_reuse() {
+    let (mut app, ctx, _, _) = fixture();
+    app.connect_simulator(&ctx).unwrap();
+    drop(app.machine_ui.runtime.take());
+    let profile = app.machine_ui.active().unwrap().clone();
+    adopt(&mut app, &ctx);
+    let pending = app.build_daily_context().unwrap();
+    assert!(pending.admission().is_none());
+    assert!(app.daily_preview_current());
+    let result = preview::calculate_daily_with_progress(
+        app.doc.clone(),
+        Arc::new(AtomicBool::new(false)),
+        &pending.request,
+        pending.profile.clone(),
+        &mut |_| {},
+    )
+    .unwrap();
+    let identity = app.daily_profile_identity().unwrap();
+    app.machine_ui.runtime = Some(crate::machine::RuntimeHandle::connect_virtual(profile).unwrap());
+    wait_idle(&mut app, &ctx);
+    assert_eq!(identity, app.daily_profile_identity().unwrap());
+    assert!(app.build_daily_context().unwrap().admission().is_some());
+    assert!(!app.daily_context_current(&pending));
+    assert!(app.retained_daily_program().is_err());
+    assert!(app
+        .install_daily_preview(&ctx, result.clone(), app.revision, None)
+        .is_err());
+    assert!(app
+        .install_daily_preview(&ctx, result, app.revision, Some(pending))
+        .is_err());
+    adopt(&mut app, &ctx);
+    assert!(app.daily_preview_current());
+}
