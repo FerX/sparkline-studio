@@ -874,6 +874,7 @@ impl Studio {
 
     pub(super) fn chat_edit_busy(&self) -> bool {
         self.chat.media.busy()
+            || self.job_transfer.is_some()
             || self.project_io.is_busy()
             || self.chat.automations.busy()
             || self.machine_busy()

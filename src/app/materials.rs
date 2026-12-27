@@ -678,6 +678,7 @@ impl Studio {
         else {
             return Ok(());
         };
+        let destination = crate::plan_export::DestinationReview::capture(path, true)?;
         let catalog = MaterialLibraries::default()
             .with_library(library)
             .map_err(|error| error.to_string())?;
@@ -686,7 +687,7 @@ impl Studio {
             .name("sparkline-material-export".into())
             .spawn(move || {
                 let result =
-                    crate::material_storage::save_material_libraries_atomic(&path, &catalog)
+                    crate::material_storage::export_material_libraries(&destination, &catalog)
                         .map_err(|error| error.to_string());
                 let _ = sender.send(MaterialFileResult::Export(result));
             })

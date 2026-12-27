@@ -61,6 +61,7 @@ impl LibraryStore {
 
     /// Open only on a background worker. An unknown schema is never overwritten.
     pub fn open(path: &Path) -> Result<Self, String> {
+        crate::preferences::transfer::journal::require_session_ready()?;
         let mut connection = Connection::open(path).map_err(failure)?;
         connection
             .busy_timeout(Duration::from_secs(2))

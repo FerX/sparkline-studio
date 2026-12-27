@@ -27,23 +27,18 @@ fn free_job_name(document: &Document, name: &str) -> String {
 }
 
 impl Document {
-    /// The untouched first Job of a new project: nothing drawn, nothing set up.
-    fn placeholder_job(&self) -> Option<JobId> {
-        let [job] = self.jobs.as_slice() else {
-            return None;
-        };
-        let untouched = self.objects.is_empty()
-            && self.groups.is_empty()
-            && self.variable_templates.is_empty()
-            && self.pages.len() == 1
-            && self.layers.len() == 1
-            && job.optimization.is_none();
-        untouched.then_some(job.id)
+    #[cfg(test)]
+    fn import_jobs(&mut self, source: &Document) -> Result<Vec<JobId>, String> {
+        self.import_jobs_into(source, Some(&Document::default()))
     }
 
     /// Add every Job of `source`, in its order, as additional Jobs. Returns the
     /// new identifiers. The whole import is one validated change.
-    pub fn import_jobs(&mut self, source: &Document) -> Result<Vec<JobId>, String> {
+    pub fn import_jobs_into(
+        &mut self,
+        source: &Document,
+        blank: Option<&Document>,
+    ) -> Result<Vec<JobId>, String> {
         if self.version != CURRENT_VERSION {
             return Err("Save this project in the current format before importing Jobs".into());
         }
@@ -57,8 +52,11 @@ impl Document {
         if source.jobs.is_empty() {
             return Err("The project has no Jobs".into());
         }
+        // An empty drawing can still carry Job notes or custom page/layer settings.
+        let placeholder = blank
+            .filter(|initial| *initial == self && self.jobs.len() == 1 && self.objects.is_empty())
+            .map(|_| self.active_job);
         self.workspace_transaction(|d| {
-            let placeholder = d.placeholder_job();
             let mut imported = Vec::with_capacity(source.jobs.len());
             for job in &source.jobs {
                 imported.push(d.import_job(source, job)?);

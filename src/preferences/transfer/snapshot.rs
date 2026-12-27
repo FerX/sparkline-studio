@@ -126,6 +126,7 @@ pub struct Snapshot {
 }
 impl Snapshot {
     pub fn load(path: &Path, admit: Admit, cancel: &AtomicBool) -> Outcome<Self> {
+        journal::require_ready(path)?;
         let catalog = catalog(path)?;
         let tree = files(path, cancel)?;
         let prefs = tree[&Key::Preferences]
@@ -236,9 +237,12 @@ impl Snapshot {
         protect: impl FnOnce(&Bundle) -> Outcome<()>,
     ) -> Outcome<Preferences> {
         active(cancel)?;
-        let result = plan.result(&self.bundle)?;
+        let mut result = plan.result(&self.bundle)?;
         result.check(admit)?;
         let changed = plan.stats().map(|s| s.changes() > 0);
+        // Reconstruct only changed groups. The portable form of unchanged
+        // groups can lose local device bindings, IDs or preset ordering.
+        result.included = changed;
         let mut tree = self.files.clone();
         let mut prefs = self.prefs.clone();
         if changed[SETTINGS] || changed[PRESETS] || changed[DEVICES] {

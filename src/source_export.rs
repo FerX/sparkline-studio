@@ -19,6 +19,7 @@ const IO_CHUNK: usize = 64 * 1024;
 pub struct SvgExportReview {
     pub revision: u64,
     target: PathBuf,
+    destination: Option<Arc<crate::plan_export::DestinationReview>>,
 }
 
 impl SvgExportReview {
@@ -26,7 +27,17 @@ impl SvgExportReview {
         if target.file_name().is_none() {
             return Err("SVG export target must name a file".into());
         }
-        Ok(Self { revision, target })
+        // Relative paths are used only for the in-app demonstration.
+        let destination = target
+            .is_absolute()
+            .then(|| crate::plan_export::DestinationReview::capture(target.clone(), true))
+            .transpose()?
+            .map(Arc::new);
+        Ok(Self {
+            revision,
+            target,
+            destination,
+        })
     }
 
     pub fn target(&self) -> &Path {
@@ -103,7 +114,9 @@ impl StagedSvgExport {
 
 impl Drop for StagedSvgExport {
     fn drop(&mut self) {
-        remove_temporary(&mut self.temporary);
+        if let Some(path) = self.temporary.take() {
+            remove_owned(&path, &self.receipt);
+        }
     }
 }
 
@@ -130,13 +143,13 @@ impl VerifiedSvgExport {
         destination: &crate::plan_export::DestinationReview,
         cancel: &AtomicBool,
     ) -> Result<SvgExportReceipt, String> {
-        if destination.target() != current.target() {
+        if current.destination.as_deref() != Some(destination) {
             return Err("SVG destination does not match the admitted request".into());
         }
         self.publish_inner(current, Some(destination), cancel)
     }
     fn publish_inner(
-        mut self,
+        self,
         current: &SvgExportReview,
         destination: Option<&crate::plan_export::DestinationReview>,
         cancel: &AtomicBool,
@@ -163,14 +176,11 @@ impl VerifiedSvgExport {
             return Err("SVG destination changed after it was selected".into());
         }
         checkpoint(cancel)?;
-        if let Some(destination) = destination {
-            destination.publish_staged(temporary, cancel)?;
-            // Exclusive creation retains the staging name until cleanup.
-            let _ = fs::remove_file(temporary);
-        } else {
-            crate::project_storage::replace_file_atomically(temporary, &self.review.target)?;
-        }
-        self.temporary = None;
+        let destination = destination
+            .or(self.review.destination.as_deref())
+            .ok_or("SVG publication requires a reviewed file destination")?;
+        destination.publish_staged(temporary, cancel)?;
+        // Drop removes the owned staging name after exclusive creation.
         Ok(SvgExportReceipt {
             path: self.review.target.clone(),
             summary: self.summary.clone(),
@@ -180,7 +190,9 @@ impl VerifiedSvgExport {
 
 impl Drop for VerifiedSvgExport {
     fn drop(&mut self) {
-        remove_temporary(&mut self.temporary);
+        if let Some(path) = self.temporary.take() {
+            remove_owned(&path, &self.receipt);
+        }
     }
 }
 
@@ -245,6 +257,7 @@ fn stage_svg_text(
         omitted_reference_count,
     };
     let temporary = crate::project_storage::unique_sibling_temporary_path(&review.target, "svg")?;
+    let mut created = None;
     let result = (|| {
         let mut options = OpenOptions::new();
         options.read(true).write(true).create_new(true);
@@ -256,6 +269,7 @@ fn stage_svg_text(
         let mut file = options
             .open(&temporary)
             .map_err(|error| format!("Could not create SVG staging file: {error}"))?;
+        created = Some(receipt_from_file(&file)?);
         write_cancelled(&mut file, bytes, cancel)?;
         checkpoint(cancel)?;
         file.sync_all()
@@ -280,7 +294,9 @@ fn stage_svg_text(
         })
     })();
     if result.is_err() {
-        let _ = fs::remove_file(temporary);
+        if let Some(owner) = created {
+            remove_owned(&temporary, &owner);
+        }
     }
     result
 }
@@ -412,12 +428,6 @@ fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
-fn remove_temporary(temporary: &mut Option<PathBuf>) {
-    if let Some(path) = temporary.take() {
-        let _ = fs::remove_file(path);
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct FileReceipt {
     len: u64,
@@ -432,6 +442,14 @@ struct FileReceipt {
     volume_serial: u64,
     #[cfg(windows)]
     file_id: [u8; 16],
+}
+
+fn remove_owned(path: &Path, owner: &FileReceipt) {
+    if fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
+        && file_receipt(path).is_ok_and(|f| same_file_identity(owner, &f))
+    {
+        let _ = fs::remove_file(path);
+    }
 }
 
 fn file_receipt(path: &Path) -> Result<FileReceipt, String> {
@@ -641,6 +659,19 @@ mod tests {
         assert_eq!(fs::read(target).unwrap(), b"external change");
     }
 
+    #[test]
+    fn quality869_svg_rejects_destination_created_before_the_worker_starts() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = target(dir.path(), "drawing.svg");
+        let review = SvgExportReview::new(7, path.clone()).unwrap();
+        fs::write(&path, b"external").unwrap();
+        let cancel = AtomicBool::new(false);
+        let result = stage_svg_export(Arc::new(fixture()), review.clone(), &cancel)
+            .and_then(|staged| staged.verify_for_publication(&cancel))
+            .and_then(|verified| verified.publish(&review, &cancel));
+        assert!(result.is_err());
+        assert_eq!(fs::read(path).unwrap(), b"external");
+    }
     #[test]
     fn newly_created_target_after_absent_review_is_preserved() {
         let directory = tempfile::tempdir().unwrap();

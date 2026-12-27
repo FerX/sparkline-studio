@@ -265,7 +265,14 @@ pub(super) fn finalize_pdf_import(
     let mut first = None;
     for file in std::mem::take(&mut prepared.pdfs) {
         check_cancel(cancel)?;
-        let adopted = crate::pdf_io::prepare_selected(&prepared.document, file.proposal, cancel)?;
+        let center = match file.landing {
+            Landing::Standard => None,
+            Landing::ActivePage(point) => {
+                Some(point.unwrap_or_else(|| prepared.document.page_size().map(|d| d * 0.5)))
+            }
+        };
+        let adopted =
+            crate::pdf_io::prepare_selected_at(&prepared.document, file.proposal, cancel, center)?;
         if adopted.pages > 0 {
             first.get_or_insert(adopted.document.active_page);
         }
@@ -482,6 +489,7 @@ mod tests {
                     svg_colors: Vec::new(),
                     own_pages: Default::default(),
                     pdfs: vec![PdfFile {
+                        landing: Landing::Standard,
                         name: "Long source document name with many pages and source details.pdf"
                             .repeat(3),
                         proposal: crate::pdf_io::Proposal {
@@ -601,6 +609,26 @@ mod tests {
         let mut studio = Studio::initialize(&ctx, false, None);
         let original = studio.doc.clone();
         let cancel = AtomicBool::new(false);
+        let mut pasted = prepare_import_batch_reporting(
+            original.clone(),
+            &[(png.clone(), false), (pdf.clone(), false)],
+            &cancel,
+            &AtomicU8::new(0),
+            None,
+            Landing::ActivePage(Some([30., 40.])),
+        )
+        .unwrap();
+        pasted.pdfs[0].proposal.pages[0].selected = true;
+        let pasted = finalize_pdf_import(pasted, &cancel).unwrap();
+        assert_eq!(pasted.document.pages, original.pages);
+        let export = crate::pdf_export::plan(
+            &pasted.document,
+            crate::pdf_export::Scope::Page,
+            &[],
+            &cancel,
+        )
+        .unwrap();
+        assert_eq!(export.pages[0].ids.len(), 3);
         let mut proposal = prepare_import_batch(
             original.clone(),
             &[(svg, true), (png, false), (pdf, false)],
@@ -779,5 +807,84 @@ mod tests {
                 assert_ne!(text, cause);
             }
         }
+    }
+
+    #[test]
+    fn quality869_pasted_pdf_and_picture_share_page_and_undo() {
+        let ctx = egui::Context::default();
+        let mut studio = Studio::initialize(&ctx, false, None);
+        let before = studio.doc.clone();
+        let mut doc = before.clone();
+        let id = doc.add(
+            "Photo",
+            Geometry::Image {
+                width: 1,
+                height: 1,
+                rgba: vec![1, 2, 3, 255].into(),
+            },
+            [1., 1.],
+            [2., 2.],
+        );
+        let mut input = Document::default();
+        input.add("Outline", Geometry::Rectangle, [1., 2.], [10., 6.]);
+        input.objects[0].imported_source = Some(crate::document::ImportedSource {
+            format: crate::document::ImportedFormat::Pdf,
+            source_sha256: "a".repeat(64),
+            element_id: Some("page:1/object:1".into()),
+            group_ids: vec![],
+        });
+        input.objects[0].processing_assigned = false;
+        let page = crate::pdf_io::Page {
+            index: 0,
+            objects: input.objects,
+            groups: vec![],
+            size_mm: Some([21., 28.]),
+            text_glyphs: 0,
+            invisible_text_glyphs: 0,
+            issues: vec![],
+            selected: true,
+            thumbnail: None,
+        };
+        let file = PdfFile {
+            name: "paste.pdf".into(),
+            landing: Landing::ActivePage(Some([30., 40.])).stepped(1),
+            proposal: crate::pdf_io::Proposal {
+                source_sha256: "a".repeat(64),
+                pixels: 0,
+                pages: vec![page],
+            },
+        };
+        let batch = PreparedImport {
+            document: doc,
+            selection: vec![id],
+            notice: ImportNotice::Image,
+            raster_count: 0,
+            changes: Default::default(),
+            fonts: Default::default(),
+            pdfs: vec![file],
+            svg_colors: vec![],
+            own_pages: Default::default(),
+        };
+        let prepared = finalize_pdf_import(batch, &AtomicBool::new(false)).unwrap();
+        assert_eq!(prepared.document.pages, before.pages);
+        let object = &prepared.document.objects[1];
+        assert_eq!(object.bounds().center(), kurbo::Point::new(40., 50.));
+        assert_eq!(object.size, [10., 6.]);
+        assert_eq!(object.location, before.active_page.into());
+        studio.fit = false;
+        studio.adopt_import(prepared);
+        assert!(!studio.fit);
+        assert_eq!(studio.doc.active_objects().count(), 2);
+        let plan = crate::pdf_export::plan(
+            &studio.doc,
+            crate::pdf_export::Scope::Page,
+            &[],
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert_eq!(plan.pages.len(), 1);
+        assert_eq!(plan.pages[0].ids.len(), 2);
+        studio.undo_action();
+        assert_eq!(studio.doc, before);
     }
 }

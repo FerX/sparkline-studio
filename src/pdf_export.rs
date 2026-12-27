@@ -196,6 +196,7 @@ fn digest_file(path: &Path, cancel: &AtomicBool) -> Result<[u8; 32], String> {
     }
     Ok(hash.finalize().into())
 }
+#[cfg(test)]
 pub(crate) fn stage(
     doc: Arc<Document>,
     scope: Scope,
@@ -207,6 +208,27 @@ pub(crate) fn stage(
 ) -> Result<Staged, String> {
     checkpoint(cancel)?;
     let destination = DestinationReview::capture(target, true)?;
+    stage_reviewed(
+        doc,
+        scope,
+        selected,
+        revision,
+        destination,
+        cancel,
+        progress,
+    )
+}
+pub(crate) fn stage_reviewed(
+    doc: Arc<Document>,
+    scope: Scope,
+    selected: Vec<u64>,
+    revision: u64,
+    destination: DestinationReview,
+    cancel: &AtomicBool,
+    progress: &Progress,
+) -> Result<Staged, String> {
+    checkpoint(cancel)?;
+    destination.validate_current()?;
     let plan = plan(&doc, scope, &selected, cancel)?;
     progress.total.store(plan.pages.len(), Ordering::Relaxed);
     let bytes = writer::encode(&doc, &plan, cancel, progress)?;

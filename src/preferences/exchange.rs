@@ -238,7 +238,11 @@ pub fn read_preset_file(path: &Path) -> Result<Vec<u8>, PresetFileError> {
 }
 
 /// Replace `path` only with a complete file.
-pub fn write_preset_file(path: &Path, bytes: &[u8]) -> Result<(), PresetFileError> {
+pub fn write_preset_file(
+    destination: &crate::plan_export::DestinationReview,
+    bytes: &[u8],
+) -> Result<(), PresetFileError> {
+    let path = destination.target();
     let write = |error: std::io::Error| PresetFileError::Write(error.to_string());
     let parent = path
         .parent()
@@ -255,7 +259,9 @@ pub fn write_preset_file(path: &Path, bytes: &[u8]) -> Result<(), PresetFileErro
             .map_err(write)?;
     }
     file.as_file().sync_all().map_err(write)?;
-    file.persist(path).map_err(|error| write(error.error))?;
+    destination
+        .publish_staged(file.path(), &std::sync::atomic::AtomicBool::new(false))
+        .map_err(PresetFileError::Write)?;
     Ok(())
 }
 

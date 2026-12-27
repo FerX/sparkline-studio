@@ -216,3 +216,78 @@ fn replace_keeps_paired_device_and_roundtrips_another_bed_with_the_same_name() {
     assert_eq!(fresh.counts[DEVICES], 2);
     assert_eq!(fresh.prefs.device_templates.len(), 1);
 }
+
+#[test]
+fn quality869_macro_only_restore_keeps_local_ambiguous_positions() {
+    for mode in [Mode::Replace, Mode::Custom, Mode::Merge] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("preferences.json");
+        let file = dir.path().join("machine-preferences.json");
+        let mut d:MachineProfile=serde_json::from_value(json!({"id":"source-id","name":"Demo","serial_port":"COM99","baud":115200,"workspace_mm":[400.,320.],"s_max":1000,"version_prefix":"auto","coordinate_mode":"ManualPositioning"})).unwrap();
+        let mut m = MachinePreferences::default();
+        m.positions.push(SavedPosition {
+            id: "P1".into(),
+            profile_id: d.id.clone(),
+            name: "Corner".into(),
+            xy_mm: [2., 4.],
+        });
+        m.parking.push(crate::machine::Parking {
+            profile_id: d.id.clone(),
+            xy_mm: [2., 4.],
+            after_job: true,
+            after_homing: true,
+        });
+        let mut profiles = vec![d.clone()];
+        d.id = "second".into();
+        d.serial_port = "COM11".into();
+        profiles.push(d);
+        fs::write(
+            dir.path().join("machines.json"),
+            serde_json::to_vec(&ProfileCatalog {
+                profiles: profiles.clone(),
+                ..Default::default()
+            })
+            .unwrap(),
+        )
+        .unwrap();
+        fs::write(&file, serde_json::to_vec(&m).unwrap()).unwrap();
+        let local = load(&path);
+        let mut incoming = Bundle {
+            included: [false; COUNT],
+            items: vec![],
+        };
+        let mut source = MachinePreferences::default();
+        source.macros.push(CommandMacro {
+            id: "M1".into(),
+            name: "Status".into(),
+            source: "?".into(),
+        });
+        incoming
+            .add_operations(&profiles, &source, &Default::default())
+            .unwrap();
+        let mut plan = local.plan(incoming);
+        plan.mode = mode;
+        plan.selected = [false; COUNT];
+        plan.selected[MACROS] = true;
+        local
+            .apply(plan, admit, &AtomicBool::new(false), |_| Ok(()))
+            .unwrap();
+        let saved: MachinePreferences = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+        assert_eq!(saved.macros.len(), 1);
+        assert_eq!(saved.positions, m.positions);
+        assert_eq!(saved.parking, m.parking);
+        assert_eq!(saved.pending_imports, m.pending_imports);
+    }
+}
+#[test]
+fn quality869_unresolved_restore_blocks_preference_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("preferences.json");
+    let mut draft = Preferences::default();
+    save_preferences_atomic(&path, &draft).unwrap();
+    let before = fs::read(&path).unwrap();
+    fs::write(path.with_extension("restore-journal"), b"unresolved").unwrap();
+    draft.display.interface_zoom_percent = 95;
+    assert!(save_preferences_atomic(&path, &draft).is_err());
+    assert_eq!(fs::read(path).unwrap(), before);
+}

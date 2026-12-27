@@ -277,6 +277,7 @@ fn pdf_inclusion_and_preview_identify_the_source_even_for_omissions_and_matching
     let artwork = &artwork.objects[before.objects.len()..];
     let files = || {
         [None, Some("Unsupported clipping path")].map(|issue| PdfFile {
+            landing: Landing::Standard,
             name: "same.pdf".into(),
             proposal: crate::pdf_io::Proposal {
                 source_sha256: "0".repeat(64),

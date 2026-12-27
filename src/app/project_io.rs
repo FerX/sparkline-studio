@@ -111,7 +111,7 @@ enum Request {
     Save {
         snapshot: Box<Document>,
         revision: u64,
-        target: PathBuf,
+        destination: Result<Box<crate::plan_export::DestinationReview>, (PathBuf, String)>,
         metadata: project_storage::Metadata,
         baseline: Option<project_storage::DiskBaseline>,
         continuation: Option<Continuation>,
@@ -269,10 +269,13 @@ impl ProjectIoController {
         baseline: Option<project_storage::DiskBaseline>,
         continuation: Option<Continuation>,
     ) {
+        let destination = project_storage::review_target(&target)
+            .map(Box::new)
+            .map_err(|error| (target, error));
         self.submit(Request::Save {
             snapshot: Box::new(snapshot),
             revision,
-            target,
+            destination,
             metadata,
             baseline,
             continuation,
@@ -435,8 +438,16 @@ impl ProjectIoController {
             Request::Lbrn { path, revision, .. } => (path.clone(), *revision),
             Request::Open { path, revision, .. } => (path.clone(), *revision),
             Request::Save {
-                target, revision, ..
-            } => (target.clone(), *revision),
+                destination,
+                revision,
+                ..
+            } => (
+                match destination {
+                    Ok(review) => review.target().to_owned(),
+                    Err((path, _)) => path.clone(),
+                },
+                *revision,
+            ),
         };
         let cancel = Arc::new(AtomicBool::new(false));
         let worker_cancel = Arc::clone(&cancel);
@@ -475,18 +486,23 @@ impl ProjectIoController {
                 Request::Save {
                     snapshot,
                     revision,
-                    target,
+                    destination,
                     metadata,
                     baseline,
                     continuation,
                 } => {
-                    let result = project_storage::save_with_metadata(
-                        &snapshot,
-                        &target,
-                        metadata,
-                        baseline,
-                        &worker_cancel,
-                    );
+                    let result = destination
+                        .map_err(|(_, error)| error)
+                        .and_then(|review| {
+                            project_storage::stage_with_metadata(
+                                &snapshot,
+                                *review,
+                                metadata,
+                                baseline,
+                                &worker_cancel,
+                            )
+                        })
+                        .and_then(|staged| staged.publish(&worker_cancel));
                     WorkerResult::Save {
                         revision,
                         continuation,
@@ -936,5 +952,25 @@ mod tests {
             }]
         ));
         assert!(!controller.is_busy());
+    }
+
+    #[test]
+    fn quality869_save_as_preserves_a_file_created_while_queued() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("chosen.spark");
+        let mut io = ProjectIoController::default();
+        io.request_open(dir.path().join("missing.spark"), 1, OpenPurpose::User);
+        // Until poll() sees completion of the first worker, the save is queued.
+        io.request_save(Document::demo(), 1, path.clone(), None, None);
+        fs::write(&path, b"external project").unwrap();
+        let event = wait_for_event(&mut io, 1);
+        assert_eq!(fs::read(path).unwrap(), b"external project");
+        assert!(matches!(
+            event,
+            ProjectIoEvent::Failed {
+                operation: ProjectIoOperation::Save,
+                ..
+            }
+        ));
     }
 }

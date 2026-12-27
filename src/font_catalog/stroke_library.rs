@@ -140,6 +140,7 @@ fn discover(directory: &Path, cancel: &AtomicBool) -> Result<Vec<StrokeEntry>, S
 
 /// Validate first, then publish without replacing any existing library entry.
 pub fn import(path: &Path, directory: &Path, cancel: &AtomicBool) -> Result<StrokeEntry, String> {
+    crate::preferences::transfer::journal::require_session_ready()?;
     let entry = read(path, cancel)?;
     let digest = format!("{:x}", Sha256::digest(entry.bytes.as_slice()));
     let destination = directory.join(format!("custom-{digest}.svg"));

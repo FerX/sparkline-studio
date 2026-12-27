@@ -127,7 +127,11 @@ impl Bundle {
         admit: Admit,
     ) -> Outcome<Preferences> {
         let mut out = p.clone();
-        if let Some(item) = self.group(SETTINGS).next() {
+        if let Some(item) = self
+            .group(SETTINGS)
+            .next()
+            .filter(|_| self.included[SETTINGS])
+        {
             if item.name != "SparkLine" || !item.scope.is_empty() {
                 return Err(INVALID);
             }

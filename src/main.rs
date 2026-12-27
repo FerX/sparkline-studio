@@ -210,7 +210,7 @@ fn main() -> eframe::Result {
     let created_in_callback = created.clone();
     let after_close = updates::AfterClose::default();
     let restart = after_close.clone();
-    if preferences::transfer::journal::recover(&Studio::preferences_for(&args)).is_err() {
+    if preferences::transfer::journal::start_session(Studio::preferences_for(&args)).is_err() {
         rfd::MessageDialog::new()
             .set_title("SparkLine Studio")
             .set_description(app::profile_recovery_message())

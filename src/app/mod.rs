@@ -761,7 +761,13 @@ impl Studio {
         self.finish_quick_recipe();
         let decision = crate::native_quit::decide_close(CloseConditions {
             material_io: self.materials_store.busy() || self.material_file_job.is_some(),
-            project_io: self.project_io.is_busy() || self.chat.file_pending.is_some(),
+            project_io: self.project_io.is_busy()
+                || self.chat.file_pending.is_some()
+                || self.job_transfer.is_some()
+                || self.system_paste.is_some()
+                || self.import_job.is_some()
+                || self.import_review.is_some()
+                || self.export_job.is_some(),
             machine: self.machine_blocks_quit(),
             dirty: self.dirty(),
             recovery_ready: self.recovery.ready_to_close(),

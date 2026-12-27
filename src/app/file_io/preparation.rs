@@ -76,6 +76,7 @@ pub(super) fn prepare_import_batch_reporting(
             }
             stage.store(2, Ordering::Relaxed);
             pdfs.push(PdfFile {
+                landing: landing.stepped(file_index),
                 name: path
                     .file_name()
                     .unwrap_or_default()

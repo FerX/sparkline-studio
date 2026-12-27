@@ -400,6 +400,7 @@ impl MachinePreferencesStore {
         Ok(preferences)
     }
     pub fn save(&self, preferences: &MachinePreferences) -> Result<(), String> {
+        crate::preferences::transfer::journal::require_session_ready()?;
         preferences.validate()?;
         let bytes = serde_json::to_vec_pretty(preferences).map_err(|error| error.to_string())?;
         if bytes.len() > MAX_STORAGE_BYTES {

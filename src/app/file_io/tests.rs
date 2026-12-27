@@ -800,3 +800,46 @@ fn pre_cancelled_import_never_reads_or_adopts() {
     .unwrap_err()
     .contains("cancelled"));
 }
+
+#[test]
+fn quality869_escape_precedes_a_result_ready_in_the_same_frame() {
+    let ctx = egui::Context::default();
+    let mut studio = Studio::initialize(&ctx, false, None);
+    let mut draft = studio.doc.clone();
+    draft.add("Old import", Geometry::Rectangle, [10., 10.], [10., 10.]);
+    let (tx, rx) = mpsc::channel();
+    tx.send(Ok(PreparedImport {
+        document: draft,
+        selection: vec![0],
+        notice: ImportNotice::Image,
+        raster_count: 0,
+        changes: Default::default(),
+        fonts: Default::default(),
+        pdfs: Vec::new(),
+        svg_colors: Vec::new(),
+        own_pages: Default::default(),
+    }))
+    .unwrap();
+    studio.import_job = Some(FileImportJob {
+        revision: studio.revision,
+        cancel: Arc::new(AtomicBool::new(false)),
+        stage: Arc::new(AtomicU8::new(2)),
+        progress: Arc::new(ImportProgress::new(&[])),
+        rx,
+    });
+
+    let before = studio.doc.clone();
+    let raw = egui::RawInput {
+        events: vec![egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+        ..Default::default()
+    };
+    let _ = ctx.run(raw, |ctx| studio.poll_file_import(ctx));
+    assert_eq!(studio.doc, before);
+    assert!(studio.history.undo.is_empty() && studio.import_review.is_none());
+}

@@ -85,12 +85,7 @@ pub(super) fn classify(
         return Content::Internal;
     }
     if !files.is_empty() {
-        let files: Vec<_> = files
-            .into_iter()
-            .filter(|path| supported(path))
-            .take(MAX_FILES)
-            .collect();
-        return if files.is_empty() {
+        return if files.len() > MAX_FILES || !files.iter().all(|path| supported(path)) {
             Content::UnsupportedFiles
         } else {
             Content::Files(files)
@@ -289,7 +284,7 @@ mod tests {
             classify(
                 Some("mark"),
                 Some(svg()),
-                vec![file.clone(), "/tmp/notes.txt".into()],
+                vec![file.clone()],
                 picture.clone()
             ),
             Content::Files(vec![file])
@@ -354,5 +349,20 @@ mod tests {
             Some("Pasted drawing")
         );
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn quality869_file_paste_never_silently_truncates() {
+        for files in [
+            vec![PathBuf::from("a.png"); MAX_FILES + 1],
+            vec!["a.svg".into(), "note.txt".into()],
+        ] {
+            assert_eq!(classify(None, None, files, None), Content::UnsupportedFiles);
+        }
+        let files = vec![PathBuf::from("a.png"); MAX_FILES];
+        assert_eq!(
+            classify(None, None, files.clone(), None),
+            Content::Files(files)
+        );
     }
 }

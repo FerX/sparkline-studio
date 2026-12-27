@@ -59,6 +59,11 @@ impl StagedSave {
         cancel: &AtomicBool,
     ) -> Result<Self, PreferenceError> {
         check(cancel)?;
+        super::transfer::journal::require_ready(path).map_err(|_| {
+            PreferenceError::Invalid(
+                "Restart to recover the profile before saving preferences".into(),
+            )
+        })?;
         draft.validate()?;
         let original = stamp(path)?;
         if original.is_some() {
@@ -108,6 +113,11 @@ impl StagedSave {
             ));
         }
         check(cancel)?;
+        super::transfer::journal::require_ready(&self.target).map_err(|_| {
+            PreferenceError::Invalid(
+                "Restart to recover the profile before saving preferences".into(),
+            )
+        })?;
         replace_file(&self.temporary, &self.target)?;
         sync_parent(self.target.parent().unwrap())?;
         Ok(())

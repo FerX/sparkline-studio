@@ -2,7 +2,7 @@
 
 use crate::materials::{MaterialError, MaterialLibraries, MAX_LIBRARY_FILE_BYTES};
 use serde::{Deserialize, Serialize};
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::Path;
 
@@ -114,6 +114,24 @@ pub fn save_material_libraries_atomic(
     path: &Path,
     libraries: &MaterialLibraries,
 ) -> Result<(), MaterialError> {
+    crate::preferences::transfer::journal::require_session_ready().map_err(|_| {
+        MaterialError::Invalid("Restart to recover the profile before saving materials".into())
+    })?;
+    save_catalog(path, libraries, None)
+}
+
+pub(crate) fn export_material_libraries(
+    destination: &crate::plan_export::DestinationReview,
+    libraries: &MaterialLibraries,
+) -> Result<(), MaterialError> {
+    save_catalog(destination.target(), libraries, Some(destination))
+}
+
+fn save_catalog(
+    path: &Path,
+    libraries: &MaterialLibraries,
+    destination: Option<&crate::plan_export::DestinationReview>,
+) -> Result<(), MaterialError> {
     let bytes = encode_material_libraries(libraries)?;
     if path.exists() {
         let existing = bounded_read(path)?;
@@ -126,30 +144,25 @@ pub fn save_material_libraries_atomic(
         .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
     fs::create_dir_all(parent)?;
-    let temporary = crate::project_storage::unique_sibling_temporary_path(path, "materials")
-        .map_err(MaterialError::Invalid)?;
-    let write_result = (|| -> Result<(), MaterialError> {
-        let mut file = OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .open(&temporary)?;
-        file.write_all(&bytes)?;
-        file.sync_all()?;
-        // Verify the exact temporary payload before it becomes authoritative.
-        let verified = bounded_read(&temporary)?;
-        if verified != bytes {
-            return Err(MaterialError::Invalid(
-                "Material library temporary file verification failed".into(),
-            ));
-        }
-        decode_material_libraries(&verified)?;
-        crate::project_storage::replace_file_atomically(&temporary, path)
-            .map_err(MaterialError::Invalid)
-    })();
-    if write_result.is_err() {
-        let _ = fs::remove_file(&temporary);
+    let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
+    temporary.write_all(&bytes)?;
+    temporary.as_file().sync_all()?;
+    let verified = bounded_read(temporary.path())?;
+    if verified != bytes {
+        return Err(MaterialError::Invalid(
+            "Material library temporary file verification failed".into(),
+        ));
     }
-    write_result
+    decode_material_libraries(&verified)?;
+    if let Some(review) = destination {
+        review
+            .publish_staged(temporary.path(), &std::sync::atomic::AtomicBool::new(false))
+            .map_err(MaterialError::Invalid)
+    } else {
+        crate::project_storage::replace_file_atomically(temporary.path(), path)
+            .map_err(MaterialError::Invalid)?;
+        Ok(())
+    }
 }
 
 fn bounded_read(path: &Path) -> Result<Vec<u8>, MaterialError> {
@@ -332,5 +345,17 @@ mod tests {
             decode_material_libraries(&bytes),
             Err(MaterialError::Limit(_))
         ));
+    }
+
+    #[test]
+    fn quality869_material_export_preserves_another_valid_catalog() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("export.json");
+        let review = crate::plan_export::DestinationReview::capture(path.clone(), true).unwrap();
+        let bytes = encode_material_libraries(&MaterialLibraries::default()).unwrap();
+        std::fs::write(&path, &bytes).unwrap();
+        assert!(export_material_libraries(&review, &MaterialLibraries::default()).is_err());
+        assert_eq!(std::fs::read(path).unwrap(), bytes);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 }

@@ -127,6 +127,13 @@ impl Studio {
         self.pdf_export.review = Some(self.revision);
     }
     fn start_pdf_export(&mut self, scope: Scope, target: PathBuf) {
+        let destination = match crate::plan_export::DestinationReview::capture(target, true) {
+            Ok(target) => target,
+            Err(error) => {
+                self.pdf_export.error = Some(error);
+                return;
+            }
+        };
         let revision = self.revision;
         let document = Arc::new(self.doc.clone());
         let selected = self.selected_ids();
@@ -137,12 +144,12 @@ impl Studio {
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                core::stage(
+                core::stage_reviewed(
                     document,
                     scope,
                     selected,
                     revision,
-                    target,
+                    destination,
                     &worker_cancel,
                     &worker_progress,
                 )

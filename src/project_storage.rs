@@ -298,13 +298,14 @@ pub fn save(
 /// Verified native container, inert until explicitly published by its owner.
 pub(crate) struct StagedProjectSave {
     temporary: PathBuf,
+    owner: crate::plan_export::FileReceipt,
     destination: crate::plan_export::DestinationReview,
-    receipt: Option<SaveReceipt>,
+    receipt: Option<Box<SaveReceipt>>,
     expected: Option<[u8; 32]>,
 }
 impl Drop for StagedProjectSave {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.temporary);
+        crate::plan_export::remove_owned(&self.temporary, &self.owner);
     }
 }
 impl StagedProjectSave {
@@ -319,9 +320,18 @@ impl StagedProjectSave {
         }
         checkpoint(cancel)?;
         check_original(self.destination.target(), self.expected, cancel)?;
+        if !crate::plan_export::still_owned(&self.temporary, &self.owner) {
+            return Err("Project staging file was replaced".into());
+        }
         self.destination.publish_staged(&self.temporary, cancel)?;
-        Ok(self.receipt.take().expect("A staged save publishes once"))
+        Ok(*self.receipt.take().expect("A staged save publishes once"))
     }
+}
+
+pub(crate) fn review_target(
+    target: &Path,
+) -> Result<crate::plan_export::DestinationReview, String> {
+    crate::plan_export::DestinationReview::capture(absolute_path(target), true)
 }
 
 pub(crate) fn stage_save(
@@ -331,12 +341,12 @@ pub(crate) fn stage_save(
     cancel: &AtomicBool,
 ) -> Result<StagedProjectSave, String> {
     checkpoint(cancel)?;
-    let destination = crate::plan_export::DestinationReview::capture(absolute_path(target), true)?;
+    let destination = review_target(target)?;
     stage_save_reviewed(document, destination, source, cancel)
 }
 
 /// AI callers capture this destination with their explicit overwrite intent.
-/// Native Save retains its existing replacement intent through `stage_save`.
+/// Native Save captures the destination before queuing the worker.
 /// An older-schema source may be the target: it is replaced only by the
 /// verified current-schema container.
 pub(crate) fn stage_save_reviewed(
@@ -354,6 +364,7 @@ pub(crate) fn stage_save_reviewed(
     )
 }
 
+#[cfg(test)]
 pub(crate) fn save_with_metadata(
     document: &Document,
     target: &Path,
@@ -362,11 +373,11 @@ pub(crate) fn save_with_metadata(
     cancel: &AtomicBool,
 ) -> Result<SaveReceipt, String> {
     checkpoint(cancel)?;
-    let destination = crate::plan_export::DestinationReview::capture(absolute_path(target), true)?;
+    let destination = review_target(target)?;
     stage_with_metadata(document, destination, metadata, baseline, cancel)?.publish(cancel)
 }
 
-fn stage_with_metadata(
+pub(crate) fn stage_with_metadata(
     document: &Document,
     destination: crate::plan_export::DestinationReview,
     metadata: Metadata,
@@ -389,19 +400,22 @@ fn stage_with_metadata(
     }
     checkpoint(cancel)?;
     let temp = temporary_path(target);
-    let result = write_container(&temp, &manifest_bytes, &assets, cancel).and_then(|written| {
-        checkpoint(cancel)?;
-        let verified = load_container(&temp, cancel)?;
-        if verified.document != canonical || verified.source.metadata != manifest.metadata {
-            return Err(
-                "Written project verification did not reproduce the source document".into(),
-            );
-        }
-        checkpoint(cancel)?;
-        Ok((written, verified))
-    });
+    let file = create_container(&temp)?;
+    let owner = crate::plan_export::receipt_from_file(&file)?;
+    let result =
+        write_created_container(file, &manifest_bytes, &assets, cancel).and_then(|written| {
+            checkpoint(cancel)?;
+            let verified = load_container(&temp, cancel)?;
+            if verified.document != canonical || verified.source.metadata != manifest.metadata {
+                return Err(
+                    "Written project verification did not reproduce the source document".into(),
+                );
+            }
+            checkpoint(cancel)?;
+            Ok((written, verified))
+        });
     if result.is_err() {
-        let _ = fs::remove_file(&temp);
+        crate::plan_export::remove_owned(&temp, &owner);
     }
     let ((stored_asset_bytes, expanded_asset_bytes), verified) = result?;
     let receipt = SaveReceipt {
@@ -419,8 +433,9 @@ fn stage_with_metadata(
     };
     Ok(StagedProjectSave {
         temporary: temp,
+        owner,
         destination,
-        receipt: Some(receipt),
+        receipt: Some(Box::new(receipt)),
         expected,
     })
 }
@@ -609,19 +624,32 @@ fn add_asset(
     Ok(())
 }
 
+fn create_container(path: &Path) -> Result<File, String> {
+    fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(|error| format!("Could not create project temporary file: {error}"))
+}
+
+#[cfg(test)]
 fn write_container(
     path: &Path,
     manifest: &[u8],
     assets: &[PendingAsset],
     cancel: &AtomicBool,
 ) -> Result<(u64, u64), String> {
-    let mut file = BufWriter::new(
-        fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(path)
-            .map_err(|error| format!("Could not create project temporary file: {error}"))?,
-    );
+    write_created_container(create_container(path)?, manifest, assets, cancel)
+}
+
+fn write_created_container(
+    file: File,
+    manifest: &[u8],
+    assets: &[PendingAsset],
+    cancel: &AtomicBool,
+) -> Result<(u64, u64), String> {
+    let mut file = BufWriter::new(file);
     let counts = write_container_payload(&mut file, manifest, assets, cancel)?;
     let inner = file
         .into_inner()
@@ -2035,6 +2063,19 @@ mod staged_save_tests {
         }
     }
 
+    #[test]
+    fn quality869_project_does_not_remove_a_substituted_temporary() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("file.spark");
+        let cancel = AtomicBool::new(false);
+        let staged = stage_save(&Document::demo(), &path, None, &cancel).unwrap();
+        let tmp = staged.temporary.clone();
+        fs::rename(&tmp, dir.path().join("moved.spark")).unwrap();
+        fs::write(&tmp, b"other").unwrap();
+        assert!(staged.publish(&cancel).is_err());
+        assert_eq!(fs::read(tmp).unwrap(), b"other");
+        assert!(!path.exists());
+    }
     #[test]
     fn changed_staged_container_is_rejected_before_replacing_original() {
         let dir = tempfile::tempdir().unwrap();

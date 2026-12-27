@@ -71,7 +71,10 @@ impl Studio {
             "open-recent" => Some(Continuation::OpenRecent),
             _ => None,
         });
-        if self.project_io.is_busy() || self.chat.file_pending.is_some() {
+        if self.job_transfer.is_some()
+            || self.project_io.is_busy()
+            || self.chat.file_pending.is_some()
+        {
             if let Some(next) = continuation {
                 self.project_io
                     .continue_after_current_save(self.revision, next);
@@ -238,7 +241,10 @@ impl Studio {
         if self.live_shape_blocks_output() {
             return;
         }
-        if self.project_io.is_busy() || self.chat.file_pending.is_some() {
+        if self.job_transfer.is_some()
+            || self.project_io.is_busy()
+            || self.chat.file_pending.is_some()
+        {
             self.notice = self.notice_text("project.notice.operation_busy");
             return;
         }
@@ -251,7 +257,11 @@ impl Studio {
     }
 
     pub(super) fn perform(&mut self, action: &str) {
-        if self.project_io.is_busy() || self.chat.file_pending.is_some() || self.machine_busy() {
+        if self.job_transfer.is_some()
+            || self.project_io.is_busy()
+            || self.chat.file_pending.is_some()
+            || self.machine_busy()
+        {
             self.notice = self.notice_text("project.notice.finish_before_replace");
             return;
         }
@@ -502,7 +512,10 @@ impl Studio {
                 }
             }
         }
-        if self.project_io.is_busy() || self.chat.file_pending.is_some() {
+        if self.job_transfer.is_some()
+            || self.project_io.is_busy()
+            || self.chat.file_pending.is_some()
+        {
             ctx.request_repaint_after(std::time::Duration::from_millis(20));
         }
     }

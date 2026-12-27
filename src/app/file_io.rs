@@ -63,6 +63,7 @@ impl Drop for FileImportJob {
     }
 }
 struct PdfFile {
+    landing: Landing,
     name: String,
     proposal: crate::pdf_io::Proposal,
 }
@@ -506,6 +507,9 @@ impl Studio {
     pub(super) fn poll_file_import(&mut self, ctx: &egui::Context) {
         self.import_failure_ui(ctx);
         if let Some(job) = &self.import_job {
+            if self.close_origin.is_some() || ctx.input(|i| i.key_pressed(Key::Escape)) {
+                job.cancel.store(true, Ordering::Relaxed);
+            }
             match job.rx.try_recv() {
                 Ok(result) => {
                     ctx.request_repaint();
@@ -713,7 +717,6 @@ impl Studio {
     }
     fn adopt_import(&mut self, prepared: PreparedImport) {
         let image = matches!(prepared.notice, ImportNotice::Image);
-        let pdf = matches!(prepared.notice, ImportNotice::Pdf { .. });
         let page = self.doc.active_page;
         let before = std::mem::replace(&mut self.doc, prepared.document);
         if self.commit_change(before) {
@@ -730,9 +733,6 @@ impl Studio {
                 .map(|object| object.id)
                 .collect();
             self.selected = self.selection.iter().next().copied();
-            if pdf {
-                self.fit = true;
-            }
             if image {
                 self.open_image_editor(false);
             }

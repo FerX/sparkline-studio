@@ -376,10 +376,20 @@ pub(crate) struct Adopted {
     pub images: usize,
     pub glyphs: usize,
 }
-pub(crate) fn prepare_selected(
+#[cfg(test)]
+fn prepare_selected(
     document: &Document,
     proposal: Proposal,
     cancel: &AtomicBool,
+) -> Result<Adopted, String> {
+    prepare_selected_at(document, proposal, cancel, None)
+}
+
+pub(crate) fn prepare_selected_at(
+    document: &Document,
+    proposal: Proposal,
+    cancel: &AtomicBool,
+    paste_center: Option<[f64; 2]>,
 ) -> Result<Adopted, String> {
     document.validate()?;
     for page in &proposal.pages {
@@ -403,20 +413,45 @@ pub(crate) fn prepare_selected(
         }
         validate_source_groups(&page.groups, page.objects.len())?;
         let size = page.size_mm.ok_or("PDF page size is missing")?;
-        let origin = crate::workspace_canvas::suggest_page_origin(&draft, draft.active_job);
-        let page_id = draft.add_page(
-            draft.active_job,
-            &format!("PDF page {}", page.index + 1),
-            size,
-            origin,
-        )?;
+        // File imports keep the source page. A paste translates the whole page
+        // as a group without rescaling individual shapes or changing provenance.
+        let (page_id, translation) = if let Some([x, y]) = paste_center {
+            let mut bounds: Option<kurbo::Rect> = None;
+            for object in &page.objects {
+                cancelled(cancel)?;
+                let b = object.bounds();
+                bounds = Some(bounds.map_or(b, |rect| rect.union(b)));
+            }
+            let step = 10. * pages as f64;
+            (
+                draft.active_page,
+                bounds.map(|rect| {
+                    let center = rect.center();
+                    [x + step - center.x, y + step - center.y]
+                }),
+            )
+        } else {
+            let origin = crate::workspace_canvas::suggest_page_origin(&draft, draft.active_job);
+            (
+                draft.add_page(
+                    draft.active_job,
+                    &format!("PDF page {}", page.index + 1),
+                    size,
+                    origin,
+                )?,
+                None,
+            )
+        };
         first.get_or_insert(page_id);
         draft.set_active_page(page_id)?;
         pages += 1;
         glyphs += page.text_glyphs;
         let first_member = ids.len();
-        for source in page.objects {
+        for mut source in page.objects {
             cancelled(cancel)?;
+            if let Some(delta) = translation {
+                source.placement = source.placement.translate_world(delta)?;
+            }
             let expected = source.path();
             let id = draft.add(
                 &source.name,

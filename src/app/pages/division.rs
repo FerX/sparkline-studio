@@ -115,88 +115,99 @@ impl Studio {
                 ui.add_space(6.);
                 let height = (room.y - 290.).clamp(66., 225.);
                 let mut ready = false;
-                if !state.key.current(self) {
-                    state.pending.retire();
-                    ui.colored_label(ui.visuals().error_fg_color, text(ctx, "workspace.stale"));
-                } else if let Some(detail) = &state.failure {
-                    form_controls::error_details(ui, "workspace.notice.transaction_failed", detail);
-                } else {
-                    let key = state.key;
-                    let answer = state.pending.ask_lazy(key, ctx, || {
-                        let snapshot = self.doc.clone();
-                        move |cancel| Some(page_division::build(snapshot, key.spec, cancel))
-                    });
-                    let (rect, _) = ui.allocate_exact_size(
-                        Vec2::new(ui.available_width(), height),
-                        egui::Sense::hover(),
-                    );
-                    ui.painter()
-                        .rect_filled(rect, 4., ui.visuals().extreme_bg_color);
-                    match answer {
-                        Some(Ok(review)) => {
-                            draw(ui, rect, review);
-                            ready = true;
-                            ui.strong(text_with(
-                                ctx,
-                                "division.summary",
-                                &[
-                                    ("count", review.sheets.len().to_string()),
-                                    ("cols", review.grid[0].to_string()),
-                                    ("rows", review.grid[1].to_string()),
-                                    ("split", review.divided.to_string()),
-                                ],
-                            ));
-                        }
-                        Some(Err(issue)) => {
-                            if let Issue::Whole { grid, bounds, .. } = issue {
-                                draw_conflict(ui, rect, *grid, *bounds, key.spec);
-                            } else {
-                                ui.painter().text(
-                                    rect.center(),
-                                    egui::Align2::CENTER_CENTER,
-                                    text(ctx, "division.unavailable"),
-                                    egui::FontId::proportional(14.),
-                                    ui.visuals().weak_text_color(),
-                                );
+                // Keep the footer's accessible IDs stable when the spinner
+                // disappears between targeting Cancel and dispatching its click.
+                ui.scope(|ui| {
+                    if !state.key.current(self) {
+                        state.pending.retire();
+                        ui.colored_label(ui.visuals().error_fg_color, text(ctx, "workspace.stale"));
+                    } else if let Some(detail) = &state.failure {
+                        form_controls::error_details(
+                            ui,
+                            "workspace.notice.transaction_failed",
+                            detail,
+                        );
+                    } else {
+                        let key = state.key;
+                        let answer = state.pending.ask_lazy(key, ctx, || {
+                            let snapshot = self.doc.clone();
+                            move |cancel| Some(page_division::build(snapshot, key.spec, cancel))
+                        });
+                        let (rect, _) = ui.allocate_exact_size(
+                            Vec2::new(ui.available_width(), height),
+                            egui::Sense::hover(),
+                        );
+                        ui.painter()
+                            .rect_filled(rect, 4., ui.visuals().extreme_bg_color);
+                        match answer {
+                            Some(Ok(review)) => {
+                                draw(ui, rect, review);
+                                ready = true;
+                                ui.strong(text_with(
+                                    ctx,
+                                    "division.summary",
+                                    &[
+                                        ("count", review.sheets.len().to_string()),
+                                        ("cols", review.grid[0].to_string()),
+                                        ("rows", review.grid[1].to_string()),
+                                        ("split", review.divided.to_string()),
+                                    ],
+                                ));
                             }
-                            match issue {
-                                Issue::Invalid(detail) => form_controls::error_details(
-                                    ui,
-                                    "workspace.notice.transaction_failed",
-                                    detail,
-                                ),
-                                Issue::Whole { name, .. } => {
-                                    ui.colored_label(
-                                        ui.visuals().error_fg_color,
-                                        text_with(
-                                            ctx,
-                                            "division.whole",
-                                            &[("name", name.chars().take(64).collect())],
-                                        ),
+                            Some(Err(issue)) => {
+                                if let Issue::Whole { grid, bounds, .. } = issue {
+                                    draw_conflict(ui, rect, *grid, *bounds, key.spec);
+                                } else {
+                                    ui.painter().text(
+                                        rect.center(),
+                                        egui::Align2::CENTER_CENTER,
+                                        text(ctx, "division.unavailable"),
+                                        egui::FontId::proportional(14.),
+                                        ui.visuals().weak_text_color(),
                                     );
                                 }
-                                _ => {
-                                    let key = match issue {
-                                        Issue::Format => "division.format",
-                                        Issue::Limit => "division.limit",
-                                        Issue::Empty => "division.empty",
-                                        Issue::Linked => "division.linked",
-                                        Issue::Single => "division.single",
-                                        _ => "workspace.unchanged",
-                                    };
-                                    ui.colored_label(ui.visuals().error_fg_color, text(ctx, key));
+                                match issue {
+                                    Issue::Invalid(detail) => form_controls::error_details(
+                                        ui,
+                                        "workspace.notice.transaction_failed",
+                                        detail,
+                                    ),
+                                    Issue::Whole { name, .. } => {
+                                        ui.colored_label(
+                                            ui.visuals().error_fg_color,
+                                            text_with(
+                                                ctx,
+                                                "division.whole",
+                                                &[("name", name.chars().take(64).collect())],
+                                            ),
+                                        );
+                                    }
+                                    _ => {
+                                        let key = match issue {
+                                            Issue::Format => "division.format",
+                                            Issue::Limit => "division.limit",
+                                            Issue::Empty => "division.empty",
+                                            Issue::Linked => "division.linked",
+                                            Issue::Single => "division.single",
+                                            _ => "workspace.unchanged",
+                                        };
+                                        ui.colored_label(
+                                            ui.visuals().error_fg_color,
+                                            text(ctx, key),
+                                        );
+                                    }
                                 }
                             }
-                        }
-                        None => {
-                            ui.put(
-                                Rect::from_center_size(rect.center(), Vec2::splat(22.)),
-                                egui::Spinner::new(),
-                            );
-                            ui.label(text(ctx, "division.busy"));
+                            None => {
+                                ui.put(
+                                    Rect::from_center_size(rect.center(), Vec2::splat(22.)),
+                                    egui::Spinner::new(),
+                                );
+                                ui.label(text(ctx, "division.busy"));
+                            }
                         }
                     }
-                }
+                });
                 ui.label(text(ctx, "division.help"));
                 EditorFooter::below(ui, |footer, ui| {
                     footer.actions_with_text(
@@ -311,4 +322,93 @@ fn draw_conflict(
         egui::Stroke::new(2., ink),
         egui::StrokeKind::Middle,
     );
+}
+
+#[test]
+fn quality869_cancel_remains_addressable_when_the_division_finishes() {
+    use egui::accesskit::{Action, ActionRequest, Role};
+    use std::{
+        sync::mpsc,
+        time::{Duration, Instant},
+    };
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let mut app = Studio::initialize(&ctx, false, None);
+    app.doc.add(
+        "Panel",
+        crate::document::Geometry::Rectangle,
+        [10., 10.],
+        [240., 155.],
+    );
+    let original = app.doc.clone();
+    assert!(app.dispatch_workspace_menu(
+        crate::native_menu::Action::DividePage,
+        Some(app.doc.active_page)
+    ));
+    let division = app
+        .workspace_dialog
+        .as_mut()
+        .unwrap()
+        .division
+        .as_mut()
+        .unwrap();
+    let key = division.key;
+    let (release, gate) = mpsc::channel();
+    let snapshot = original.clone();
+    division.pending.ask(key, &ctx, move |cancel| {
+        gate.recv_timeout(Duration::from_secs(10)).ok()?;
+        Some(page_division::build(snapshot, key.spec, cancel))
+    });
+    let cancel = text(&ctx, "workspace.cancel");
+    let create = text(&ctx, "division.create");
+    let render = |app: &mut Studio, events| {
+        ctx.run(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(1366., 768.),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ctx| app.workspace_modal(ctx),
+        )
+    };
+    render(&mut app, vec![]);
+    let buttons = |app: &mut Studio| {
+        let nodes = render(app, vec![])
+            .platform_output
+            .accesskit_update
+            .unwrap()
+            .nodes;
+        let button = |label: &str| {
+            nodes
+                .iter()
+                .find(|(_, n)| n.role() == Role::Button && n.label() == Some(label))
+                .unwrap()
+        };
+        (button(&cancel).0, !button(&create).1.is_disabled())
+    };
+    let (target, ready) = buttons(&mut app);
+    assert!(!ready);
+    release.send(()).unwrap();
+    let until = Instant::now() + Duration::from_secs(5);
+    while !buttons(&mut app).1 {
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    render(
+        &mut app,
+        vec![egui::Event::AccessKitActionRequest(ActionRequest {
+            action: Action::Click,
+            target,
+            data: None,
+        })],
+    );
+    assert!(
+        app.workspace_dialog.is_none(),
+        "Cancel stopped responding after the review became ready"
+    );
+    assert_eq!(app.doc, original);
+    assert!(app.history.undo.is_empty());
 }

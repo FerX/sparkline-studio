@@ -273,3 +273,23 @@ fn pdf_export_page_budget_and_large_physical_page_use_explicit_limits() {
         .unwrap_err()
         .contains("cancelled"));
 }
+
+#[test]
+fn quality869_pdf_does_not_replace_a_file_created_after_the_dialog() {
+    let (doc, _) = sample();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("project.pdf");
+    let destination = DestinationReview::capture(path.clone(), true).unwrap();
+    std::fs::write(&path, b"external").unwrap();
+    assert!(stage_reviewed(
+        Arc::new(doc),
+        Scope::Project,
+        vec![],
+        7,
+        destination,
+        &AtomicBool::new(false),
+        &Progress::default()
+    )
+    .is_err());
+    assert_eq!(std::fs::read(path).unwrap(), b"external");
+}

@@ -36,7 +36,12 @@ fn file_name(path: &std::path::Path) -> String {
 
 impl Studio {
     fn job_transfer_free(&mut self) -> bool {
-        if self.job_transfer.is_some() {
+        if self.job_transfer.is_some()
+            || self.project_io.is_busy()
+            || self.chat.file_pending.is_some()
+            || self.close_origin.is_some()
+            || self.pending.is_some()
+        {
             self.notice = self.notice_text("job_transfer.notice.busy");
             return false;
         }
@@ -59,6 +64,9 @@ impl Studio {
     }
 
     pub(super) fn request_job_import(&mut self, path: PathBuf) {
+        if !self.job_transfer_free() {
+            return;
+        }
         let cancel = Arc::new(AtomicBool::new(false));
         let (tx, rx) = mpsc::channel();
         let (worker_cancel, source) = (Arc::clone(&cancel), path.clone());
@@ -108,6 +116,9 @@ impl Studio {
     }
 
     pub(super) fn request_job_export(&mut self, job: JobId, path: PathBuf) {
+        if !self.job_transfer_free() {
+            return;
+        }
         // The open project's own file is never replaced by a part of itself.
         let same = |other: &PathBuf| {
             other == &path
@@ -123,6 +134,13 @@ impl Studio {
             );
             return;
         }
+        let destination = match crate::plan_export::DestinationReview::capture(path.clone(), true) {
+            Ok(review) => review,
+            Err(error) => {
+                self.fail_notice("job_transfer.notice.export_failed", error);
+                return;
+            }
+        };
         let copy = match self.doc.single_job_copy(job) {
             Ok(copy) => copy,
             Err(error) => {
@@ -133,9 +151,12 @@ impl Studio {
         let job_name = copy.name.clone();
         let cancel = Arc::new(AtomicBool::new(false));
         let (tx, rx) = mpsc::channel();
-        let (worker_cancel, target) = (Arc::clone(&cancel), path.clone());
+        let worker_cancel = Arc::clone(&cancel);
         std::thread::spawn(move || {
-            let written = project_storage::save(&copy, &target, None, &worker_cancel).map(|_| ());
+            let written =
+                project_storage::stage_save_reviewed(&copy, destination, None, &worker_cancel)
+                    .and_then(|staged| staged.publish(&worker_cancel))
+                    .map(|_| ());
             let _ = tx.send(Done::Written(written));
         });
         self.notice =
@@ -153,7 +174,12 @@ impl Studio {
     pub(super) fn import_jobs_from(&mut self, source: &Document) -> Result<usize, String> {
         let before = self.doc.clone();
         let mut count = 0;
-        let result = self.doc.import_jobs(source).map(|jobs| count = jobs.len());
+        let blank = (self.path.is_none() && !self.dirty())
+            .then(|| super::project_integration::new_project_document(&self.preferences));
+        let result = self
+            .doc
+            .import_jobs_into(source, blank.as_ref())
+            .map(|jobs| count = jobs.len());
         self.finish_workspace_transaction(before, result)?;
         self.select_single(None);
         self.modifier = None;
@@ -178,7 +204,9 @@ impl Studio {
         let transfer = self.job_transfer.take().expect("checked above");
         let file = file_name(&transfer.path);
         match done {
-            Done::Loaded(Ok(_)) if transfer.revision != self.revision => {
+            Done::Loaded(Ok(_))
+                if transfer.revision != self.revision || self.close_origin.is_some() =>
+            {
                 // The project changed while the file was read: nothing is added.
                 self.fail_notice(
                     "job_transfer.notice.stale",
@@ -292,5 +320,93 @@ mod tests {
         assert_eq!(app.doc, before);
         assert!(app.history.undo.is_empty());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn quality869_job_with_notes_survives_import_undo_redo_and_reopen() {
+        let ctx = egui::Context::default();
+        let mut app = Studio::initialize(&ctx, false, None);
+        app.doc.jobs[0].notes = "Keep this note".into();
+        let before = app.doc.clone();
+        let mut incoming = Document::default();
+        incoming.jobs[0].name = "Incoming".into();
+        app.import_jobs_from(&incoming).unwrap();
+        assert_eq!(app.doc.jobs.len(), 2);
+        let after = app.doc.clone();
+        assert_eq!(after.jobs[0], before.jobs[0]);
+        app.undo_action();
+        assert_eq!(app.doc, before);
+        app.redo_action();
+        assert_eq!(app.doc, after);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("jobs.spark");
+        let cancel = AtomicBool::new(false);
+        project_storage::save(&app.doc, &path, None, &cancel).unwrap();
+        assert_eq!(
+            project_storage::load(&path, &cancel).unwrap().document.jobs,
+            after.jobs
+        );
+    }
+    fn pending(app: &mut Studio) -> mpsc::Sender<Done> {
+        let (tx, rx) = mpsc::channel();
+        app.job_transfer = Some(JobTransfer {
+            rx,
+            cancel: Arc::new(AtomicBool::new(false)),
+            revision: app.revision,
+            path: "other.spark".into(),
+            job_name: String::new(),
+        });
+        tx
+    }
+    #[test]
+    fn quality869_save_cannot_overtake_a_job_transfer() {
+        let ctx = egui::Context::default();
+        let mut app = Studio::initialize(&ctx, false, None);
+        let dir = tempfile::tempdir().unwrap();
+        app.path = Some(dir.path().join("race.spark"));
+        let _tx = pending(&mut app);
+        app.save(false);
+        assert!(!app.project_io.is_busy());
+    }
+    #[test]
+    fn quality869_quit_does_not_overtake_ready_job_results() {
+        let ctx = egui::Context::default();
+        let mut app = Studio::initialize(&ctx, false, None);
+        let mut source = Document::default();
+        source.jobs[0].name = "Imported".into();
+        pending(&mut app)
+            .send(Done::Loaded(Ok(Box::new(source))))
+            .unwrap();
+        app.handle_close_request(&ctx, crate::native_quit::QuitOrigin::Viewport);
+        assert!(app.close_origin.is_none());
+        app.poll_job_transfer(&ctx);
+        assert!(app.dirty());
+    }
+
+    #[test]
+    fn quality869_only_an_untouched_new_job_is_replaced() {
+        let ctx = egui::Context::default();
+        for case in ["new", "layer", "size", "saved"] {
+            let mut app = Studio::initialize(&ctx, false, None);
+            match case {
+                "layer" => app.doc.layers[0].name = "Keep me".into(),
+                "size" => app.doc.pages[0].size = [130., 72.],
+                "saved" => app.path = Some("blank.spark".into()),
+                _ => {}
+            }
+            let mut incoming = Document::default();
+            incoming.jobs[0].name = "Imported".into();
+            let before = app.doc.clone();
+            app.import_jobs_from(&incoming).unwrap();
+            assert_eq!(
+                app.doc.jobs.len(),
+                if case == "new" { 1 } else { 2 },
+                "{case}"
+            );
+            if case != "new" {
+                assert_eq!(app.doc.pages[0], before.pages[0]);
+                assert_eq!(app.doc.layers[0], before.layers[0]);
+            }
+        }
     }
 }

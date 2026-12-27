@@ -111,10 +111,38 @@ pub(super) struct Change {
     pub before: Option<Vec<u8>>,
     pub after: Option<Vec<u8>>,
 }
+// Secondary stores (machine, materials, symbols and fonts) do not know
+// the active preference file name, which can be set on the command line.
+static ACTIVE_PROFILE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+pub(crate) fn start_session(prefs: PathBuf) -> Outcome<()> {
+    recover(&prefs)?;
+    ACTIVE_PROFILE.set(prefs).map_err(|_| RECOVER)
+}
+
+pub(crate) fn require_session_ready() -> Outcome<()> {
+    ACTIVE_PROFILE
+        .get()
+        .map_or(Ok(()), |prefs| require_ready(prefs))
+}
+
+pub(crate) fn require_ready(prefs: &Path) -> Outcome<()> {
+    match fs::symlink_metadata(marker(prefs)) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        _ => Err(RECOVER),
+    }
+}
 fn marker(prefs: &Path) -> PathBuf {
     prefs.with_extension("restore-journal")
 }
+#[cfg(test)]
+thread_local! {
+    static FAIL_UNLINK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 fn remove(path: &Path) -> Outcome<()> {
+    #[cfg(test)]
+    if path.extension().is_some_and(|ext| ext == "restore-journal") && FAIL_UNLINK.get() {
+        return Err(IO);
+    }
     fs::remove_file(path).map_err(|_| IO)?;
     let parent = path
         .parent()
@@ -154,7 +182,7 @@ fn record(prefs: &Path, changes: &[Change]) -> Outcome<()> {
     atomic(&marker(prefs), &bytes, true)
 }
 pub(crate) fn recover(prefs: &Path) -> Outcome<()> {
-    if !marker(prefs).try_exists().map_err(|_| RECOVER)? {
+    if require_ready(prefs).is_ok() {
         return Ok(());
     }
     let _lock = super::history::lock(prefs)?;
@@ -196,7 +224,11 @@ pub(super) fn publish(prefs: &Path, changes: Vec<Change>, cancel: &AtomicBool) -
         return Ok(());
     }
     let _lock = super::history::lock(prefs)?;
-    record(prefs, &changes)?;
+    require_ready(prefs)?;
+    if let Err(error) = record(prefs, &changes) {
+        require_ready(prefs)?;
+        return Err(error);
+    }
     let result = (|| {
         for c in &changes {
             let path = c.file.path(prefs)?;
@@ -214,7 +246,12 @@ pub(super) fn publish(prefs: &Path, changes: Vec<Change>, cancel: &AtomicBool) -
         recover_locked(prefs).map_err(|_| RECOVER)?;
         return Err(e);
     }
-    remove(&marker(prefs)).map_err(|_| RECOVER)
+    if remove(&marker(prefs)).is_err() && require_ready(prefs).is_err() {
+        // Keep the live session on its old version even if marker cleanup failed.
+        recover_locked(prefs).map_err(|_| RECOVER)?;
+        return Err(IO);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -272,5 +309,42 @@ mod tests {
         fs::write(marker(&p), b"bad").unwrap();
         assert_eq!(recover(&p), Err(RECOVER));
         assert_eq!(fs::read(&p).unwrap(), b"changed");
+    }
+
+    #[test]
+    fn quality869_failed_marker_unlink_rolls_back_and_blocks_a_third_version() {
+        use crate::preferences::{save_preferences_atomic, Preferences};
+        let tmp = tempfile::tempdir().unwrap();
+        let prefs = tmp.path().join("custom.json");
+        let before = Preferences::default();
+        save_preferences_atomic(&prefs, &before).unwrap();
+        let old = fs::read(&prefs).unwrap();
+        let mut after = before.clone();
+        after.display.interface_zoom_percent = 110;
+        let changes = vec![
+            Change {
+                file: Key::Preferences,
+                before: Some(old.clone()),
+                after: Some(serde_json::to_vec_pretty(&after).unwrap()),
+            },
+            Change {
+                file: Key::Machine,
+                before: None,
+                after: Some(b"{}".to_vec()),
+            },
+        ];
+        FAIL_UNLINK.set(true);
+        let result = publish(&prefs, changes, &AtomicBool::new(false));
+        FAIL_UNLINK.set(false);
+        assert_eq!(result, Err(RECOVER));
+        assert!(marker(&prefs).exists());
+        assert_eq!(fs::read(&prefs).unwrap(), old);
+        assert!(!Key::Machine.path(&prefs).unwrap().exists());
+        after.display.interface_zoom_percent = 125;
+        assert!(save_preferences_atomic(&prefs, &after).is_err());
+        assert_eq!(fs::read(&prefs).unwrap(), old);
+        recover(&prefs).unwrap();
+        assert!(!marker(&prefs).exists());
+        save_preferences_atomic(&prefs, &after).unwrap();
     }
 }

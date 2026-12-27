@@ -5600,7 +5600,7 @@
   "job_transfer.notice.export_failed": "The Job could not be written to the file.",
   "job_transfer.notice.stale": "The project changed while the file was being read. Nothing was added: repeat the import.",
   "job_transfer.notice.same_file": "Choose another file: a Job cannot replace the file of the open project.",
-  "clipboard.files_unsupported": "The copied files are not artwork SparkLine reads. Copy SVG, PDF, PNG or JPEG files.",
+  "clipboard.files_unsupported": "Nothing pasted. Select up to 32 files, all SVG, PDF, PNG or JPEG.",
   "clipboard.read_failed": "The system clipboard could not be read.",
   "clipboard.paste_busy": "Paste not done: finish the operation in progress and paste again.",
   "workspace.page_format": "Page format",

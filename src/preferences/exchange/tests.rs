@@ -225,11 +225,23 @@ fn files_are_written_whole_and_read_only_from_regular_bounded_files() {
     let path = folder.path().join("presets.json");
     fs::write(&path, b"previous").unwrap();
     let bytes = file(&[("Oak", 1.)]);
-    write_preset_file(&path, &bytes).unwrap();
+    let destination = crate::plan_export::DestinationReview::capture(path.clone(), true).unwrap();
+    write_preset_file(&destination, &bytes).unwrap();
+    assert!(matches!(
+        write_preset_file(&destination, b"later"),
+        Err(PresetFileError::Write(_))
+    ));
     assert_eq!(read_preset_file(&path).unwrap(), bytes);
     assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 1);
     assert!(matches!(
-        write_preset_file(&folder.path().join("missing/presets.json"), &bytes),
+        write_preset_file(
+            &crate::plan_export::DestinationReview::capture(
+                folder.path().join("missing/presets.json"),
+                true
+            )
+            .unwrap(),
+            &bytes
+        ),
         Err(PresetFileError::Write(_))
     ));
     assert!(matches!(

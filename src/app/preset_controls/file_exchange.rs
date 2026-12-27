@@ -162,9 +162,12 @@ where
         let suggested = format!("sparkline-preset-{namespace}.json");
         if let Some(path) = pick(state, language, Some(&suggested)) {
             state.error = None;
-            let result = preferences
-                .export_presets(namespace, &admit)
-                .and_then(|bytes| write_preset_file(&path, &bytes));
+            let result = crate::plan_export::DestinationReview::capture(path, true)
+                .map_err(PresetFileError::Write)
+                .and_then(|destination| {
+                    let bytes = preferences.export_presets(namespace, &admit)?;
+                    write_preset_file(&destination, &bytes)
+                });
             state.file_outcome = Some(match result {
                 Ok(()) => FileOutcome::Exported(
                     preferences

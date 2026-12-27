@@ -117,14 +117,14 @@ pub struct StagedPlanExport {
     pub review: ExportReviewToken,
     pub program_sha256: String,
     pub byte_len: u64,
-    target: PathBuf,
+    destination: DestinationReview,
     temporary: Option<PathBuf>,
     receipt: FileReceipt,
 }
 
 impl StagedPlanExport {
     pub fn target(&self) -> &Path {
-        &self.target
+        self.destination.target()
     }
 
     pub fn temporary(&self) -> Option<&Path> {
@@ -153,7 +153,7 @@ impl StagedPlanExport {
             review: self.review.clone(),
             program_sha256: self.program_sha256.clone(),
             byte_len: self.byte_len,
-            target: self.target.clone(),
+            destination: self.destination.clone(),
             temporary: self.temporary.take(),
             receipt,
         })
@@ -165,7 +165,7 @@ pub struct VerifiedPlanExport {
     pub review: ExportReviewToken,
     pub program_sha256: String,
     pub byte_len: u64,
-    target: PathBuf,
+    destination: DestinationReview,
     temporary: Option<PathBuf>,
     receipt: FileReceipt,
 }
@@ -248,13 +248,13 @@ impl VerifiedPlanExport {
         cancel: &AtomicBool,
     ) -> Result<ExportReceipt, String> {
         checkpoint(cancel)?;
-        if destination.target() != self.target {
+        if destination != &self.destination {
             return Err("Reviewed export destination does not match staging".into());
         }
         destination.validate_current()?;
         let receipt = ExportReceipt {
-            path: self
-                .target
+            path: destination
+                .target()
                 .to_str()
                 .ok_or("Export destination is not UTF8")?
                 .into(),
@@ -288,27 +288,26 @@ impl VerifiedPlanExport {
         Ok(temporary)
     }
     pub fn publish(
-        mut self,
+        self,
         current: &ExportReviewToken,
         cancel: &AtomicBool,
     ) -> Result<PathBuf, String> {
-        let temporary = self.publication_source(current, cancel)?;
-        crate::project_storage::replace_file_atomically(temporary, &self.target)?;
-        self.temporary = None;
-        Ok(self.target.clone())
+        let destination = self.destination.clone();
+        self.publish_reviewed(current, &destination, cancel)?;
+        Ok(destination.target)
     }
 }
 
 impl Drop for VerifiedPlanExport {
     fn drop(&mut self) {
         if let Some(path) = self.temporary.take() {
-            let _ = fs::remove_file(path);
+            remove_owned(&path, &self.receipt);
         }
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct FileReceipt {
+pub(crate) struct FileReceipt {
     len: u64,
     modified: Option<std::time::SystemTime>,
     created: Option<std::time::SystemTime>,
@@ -326,7 +325,7 @@ struct FileReceipt {
 impl Drop for StagedPlanExport {
     fn drop(&mut self) {
         if let Some(path) = self.temporary.take() {
-            let _ = fs::remove_file(path);
+            remove_owned(&path, &self.receipt);
         }
     }
 }
@@ -339,8 +338,9 @@ pub fn stage_plan_export(
 ) -> Result<StagedPlanExport, String> {
     review.validate_for_plan(&plan)?;
     checkpoint(cancel)?;
+    let destination = DestinationReview::capture(target, true)?;
     let bound = plan.export_for_machine(&review.profile.profile, cancel)?;
-    stage_bound_export(plan, Arc::new(bound), target, review, cancel)
+    stage_reviewed_export(plan, Arc::new(bound), destination, review, cancel)
 }
 
 pub fn stage_bound_export(
@@ -350,8 +350,20 @@ pub fn stage_bound_export(
     review: ExportReviewToken,
     cancel: &AtomicBool,
 ) -> Result<StagedPlanExport, String> {
+    let destination = DestinationReview::capture(target, true)?;
+    stage_reviewed_export(plan, bound, destination, review, cancel)
+}
+
+pub(crate) fn stage_reviewed_export(
+    plan: Arc<Plan>,
+    bound: Arc<BoundProgram>,
+    destination: DestinationReview,
+    review: ExportReviewToken,
+    cancel: &AtomicBool,
+) -> Result<StagedPlanExport, String> {
     review.validate_for_plan(&plan)?;
     checkpoint(cancel)?;
+    destination.validate_current()?;
     if bound.source_plan_id != review.plan_id
         || bound.profile_fingerprint != review.profile.fingerprint
     {
@@ -360,7 +372,9 @@ pub fn stage_bound_export(
     if bound.program_sha256 != digest(&bound.bytes) {
         return Err("Machine export byte digest is invalid".into());
     }
-    let temporary = crate::project_storage::unique_sibling_temporary_path(&target, "gcode")?;
+    let temporary =
+        crate::project_storage::unique_sibling_temporary_path(destination.target(), "gcode")?;
+    let mut created = None;
     let result = (|| {
         let mut options = OpenOptions::new();
         // Read access is needed for the handle-based Windows identity query. The file
@@ -374,6 +388,7 @@ pub fn stage_bound_export(
         let mut file = options
             .open(&temporary)
             .map_err(|error| format!("Could not create export staging file: {error}"))?;
+        created = Some(receipt_from_file(&file)?);
         for chunk in bound.bytes.chunks(IO_CHUNK) {
             checkpoint(cancel)?;
             file.write_all(chunk)
@@ -404,13 +419,15 @@ pub fn stage_bound_export(
             review,
             program_sha256: bound.program_sha256.clone(),
             byte_len: bound.bytes.len() as u64,
-            target,
+            destination,
             temporary: Some(temporary.clone()),
             receipt,
         })
     })();
     if result.is_err() {
-        let _ = fs::remove_file(temporary);
+        if let Some(owner) = created {
+            remove_owned(&temporary, &owner);
+        }
     }
     result
 }
@@ -430,13 +447,23 @@ fn same_file_identity(left: &FileReceipt, right: &FileReceipt) -> bool {
     left == right
 }
 
+pub(crate) fn still_owned(path: &Path, owner: &FileReceipt) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
+        && file_receipt(path).is_ok_and(|f| same_file_identity(owner, &f))
+}
+pub(crate) fn remove_owned(path: &Path, owner: &FileReceipt) {
+    if still_owned(path, owner) {
+        let _ = fs::remove_file(path);
+    }
+}
+
 fn file_receipt(path: &Path) -> Result<FileReceipt, String> {
     let file = File::open(path)
         .map_err(|error| format!("Could not open staged machine file for inspection: {error}"))?;
     receipt_from_file(&file)
 }
 
-fn receipt_from_file(file: &File) -> Result<FileReceipt, String> {
+pub(crate) fn receipt_from_file(file: &File) -> Result<FileReceipt, String> {
     #[cfg(unix)]
     use std::os::unix::fs::MetadataExt;
 
@@ -700,6 +727,26 @@ mod tests {
     }
 
     #[test]
+    fn quality869_gcode_never_overwrites_a_new_destination() {
+        let (plan, target) = fixture();
+        let review = ExportReviewToken::new(
+            1,
+            &plan,
+            ExportProfileReview::generic_for_plan(&plan).unwrap(),
+        )
+        .unwrap();
+        let stop = AtomicBool::new(false);
+        let verified = stage_plan_export(plan, target.clone(), review.clone(), &stop)
+            .unwrap()
+            .verify_for_publication(&stop)
+            .unwrap();
+        fs::write(&target, b"keep").unwrap();
+        let result = verified.publish(&review, &stop);
+        let bytes = fs::read(&target).unwrap();
+        fs::remove_file(target).unwrap();
+        assert!(result.is_err() && bytes == b"keep");
+    }
+    #[test]
     fn verified_receipt_rejects_identity_replacement_without_ui_rehash() {
         let (plan, target) = fixture();
         fs::write(&target, b"prior").unwrap();
@@ -727,7 +774,8 @@ mod tests {
 
         assert!(verified.publish(&review, &AtomicBool::new(false)).is_err());
         assert_eq!(fs::read(&target).unwrap(), b"prior");
-        assert!(!temporary.exists());
+        assert!(fs::read(&temporary).unwrap().iter().all(|&b| b == b'R'));
+        fs::remove_file(temporary).unwrap();
         fs::remove_file(target).unwrap();
     }
     #[test]

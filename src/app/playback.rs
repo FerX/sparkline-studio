@@ -756,6 +756,13 @@ impl Studio {
         else {
             return;
         };
+        let destination = match crate::plan_export::DestinationReview::capture(path, true) {
+            Ok(target) => target,
+            Err(error) => {
+                self.set_export_failure(ctx, error);
+                return;
+            }
+        };
         let cancel = Arc::new(AtomicBool::new(false));
         let worker_cancel = Arc::clone(&cancel);
         let (tx, rx) = mpsc::channel();
@@ -768,7 +775,7 @@ impl Studio {
                     return Err("Save cancelled".into());
                 }
                 let [width, height] = view.size.map(|v| v as usize);
-                save_rgba_png(&path, &pixels, width, height)?;
+                write_preview_png(&destination, &pixels, width, height, &worker_cancel)?;
                 Ok(ExportOutcome::SavedPreview { plan_id: id })
             })();
             let _ = tx.send(outcome);
@@ -986,6 +993,13 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
         else {
             return;
         };
+        let destination = match crate::plan_export::DestinationReview::capture(path, true) {
+            Ok(target) => target,
+            Err(error) => {
+                self.set_export_failure(ctx, error);
+                return;
+            }
+        };
         let Some(plan) = self
             .preview
             .as_ref()
@@ -1003,9 +1017,14 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
             &[("id", plan.id[..12].to_owned())],
         );
         std::thread::spawn(move || {
-            let outcome =
-                crate::plan_export::stage_bound_export(plan, bound, path, review, &worker_cancel)
-                    .map(ExportOutcome::Staged);
+            let outcome = crate::plan_export::stage_reviewed_export(
+                plan,
+                bound,
+                destination,
+                review,
+                &worker_cancel,
+            )
+            .map(ExportOutcome::Staged);
             let _ = tx.send(outcome);
         });
         self.export_job = Some(ExportJob { rx, cancel })
@@ -1457,11 +1476,23 @@ fn invert_rgba(pixels: &mut [u8]) {
         pixel[2] = 255 - pixel[2];
     }
 }
+#[cfg(test)]
 fn save_rgba_png(
     path: &std::path::Path,
     pixels: &[u8],
     width: usize,
     height: usize,
+) -> Result<(), String> {
+    let destination = crate::plan_export::DestinationReview::capture(path.to_owned(), true)?;
+    write_preview_png(&destination, pixels, width, height, &AtomicBool::new(false))
+}
+
+fn write_preview_png(
+    destination: &crate::plan_export::DestinationReview,
+    pixels: &[u8],
+    width: usize,
+    height: usize,
+    cancel: &AtomicBool,
 ) -> Result<(), String> {
     let expected = width
         .checked_mul(height)
@@ -1470,14 +1501,32 @@ fn save_rgba_png(
     if pixels.len() != expected || width == 0 || height == 0 {
         return Err("Preview image dimensions do not match its pixels".into());
     }
-    image::save_buffer(
-        path,
-        pixels,
-        width as u32,
-        height as u32,
-        image::ColorType::Rgba8,
-    )
-    .map_err(|e| e.to_string())
+    use image::ImageEncoder;
+    stage_png(destination, cancel, |file| {
+        image::codecs::png::PngEncoder::new(file)
+            .write_image(
+                pixels,
+                width.try_into().map_err(|_| "PNG width overflow")?,
+                height.try_into().map_err(|_| "PNG height overflow")?,
+                image::ColorType::Rgba8.into(),
+            )
+            .map_err(|e| e.to_string())
+    })
+}
+
+fn stage_png(
+    destination: &crate::plan_export::DestinationReview,
+    cancel: &AtomicBool,
+    encode: impl FnOnce(&mut std::fs::File) -> Result<(), String>,
+) -> Result<(), String> {
+    let parent = destination
+        .target()
+        .parent()
+        .ok_or("Missing PNG directory")?;
+    let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
+    encode(temp.as_file_mut())?;
+    temp.as_file().sync_all().map_err(|e| e.to_string())?;
+    destination.publish_staged(temp.path(), cancel)
 }
 impl Drop for Studio {
     fn drop(&mut self) {
@@ -2427,6 +2476,16 @@ mod tests {
         );
     }
     #[test]
+    fn quality869_png_writes_do_not_truncate_original_hard_links() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("preview.png");
+        std::fs::write(&path, b"previous").unwrap();
+        let other = dir.path().join("other.png");
+        std::fs::hard_link(&path, &other).unwrap();
+        save_rgba_png(&path, &[1, 2, 3, 255], 1, 1).unwrap();
+        assert_eq!(std::fs::read(&other).unwrap(), b"previous");
+    }
+    #[test]
     fn retained_preview_png_has_exact_dimensions() {
         let path = std::env::temp_dir().join(format!(
             "sparkline-preview-{}-{}.png",
@@ -2438,5 +2497,32 @@ mod tests {
         let image = image::open(&path).unwrap();
         assert_eq!((image.width(), image.height()), (2, 1));
         let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn quality869_png_partial_writes_cancellation_and_late_files_preserve_disk() {
+        use crate::plan_export::DestinationReview;
+        use std::{fs, io::Write};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("preview.png");
+        let empty = DestinationReview::capture(path.clone(), true).unwrap();
+        let pixels = [1, 2, 3, 255];
+        save_rgba_png(&path, &pixels, 1, 1).unwrap();
+        let known = DestinationReview::capture(path.clone(), true).unwrap();
+        let bytes = fs::read(&path).unwrap();
+        let run = AtomicBool::new(false);
+        for n in [0, 8, 36, bytes.len() - 1] {
+            assert!(stage_png(&known, &run, |file| {
+                file.write_all(&bytes[..n]).unwrap();
+                Err("Injected PNG encoder failure".into())
+            })
+            .is_err());
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+        }
+        assert!(write_preview_png(&known, &pixels, 1, 1, &AtomicBool::new(true)).is_err());
+        assert!(write_preview_png(&empty, &pixels, 1, 1, &run).is_err());
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        assert_eq!(image::open(&path).unwrap().to_rgba8().as_raw(), &pixels);
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 }
