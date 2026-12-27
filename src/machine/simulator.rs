@@ -1,6 +1,10 @@
 //! Deterministic in-process transport for the virtual GRBL controller.
 
 use super::{MachineTransport, TransportPoll};
+use crate::grbl_syntax::{
+    lex_line,
+    motion::{ArcGeometry, Modal},
+};
 #[cfg(debug_assertions)]
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{
@@ -21,6 +25,31 @@ struct FinalStatusFixture {
     record: &'static [u8],
 }
 
+#[derive(Clone, Copy)]
+struct Waypoint {
+    target: [f64; 2],
+    arc: Option<ArcGeometry>,
+}
+impl Waypoint {
+    fn sample(self, start: [f64; 2], fraction: f64) -> [f64; 2] {
+        if fraction >= 1. {
+            return self.target;
+        }
+        if fraction <= 0. {
+            return start;
+        }
+        if let Some(arc) = self.arc {
+            let angle =
+                arc.start_angle + if arc.clockwise { -arc.sweep } else { arc.sweep } * fraction;
+            return [
+                arc.center[0] + arc.radius * angle.cos(),
+                arc.center[1] + arc.radius * angle.sin(),
+            ];
+        }
+        std::array::from_fn(|axis| start[axis] + (self.target[axis] - start[axis]) * fraction)
+    }
+}
+
 /// Deterministic offline controller. It never opens hardware and is safe for UI tests.
 pub(super) struct VirtualController {
     pub(super) reads: VecDeque<Vec<u8>>,
@@ -35,9 +64,13 @@ pub(super) struct VirtualController {
     jog: Option<([f64; 2], [f64; 2], Instant)>,
     pub(super) home: Option<Instant>,
     pub(super) motion_delay: Duration,
-    motion: Option<([f64; 2], [f64; 2], Duration)>,
+    modal: Modal,
+    // Preserve fractional increments separately from simulated motor steps.
+    programmed: Option<[f64; 2]>,
+    coolant: u8,
+    motion: Option<([f64; 2], Waypoint, Duration)>,
     motion_tick: Instant,
-    motion_queue: VecDeque<[f64; 2]>,
+    motion_queue: VecDeque<Waypoint>,
     pub(super) xy_steps_per_mm: Option<[f64; 2]>,
     #[cfg(debug_assertions)]
     pub(super) invalid_offsets: bool,
@@ -191,6 +224,9 @@ impl VirtualController {
                     .unwrap_or(0)
                     .min(60_000),
             ),
+            modal: Modal::default(),
+            programmed: None,
+            coolant: 9,
             motion: None,
             motion_tick: Instant::now(),
             motion_queue: VecDeque::new(),
@@ -245,20 +281,19 @@ impl MachineTransport for VirtualController {
         } else {
             elapsed
         };
-        while let Some((start, target, spent)) = self.motion {
+        while let Some((start, waypoint, spent)) = self.motion {
             let available = self.motion_delay.saturating_sub(spent);
             let used = remaining.min(available);
             let spent = spent + used;
             remaining = remaining.saturating_sub(used);
             let fraction = (spent.as_secs_f64() / self.motion_delay.as_secs_f64()).min(1.);
-            self.work_position =
-                std::array::from_fn(|axis| start[axis] + (target[axis] - start[axis]) * fraction);
+            self.work_position = waypoint.sample(start, fraction);
             self.motion = if fraction >= 1. {
                 self.motion_queue
                     .pop_front()
-                    .map(|next| (target, next, Duration::ZERO))
+                    .map(|next| (waypoint.target, next, Duration::ZERO))
             } else {
-                Some((start, target, spent))
+                Some((start, waypoint, spent))
             };
             if fraction < 1. || remaining.is_zero() {
                 break;
@@ -357,6 +392,9 @@ impl MachineTransport for VirtualController {
                 0x18 => {
                     self.motion = None;
                     self.motion_queue.clear();
+                    self.programmed = None;
+                    self.modal = Modal::default();
+                    self.coolant = 9;
                     self.dynamic_laser = false;
                     self.spindle_s = 0;
                     self.holding = false;
@@ -379,6 +417,9 @@ impl MachineTransport for VirtualController {
                     }
                     if self.line == b"$H" {
                         self.home = Some(Instant::now());
+                        self.programmed = None;
+                        self.modal.spindle = 5;
+                        self.modal.power = 0.;
                         self.jog = None;
                         self.dynamic_laser = false;
                         self.spindle_s = 0;
@@ -403,182 +444,225 @@ impl MachineTransport for VirtualController {
                             continue;
                         }
                     }
-                    if let Ok(line) = std::str::from_utf8(&self.line) {
-                        if line == "M4 S0" {
-                            self.dynamic_laser = true;
-                            self.spindle_s = 0;
-                        } else if line == "M5" {
-                            self.dynamic_laser = false;
-                            self.spindle_s = 0;
-                        } else if line == "S0" {
-                            self.spindle_s = 0;
+                    let Ok(line) = std::str::from_utf8(&self.line) else {
+                        self.line.clear();
+                        self.reads.push_back(b"error:20\r\n".to_vec());
+                        continue;
+                    };
+                    let line = line.trim();
+                    let jog = line.starts_with("$J=");
+                    let mut movement = None;
+                    if line == "G10 L20 P1 X0 Y0" {
+                        self.programmed = None;
+                        for axis in 0..2 {
+                            self.work_offset[axis] += self.work_position[axis];
                         }
-                        if self.dynamic_laser {
-                            if let Some(power) = line
-                                .split_whitespace()
-                                .find_map(|word| word.strip_prefix('S')?.parse::<u32>().ok())
-                            {
-                                self.spindle_s = power;
+                        self.work_position = [0., 0.];
+                    } else if let Some((x, y)) = line
+                        .strip_prefix("G10 L2 P1 X")
+                        .and_then(|xy| xy.split_once(" Y"))
+                    {
+                        let parsed = x
+                            .parse::<f64>()
+                            .ok()
+                            .zip(y.parse::<f64>().ok())
+                            .filter(|(x, y)| x.is_finite() && y.is_finite());
+                        let Some((x, y)) = parsed else {
+                            self.line.clear();
+                            self.reads.push_back(b"error:20\r\n".to_vec());
+                            continue;
+                        };
+                        self.programmed = None;
+                        for (axis, value) in [x, y].into_iter().enumerate() {
+                            self.work_position[axis] += self.work_offset[axis] - value;
+                            self.work_offset[axis] = value;
+                        }
+                    } else if matches!(line, "M7" | "M8" | "M9") {
+                        self.coolant = line.as_bytes()[1] - b'0';
+                    } else if jog || !line.starts_with('$') {
+                        // Jog is non-modal. Parse the line completely before committing any state.
+                        let (modal, start, source) = if let Some(source) = line.strip_prefix("$J=")
+                        {
+                            (Modal::default(), self.work_position, source)
+                        } else {
+                            (
+                                self.modal,
+                                self.programmed.unwrap_or(self.work_position),
+                                line,
+                            )
+                        };
+                        let parsed = lex_line(1, source).and_then(|block| {
+                            block
+                                .map(|b| modal.decode(&b, start, self.s_max))
+                                .transpose()
+                        });
+                        match parsed {
+                            Err(_) => {
+                                self.line.clear();
+                                self.reads.push_back(b"error:20\r\n".to_vec());
+                                continue;
                             }
+                            Ok(Some(step)) => {
+                                if jog {
+                                    self.programmed = None;
+                                } else {
+                                    self.modal = if step.ended {
+                                        Modal::default()
+                                    } else {
+                                        step.modal
+                                    };
+                                    self.dynamic_laser = self.modal.spindle == 4;
+                                    self.spindle_s = if self.modal.spindle == 5 {
+                                        0
+                                    } else {
+                                        self.modal.power.round() as u32
+                                    };
+                                }
+                                movement = step.movement;
+                            }
+                            Ok(None) => {}
                         }
-                        if line == "G10 L20 P1 X0 Y0" {
+                    }
+                    if let Some(movement) = movement {
+                        if !jog {
+                            self.programmed = Some(movement.end);
+                        }
+                        let mut target = movement.end;
+                        if let Some(steps) = self.xy_steps_per_mm {
                             for axis in 0..2 {
-                                self.work_offset[axis] += self.work_position[axis];
-                            }
-                            self.work_position = [0., 0.];
-                        } else if let Some((x, y)) = line
-                            .strip_prefix("G10 L2 P1 X")
-                            .and_then(|xy| xy.split_once(" Y"))
-                        {
-                            if let (Ok(x), Ok(y)) = (x.parse::<f64>(), y.parse::<f64>()) {
-                                for (axis, value) in [x, y].into_iter().enumerate() {
-                                    self.work_position[axis] += self.work_offset[axis] - value;
-                                    self.work_offset[axis] = value;
-                                }
-                            }
-                        }
-                        if line.starts_with("$J=")
-                            || matches!(line.split_whitespace().next(), Some("G0" | "G1"))
-                        {
-                            let absolute = !line.starts_with("$J=")
-                                || line.split_whitespace().any(|word| word == "G90");
-                            let mut target = self
-                                .motion_queue
-                                .back()
-                                .copied()
-                                .or_else(|| self.motion.map(|(_, target, _)| target))
-                                .unwrap_or(self.work_position);
-                            for word in line.split_whitespace() {
-                                if let Some(value) = word
-                                    .strip_prefix('X')
-                                    .and_then(|value| value.parse::<f64>().ok())
-                                {
-                                    target[0] = if absolute { value } else { target[0] + value };
-                                }
-                                if let Some(value) = word
-                                    .strip_prefix('Y')
-                                    .and_then(|value| value.parse::<f64>().ok())
-                                {
-                                    target[1] = if absolute { value } else { target[1] + value };
-                                }
-                            }
-                            if let Some(steps) = self.xy_steps_per_mm {
-                                for axis in 0..2 {
-                                    target[axis] = ((target[axis] + self.work_offset[axis])
-                                        * steps[axis])
-                                        .round()
+                                target[axis] =
+                                    ((target[axis] + self.work_offset[axis]) * steps[axis]).round()
                                         / steps[axis]
                                         - self.work_offset[axis];
-                                }
                             }
-                            #[cfg(debug_assertions)]
-                            if self.stationary_fixture {
-                                target = self.work_position;
-                            }
-                            if line.starts_with("$J=") {
-                                self.jog = Some((self.work_position, target, Instant::now()));
-                            } else if !self.motion_delay.is_zero() {
-                                if self.motion.is_some() {
-                                    self.motion_queue.push_back(target);
-                                } else if target != self.work_position {
-                                    self.motion =
-                                        Some((self.work_position, target, Duration::ZERO));
-                                }
-                            } else {
-                                self.work_position = target;
+                        }
+                        #[cfg(debug_assertions)]
+                        if self.stationary_fixture {
+                            target = self.work_position;
+                        }
+                        if jog {
+                            self.jog = Some((self.work_position, target, Instant::now()));
+                        } else if !self.motion_delay.is_zero() {
+                            let waypoint = Waypoint {
+                                target,
+                                arc: movement.arc,
+                            };
+                            if self.motion.is_some() {
+                                self.motion_queue.push_back(waypoint);
+                            } else if target != self.work_position || waypoint.arc.is_some() {
+                                self.motion_tick = Instant::now();
+                                self.motion = Some((self.work_position, waypoint, Duration::ZERO));
                             }
                         } else {
-                            if line == "$#" {
-                                let reported_x = self.work_offset[0];
-                                #[cfg(debug_assertions)]
-                                let reported_x = if self.invalid_offsets {
-                                    f64::INFINITY
-                                } else {
-                                    reported_x
-                                };
-                                self.reads.push_back(
-                                    format!(
-                                        "[G54:{:.3},{:.3},0.000]\r\n",
-                                        reported_x, self.work_offset[1]
-                                    )
-                                    .into_bytes(),
-                                );
-                                self.reads
-                                    .push_back(b"[G92:0.000,0.000,0.000]\r\n".to_vec());
-                                self.reads.push_back(b"[TLO:0.000]\r\n".to_vec());
+                            self.work_position = target;
+                        }
+                    } else if line.starts_with('$') {
+                        if line == "$#" {
+                            let reported_x = self.work_offset[0];
+                            #[cfg(debug_assertions)]
+                            let reported_x = if self.invalid_offsets {
+                                f64::INFINITY
+                            } else {
+                                reported_x
+                            };
+                            self.reads.push_back(
+                                format!(
+                                    "[G54:{:.3},{:.3},0.000]\r\n",
+                                    reported_x, self.work_offset[1]
+                                )
+                                .into_bytes(),
+                            );
+                            self.reads
+                                .push_back(b"[G92:0.000,0.000,0.000]\r\n".to_vec());
+                            self.reads.push_back(b"[TLO:0.000]\r\n".to_vec());
+                        }
+                        if line == "$$" && !self.parameters.is_empty() {
+                            #[cfg(debug_assertions)]
+                            if let Some(record) = self.nova.take() {
+                                self.reads.push_back(record.to_vec());
                             }
-                            if line == "$$" && !self.parameters.is_empty() {
-                                #[cfg(debug_assertions)]
-                                if let Some(record) = self.nova.take() {
-                                    self.reads.push_back(record.to_vec());
-                                }
-                                self.parameters.insert(30, self.s_max.to_string());
-                                for (key, value) in &self.parameters {
-                                    self.reads
-                                        .push_back(format!("${key}={value}\r\n").into_bytes());
-                                }
-                            } else if let Some((id, v)) =
-                                line.strip_prefix('$').and_then(|s| s.split_once('='))
-                            {
-                                if let Ok(key) = id.parse::<u32>() {
-                                    if let Some(value) = self.parameters.get_mut(&key) {
-                                        *value = v.into();
-                                        if key == 30 {
-                                            self.s_max = v.parse().unwrap_or(self.s_max)
-                                        }
+                            self.parameters.insert(30, self.s_max.to_string());
+                            for (key, value) in &self.parameters {
+                                self.reads
+                                    .push_back(format!("${key}={value}\r\n").into_bytes());
+                            }
+                        } else if let Some((id, v)) =
+                            line.strip_prefix('$').and_then(|s| s.split_once('='))
+                        {
+                            if let Ok(key) = id.parse::<u32>() {
+                                if let Some(value) = self.parameters.get_mut(&key) {
+                                    *value = v.into();
+                                    if key == 30 {
+                                        self.s_max = v.parse().unwrap_or(self.s_max)
                                     }
                                 }
                             }
-                            let records: &[&str] = match line {
-                                "$$" if !self.parameters.is_empty() => &[],
-                                "$$" => &[
-                                    "$0=10", "$13=0", "$22=1", "$30=1000", "$31=0", "$32=1",
-                                    "$100=80", "$101=80",
-                                ],
-                                "$G" => &["[GC:G0 G54 G17 G21 G90 G94 M5 M9 T0 F0 S0]"],
-                                "$#" => &[],
-                                #[cfg(debug_assertions)]
-                                "$I" if std::env::args().any(|arg| arg == "--automation-dir")
-                                    && std::env::var("SPARKLINE_VIRTUAL_NOVA").as_deref()
-                                        == Ok("flags-only") =>
-                                {
-                                    &["[VER:1.3a.202506201830:]", "[OPT:PHBW]"]
-                                }
-                                #[cfg(debug_assertions)]
-                                "$I" if std::env::args().any(|arg| arg == "--automation-dir")
-                                    && std::env::var("SPARKLINE_VIRTUAL_COMPAT").as_deref()
-                                        == Ok("board") =>
-                                {
-                                    &[
-                                        "[V4.00(8M.H35.20230512)]",
-                                        "[VER:1.1h.2023051201:]",
-                                        "[OPT:VMPH,63,256]",
-                                        "[MSG:Using machine:TTS-20 PRO]",
-                                    ]
-                                }
-                                #[cfg(debug_assertions)]
-                                "$I" if std::env::args().any(|arg| arg == "--automation-dir")
-                                    && std::env::var("SPARKLINE_VIRTUAL_COMPAT").as_deref()
-                                        == Ok("missing") =>
-                                {
-                                    &[
-                                        "[VER:1.1.2022051001:]",
-                                        "[OPT:PHSW]",
-                                        "[MSG:Using machine:MKS DLC32]",
-                                    ]
-                                }
-                                "$I" => &["[VER:1.1h.20261025:]", "[OPT:V,15,128]"],
-                                "$N" => &["$N0=", "$N1="],
-                                _ => &[],
-                            };
-                            for record in records {
-                                let record = if record.starts_with("$30=") {
-                                    format!("$30={}", self.s_max)
-                                } else {
-                                    (*record).to_owned()
-                                };
-                                self.reads.push_back(format!("{record}\r\n").into_bytes());
+                        }
+                        let records: &[&str] = match line {
+                            "$$" if !self.parameters.is_empty() => &[],
+                            "$$" => &[
+                                "$0=10", "$13=0", "$22=1", "$30=1000", "$31=0", "$32=1", "$100=80",
+                                "$101=80",
+                            ],
+                            "$G" => {
+                                let m = self.modal;
+                                self.reads.push_back(
+                                    format!(
+                                        "[GC:G{} G54 G17 G{} G{} G94 M{} M{} T0 F{} S{}]\r\n",
+                                        m.motion,
+                                        if m.scale == 1. { 21 } else { 20 },
+                                        if m.absolute { 90 } else { 91 },
+                                        m.spindle,
+                                        self.coolant,
+                                        m.feed.unwrap_or(0.),
+                                        m.power
+                                    )
+                                    .into_bytes(),
+                                );
+                                &[]
                             }
+                            "$#" => &[],
+                            #[cfg(debug_assertions)]
+                            "$I" if std::env::args().any(|arg| arg == "--automation-dir")
+                                && std::env::var("SPARKLINE_VIRTUAL_NOVA").as_deref()
+                                    == Ok("flags-only") =>
+                            {
+                                &["[VER:1.3a.202506201830:]", "[OPT:PHBW]"]
+                            }
+                            #[cfg(debug_assertions)]
+                            "$I" if std::env::args().any(|arg| arg == "--automation-dir")
+                                && std::env::var("SPARKLINE_VIRTUAL_COMPAT").as_deref()
+                                    == Ok("board") =>
+                            {
+                                &[
+                                    "[V4.00(8M.H35.20230512)]",
+                                    "[VER:1.1h.2023051201:]",
+                                    "[OPT:VMPH,63,256]",
+                                    "[MSG:Using machine:TTS-20 PRO]",
+                                ]
+                            }
+                            #[cfg(debug_assertions)]
+                            "$I" if std::env::args().any(|arg| arg == "--automation-dir")
+                                && std::env::var("SPARKLINE_VIRTUAL_COMPAT").as_deref()
+                                    == Ok("missing") =>
+                            {
+                                &[
+                                    "[VER:1.1.2022051001:]",
+                                    "[OPT:PHSW]",
+                                    "[MSG:Using machine:MKS DLC32]",
+                                ]
+                            }
+                            "$I" => &["[VER:1.1h.20261025:]", "[OPT:V,15,128]"],
+                            "$N" => &["$N0=", "$N1="],
+                            _ => &[],
+                        };
+                        for record in records {
+                            let record = if record.starts_with("$30=") {
+                                format!("$30={}", self.s_max)
+                            } else {
+                                (*record).to_owned()
+                            };
+                            self.reads.push_back(format!("{record}\r\n").into_bytes());
                         }
                     }
                     self.line.clear();
@@ -625,6 +709,123 @@ impl MachineTransport for VirtualController {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn send_virtual(c: &mut VirtualController, bytes: &[u8]) {
+        for byte in bytes {
+            assert_eq!(c.write(&[*byte]).unwrap(), 1);
+        }
+    }
+
+    #[test]
+    fn quality871_virtual_follows_reviewed_bytes_including_modal_axes_and_arcs() {
+        use crate::gcode_import::{review_bytes, ImportProfile, ReviewPrimitive};
+        let profile = ImportProfile {
+            origin: Default::default(),
+            air: Default::default(),
+            workspace_mm: [400., 320.],
+            s_max: 1000,
+            declared_bounds: true,
+            assumes_g54_page_origin: true,
+        };
+        for src in [
+            "G0X0Y0\nG20G91\nG1X1F10\nG21\nY1\n",
+            "G0X10Y10\nM4S200\nG1X20F400\nY20\nM5\nM2\n",
+            "G0 X20 Y20\nG2 X30 Y20 I5 J0 F200\n",
+            "G0X20Y20\nG91G3X10R5F50\nX10R-6\nG90\nG1Y30\n",
+            "G0X25.4Y25.4\nG20G91G2X1I0.5F50\nG21G90\nG1X40\n",
+        ] {
+            let review = review_bytes(
+                src.as_bytes(),
+                &profile,
+                &std::sync::atomic::AtomicBool::new(false),
+                |_, _| {},
+            )
+            .unwrap();
+            let mut c = VirtualController::new();
+            c.reads.clear();
+            send_virtual(&mut c, &review.bytes);
+            let expected = match review.primitives.last().unwrap() {
+                ReviewPrimitive::Line { to, .. } | ReviewPrimitive::Arc { to, .. } => *to,
+                _ => unreachable!(),
+            };
+            assert_eq!(c.work_position, expected, "{src}");
+            assert_eq!(
+                c.reads.len(),
+                review.bytes.iter().filter(|b| **b == b'\n').count()
+            );
+            assert!(c.reads.iter().all(|l| l == b"ok\r\n"));
+        }
+    }
+
+    #[test]
+    fn quality871_virtual_tracks_a_delayed_circle_and_queues_relative_endpoints() {
+        let mut c = VirtualController::new();
+        send_virtual(&mut c, b"G0 X20 Y10\n");
+        c.motion_delay = Duration::from_secs(100);
+        send_virtual(&mut c, b"G3 I-10 J0 F100\nG91 G1 X2\nY2\n");
+        assert!(c.motion.is_some());
+        assert_eq!(c.motion_queue.len(), 2);
+        c.motion_tick = Instant::now() - Duration::from_secs(25);
+        send_virtual(&mut c, b"!");
+        assert!((c.work_position[0] - 10.).abs() < 0.05 && (c.work_position[1] - 20.).abs() < 0.05);
+        let held = c.work_position;
+        c.motion_tick = Instant::now() - Duration::from_secs(75);
+        send_virtual(&mut c, b"~");
+        assert_eq!(held, c.work_position);
+        c.motion_tick = Instant::now() - Duration::from_secs(310);
+        send_virtual(&mut c, b"?");
+        assert_eq!(c.work_position, [22., 12.]);
+        assert!(c.motion.is_none());
+    }
+
+    #[test]
+    fn quality871_rejected_virtual_line_is_atomic_and_reset_clears_modes() {
+        let mut c = VirtualController::new();
+        send_virtual(&mut c, b"G0 X10 Y10\n");
+        for bad in [
+            "G20 G91 G2 X1 F2\n",
+            "G91 G90 X2\n",
+            "G1 X1 X2\n",
+            "G1 Xbad\n",
+            "G1 Z5\n",
+        ] {
+            c.reads.clear();
+            send_virtual(&mut c, bad.as_bytes());
+            assert_eq!(c.reads.len(), 1);
+            assert!(c.reads[0].starts_with(b"error:"), "{bad}");
+            assert_eq!(c.work_position, [10.; 2]);
+        }
+        send_virtual(&mut c, b"X2\n");
+        assert_eq!(c.work_position, [2., 10.]);
+        send_virtual(&mut c, b"G20G91\n\x18X4\n");
+        assert_eq!(c.work_position, [4., 10.]);
+    }
+
+    #[test]
+    fn quality871_virtual_modal_readback_and_origin_change_use_current_state() {
+        let mut c = VirtualController::new();
+        send_virtual(&mut c, b"G0X15Y20\nG20G91G1F10\nM4S25\nM7\n$G\n");
+        assert!(c
+            .reads
+            .iter()
+            .any(|line| line == b"[GC:G1 G54 G17 G20 G91 G94 M4 M7 T0 F254 S25]\r\n"));
+        send_virtual(&mut c, b"M5\nS0\nM9\nG21\nG10 L20 P1 X0 Y0\nX5Y2\n");
+        assert_eq!(c.work_position, [5., 2.]);
+        assert_eq!(c.work_offset, [15., 20.]);
+        send_virtual(&mut c, b"G10 L2 P1 X0 Y0\nX1\n");
+        assert_eq!(c.work_position, [21., 22.]);
+        send_virtual(&mut c, b"$J=G21 G90 X30 Y20 F100\n");
+        c.jog.as_mut().unwrap().2 = Instant::now() - Duration::from_secs(1);
+        send_virtual(&mut c, b"?X1\n");
+        assert_eq!(c.work_position, [31., 20.]);
+    }
+
+    #[test]
+    fn quality871_incremental_motion_keeps_substep_remainders() {
+        let mut c = VirtualController::for_connection(1000);
+        send_virtual(&mut c, b"G0 X10 Y10\nG91 G1 X0.005 F50\nX0.005\nX0.005\n");
+        assert_eq!(c.work_position, [10.0125, 10.]);
+    }
 
     #[test]
     fn virtual_home_ack_waits_for_cycle_and_reset_cancels_pending_completion() {
@@ -715,7 +916,13 @@ mod tests {
         controller.motion_tick = Instant::now() - Duration::from_secs(50);
         controller.write(b"?").unwrap();
         assert_eq!(controller.work_position, held);
-        controller.motion_queue = VecDeque::from(vec![[0., 0.]; 128]);
+        controller.motion_queue = VecDeque::from(vec![
+            Waypoint {
+                target: [0.; 2],
+                arc: None
+            };
+            128
+        ]);
         assert_eq!(controller.write(b"G1 X1\n").unwrap(), 0);
         assert_eq!(controller.write(b"?").unwrap(), 1);
         controller.write(&[0x18]).unwrap();

@@ -1210,3 +1210,98 @@ fn quality870_same_profile_connection_invalidates_offline_adoption_and_reuse() {
     adopt(&mut app, &ctx);
     assert!(app.daily_preview_current());
 }
+
+#[test]
+fn quality871_parking_and_frame_quantize_before_reflection() {
+    for corner in OriginCorner::ALL {
+        let (mut app, ctx, _, _) = fixture();
+        app.connect_simulator(&ctx).unwrap();
+        drop(app.machine_ui.runtime.take());
+        let id = app.machine_ui.catalog.active_profile.clone().unwrap();
+        let p = app
+            .machine_ui
+            .catalog
+            .profiles
+            .iter_mut()
+            .find(|p| p.id == id)
+            .unwrap();
+        p.origin = corner;
+        let p = p.clone();
+        app.machine_ui.runtime =
+            Some(crate::machine::RuntimeHandle::connect_virtual(p.clone()).unwrap());
+        wait_idle(&mut app, &ctx);
+        for xy_mm in [[55.06249; 2], [55.0625; 2], [55.06251; 2]] {
+            app.machine_ui.preferences = app
+                .machine_ui
+                .preferences
+                .with_parking(crate::machine::Parking {
+                    profile_id: id.clone(),
+                    xy_mm,
+                    after_job: true,
+                    after_homing: false,
+                })
+                .unwrap();
+            app.sync_parking_option();
+            let request = app.build_daily_context().unwrap().request;
+            let end = request.placement.unwrap().finish_um.unwrap();
+            let expected = crate::machine::quantize_frame_point(xy_mm).unwrap();
+            assert_eq!(
+                corner.map_um(end, p.workspace_mm).unwrap(),
+                expected,
+                "{corner:?} {xy_mm:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn quality871_reviewed_external_program_finishes_at_virtual_readback() {
+    use crate::{gcode_import, processing};
+    let (mut app, ctx, _, _) = fixture();
+    app.connect_simulator(&ctx).unwrap();
+    wait_idle(&mut app, &ctx);
+    let cancel = AtomicBool::new(false);
+    let profile = app.build_daily_context().unwrap().profile.unwrap();
+    let machine = app.machine_ui.active().unwrap();
+    assert!(machine.is_simulator());
+    let declared = machine.coordinate_mode == CoordinateMode::DeclaredBounds;
+    let device = profile.external_import_profile(declared);
+    let review = gcode_import::review_bytes(
+        b"G0X25.4Y25.4\nG20G91\nG1X1F10\nY1\nG21G2X10I5F600\n",
+        &device,
+        &cancel,
+        |_, _| {},
+    )
+    .unwrap();
+    let gcode_import::ReviewPrimitive::Arc { to, .. } = review.primitives.last().unwrap() else {
+        panic!("missing arc");
+    };
+    let expected = device.origin.map_point(*to, device.workspace_mm);
+    let program = processing::admit_external_program(&review, &profile, declared, &cancel).unwrap();
+    assert!(Arc::ptr_eq(&review.bytes, &program.bytes));
+    let before = app.doc.clone();
+    app.run_bound_program(program).unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+    loop {
+        app.poll_machine(&ctx);
+        let status = app.machine_ui.runtime.as_ref().unwrap().status();
+        if status.state == RuntimeState::Complete {
+            assert_eq!(status.work_position_mm, Some([60.8, 50.8]));
+            assert!(status
+                .work_position_mm
+                .unwrap()
+                .into_iter()
+                .zip(expected)
+                .all(|(a, b)| (a - b).abs() < 1e-8));
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{:?} {}",
+            status.state,
+            app.machine_ui.status
+        );
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert_eq!(app.doc, before);
+}

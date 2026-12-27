@@ -155,6 +155,12 @@ pub(super) struct SerialConnection {
 impl MachineProfile {
     pub(crate) const SIMULATOR_PORT: &'static str = "virtual://grbl";
 
+    /// Quantize in the native work frame so reflecting back preserves the observed micrometre.
+    pub(crate) fn work_to_page_um(&self, work_mm: [f64; 2]) -> Result<[i32; 2], String> {
+        self.origin
+            .map_um(super::quantize_frame_point(work_mm)?, self.workspace_mm)
+    }
+
     pub(crate) fn is_simulator(&self) -> bool {
         self.serial_port == Self::SIMULATOR_PORT
     }

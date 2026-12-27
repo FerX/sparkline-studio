@@ -1,5 +1,7 @@
 //! Shared pure GRBL word syntax and bounded blocking-command metadata.
 // Lexer/group rules extracted unchanged from external G-code review.
+pub(crate) mod motion;
+
 pub const MAX_SERIAL_LINE_BYTES: usize = 127;
 pub(crate) const MAX_DWELL_SECONDS: f64 = 3_600.0;
 

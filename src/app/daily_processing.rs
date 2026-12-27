@@ -238,32 +238,32 @@ impl Studio {
         self.capture_basis_current(capture).ok()?;
         Some(capture)
     }
-    pub(super) fn daily_fixed_position(&self) -> Option<[f64; 2]> {
+    fn daily_fixed_um(&self) -> Option<[i32; 2]> {
         if self.daily.options.start != StartFrom::FixedPoint {
             return None;
         }
         let capture = self.fixed_capture()?;
-        Some(
-            capture
-                .profile
-                .origin
-                .map_point(capture.coordinates.work_mm, capture.profile.workspace_mm),
-        )
+        capture
+            .profile
+            .work_to_page_um(capture.coordinates.work_mm)
+            .ok()
+    }
+    pub(super) fn daily_fixed_position(&self) -> Option<[f64; 2]> {
+        self.daily_fixed_um()
+            .map(|p| p.map(|v| f64::from(v) / 1000.))
     }
     fn fixed_anchor_current(&self, context: &Context) -> bool {
         if context.options.start != StartFrom::FixedPoint {
             return true;
         }
-        self.daily_fixed_position()
-            .and_then(|xy| crate::machine::quantize_frame_point(xy).ok())
-            .is_some_and(|target| {
-                context
-                    .request
-                    .placement
-                    .as_ref()
-                    .and_then(|placement| placement.anchor_target)
-                    == Some((self.daily.options.anchor, target))
-            })
+        self.daily_fixed_um().is_some_and(|target| {
+            context
+                .request
+                .placement
+                .as_ref()
+                .and_then(|placement| placement.anchor_target)
+                == Some((self.daily.options.anchor, target))
+        })
     }
     /// Whether the plan of `context` still ends where the device parks.
     fn parking_unchanged(&self, context: &Context) -> bool {
@@ -316,12 +316,7 @@ impl Studio {
             .as_ref()
             .map(|capture| capture.admission.fingerprint());
         let placement = if let Some(start) = &start {
-            let position = crate::machine::quantize_frame_point(
-                start
-                    .profile
-                    .origin
-                    .map_point(start.coordinates.work_mm, start.profile.workspace_mm),
-            )?;
+            let position = start.profile.work_to_page_um(start.coordinates.work_mm)?;
             Some(Placement {
                 policy: match &start.profile.coordinate_mode {
                     crate::machine::CoordinateMode::DeclaredBounds => {
@@ -338,21 +333,12 @@ impl Studio {
                     StartFrom::CurrentPosition => Some((options.anchor, position)),
                     StartFrom::FixedPoint => Some((
                         options.anchor,
-                        crate::machine::quantize_frame_point(
-                            self.daily_fixed_position()
-                                .ok_or_else(|| self.notice_text("daily.need_fixed_point"))?,
-                        )?,
+                        self.daily_fixed_um()
+                            .ok_or_else(|| self.notice_text("daily.need_fixed_point"))?,
                     )),
                 },
                 finish_um: finish
-                    .map(|point| {
-                        crate::machine::quantize_frame_point(
-                            start
-                                .profile
-                                .origin
-                                .map_point(point, start.profile.workspace_mm),
-                        )
-                    })
+                    .map(|point| start.profile.work_to_page_um(point))
                     .transpose()?,
                 workspace_mm: start.profile.workspace_mm,
                 signature: format!(

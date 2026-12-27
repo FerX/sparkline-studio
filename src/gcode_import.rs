@@ -1,6 +1,10 @@
 //! Complete, bounded review of external GRBL XY programs.
 
-use crate::grbl_syntax::{lex_line, modal_group, Block, MAX_DWELL_SECONDS};
+use crate::grbl_syntax::{
+    lex_line,
+    motion::{ArcGeometry, Modal},
+    Block,
+};
 use sha2::{Digest, Sha256};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -198,15 +202,6 @@ impl ReviewedGcode {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
-struct ArcGeometry {
-    center: [f64; 2],
-    radius: f64,
-    start_angle: f64,
-    sweep: f64,
-    clockwise: bool,
-}
-
 pub fn review_bytes(
     data: &[u8],
     profile: &ImportProfile,
@@ -237,7 +232,7 @@ pub fn review_bytes(
     Ok(review)
 }
 
-pub(crate) const AMBIGUOUS_ARC: &str = "Arc angle too small to distinguish from a full circle";
+pub(crate) use crate::grbl_syntax::motion::AMBIGUOUS_ARC;
 
 pub(crate) const UNKNOWN_START: &str =
     "Set absolute X and Y with power off before relative motion, arcs or laser use";
@@ -246,12 +241,7 @@ struct Interpreter<'a> {
     profile: &'a ImportProfile,
     position: [f64; 2],
     located: [bool; 2],
-    scale: f64,
-    absolute: bool,
-    motion: u8,
-    feed: Option<f64>,
-    power: f64,
-    spindle: u8,
+    modal: Modal,
     ended: bool,
     air_on: bool,
     motion_bounds: [f64; 4],
@@ -272,12 +262,7 @@ impl<'a> Interpreter<'a> {
             profile,
             position: [0.0, 0.0],
             located: [false; 2],
-            scale: 1.0,
-            absolute: true,
-            motion: 0,
-            feed: None,
-            power: 0.0,
-            spindle: 5,
+            modal: Modal::default(),
             ended: false,
             air_on: false,
             motion_bounds: [0.0; 4],
@@ -316,156 +301,71 @@ impl<'a> Interpreter<'a> {
             self.air_on = on;
             return Ok(());
         }
-        let mut values = std::collections::BTreeMap::new();
-        let mut groups = std::collections::BTreeMap::new();
-        let mut g_codes = vec![];
-        for word in &block.words {
-            if !word.value.is_finite() {
-                return Err("Command numbers must be finite".into());
-            }
-            if matches!(word.letter, 'G' | 'M') {
-                let (group, code) = modal_group(word.letter, word.value)?;
-                if groups.insert(group, code).is_some() {
-                    return Err("Repeated or conflicting modal commands".into());
-                }
-                if word.letter == 'G' {
-                    g_codes.push(code);
-                }
-            } else if values.insert(word.letter, word.value).is_some() {
-                return Err(format!("Repeated {} word", word.letter));
-            }
-        }
-        if contains_code(&g_codes, 20.0) {
-            self.scale = 25.4;
-        }
-        if contains_code(&g_codes, 21.0) {
-            self.scale = 1.0;
-        }
-        if contains_code(&g_codes, 90.0) {
-            self.absolute = true;
-        }
-        if contains_code(&g_codes, 91.0) {
-            self.absolute = false;
-        }
-        if let Some(code) = groups.get("G:motion") {
-            self.motion = *code as u8;
-        }
-        if let Some(code) = groups.get("M:power") {
-            self.spindle = *code as u8;
-        }
-        if let Some(value) = values.get(&'F') {
-            let feed = *value * self.scale;
-            if !(0.0 < feed && feed <= 1_000_000.0) {
-                return Err("Feed must be positive and at most 1,000,000 mm/min".into());
-            }
-            self.feed = Some(feed);
-        }
-        if let Some(value) = values.get(&'S') {
-            if !(0.0..=f64::from(self.profile.s_max)).contains(value) {
-                return Err("Power exceeds the observed controller S maximum".into());
-            }
-            self.power = *value;
-        }
-        if self.spindle == 3 {
+        let step = self
+            .modal
+            .decode(block, self.position, self.profile.s_max)?;
+        let modal = step.modal;
+        self.modal = modal;
+        self.ended = step.ended;
+        if modal.spindle == 3 {
             push_unique(&mut self.power_modes, PowerMode::StaticM3);
-        } else if self.spindle == 4 {
+        } else if modal.spindle == 4 {
             push_unique(&mut self.power_modes, PowerMode::DynamicM4);
         }
-        let active_power = if matches!(self.spindle, 3 | 4) {
-            self.power
+        let active_power = if matches!(modal.spindle, 3 | 4) {
+            modal.power
         } else {
             0.0
         };
-        if self.spindle == 3 && active_power > 0. && self.located != [true; 2] {
+        if modal.spindle == 3 && active_power > 0. && self.located != [true; 2] {
             return Err(UNKNOWN_START.into());
         }
         self.max_power = self.max_power.max(active_power);
-        self.apply_motion_and_nonmodal(&values, &groups, active_power)
-    }
-
-    fn apply_motion_and_nonmodal(
-        &mut self,
-        values: &std::collections::BTreeMap<char, f64>,
-        groups: &std::collections::BTreeMap<&'static str, f64>,
-        active_power: f64,
-    ) -> Result<(), String> {
-        let has_axes = values.contains_key(&'X') || values.contains_key(&'Y');
-        let has_arc =
-            values.contains_key(&'I') || values.contains_key(&'J') || values.contains_key(&'R');
-        let nonmodal = groups.get("G:nonmodal").copied();
-        if let Some(code) = nonmodal {
-            if groups.contains_key("G:motion") || has_axes || has_arc {
-                return Err("Non-motion command conflicts with motion words".into());
+        if let Some(seconds) = step.dwell {
+            self.dwell_seconds += seconds;
+            if self.dwell_seconds > MAX_TOTAL_DWELL_SECONDS {
+                return Err("Total dwell exceeds 36,000 seconds".into());
             }
-            if code == 4.0 {
-                let seconds = values
-                    .get(&'P')
-                    .copied()
-                    .ok_or("Dwell needs P seconds from 0 to 3,600")?;
-                if !(0.0..=MAX_DWELL_SECONDS).contains(&seconds) {
-                    return Err("Dwell needs P seconds from 0 to 3,600".into());
+            let dwell_power = if modal.spindle == 3 {
+                active_power
+            } else {
+                0.0
+            };
+            if dwell_power > 0.0 {
+                self.powered_dwell_seconds += seconds;
+                if seconds > 0. {
+                    self.admit_geometry(self.position);
                 }
-                self.dwell_seconds += seconds;
-                if self.dwell_seconds > MAX_TOTAL_DWELL_SECONDS {
-                    return Err("Total dwell exceeds 36,000 seconds".into());
-                }
-                let dwell_power = if self.spindle == 3 { active_power } else { 0.0 };
-                if dwell_power > 0.0 {
-                    self.powered_dwell_seconds += seconds;
-                }
-                self.primitives.push(ReviewPrimitive::Dwell {
-                    at: self.position,
-                    seconds,
-                    power: dwell_power,
-                });
-            } else if values.contains_key(&'P') {
-                return Err("P is only supported with G4".into());
             }
-        } else if values.contains_key(&'P') {
-            return Err("P is only supported with G4".into());
+            self.primitives.push(ReviewPrimitive::Dwell {
+                at: self.position,
+                seconds,
+                power: dwell_power,
+            });
         }
-        if has_arc && !matches!(self.motion, 2 | 3) {
-            return Err("Arc words require G2/G3".into());
-        }
-
-        if has_axes || has_arc {
-            if self.motion != 0 && self.feed.is_none() {
+        if let Some(movement) = step.movement {
+            if modal.motion != 0 && modal.feed.is_none() {
                 return Err("Set a known F feed before feed-controlled motion".into());
             }
-            let end = [
-                axis_end(
-                    values.get(&'X').copied(),
-                    self.position[0],
-                    self.scale,
-                    self.absolute,
-                ),
-                axis_end(
-                    values.get(&'Y').copied(),
-                    self.position[1],
-                    self.scale,
-                    self.absolute,
-                ),
-            ];
+            let end = movement.end;
             // A G0 to zero still establishes an axis even if the assumed position was zero.
             if self.located != [true; 2]
-                && (!self.absolute
-                    || matches!(self.motion, 2 | 3)
-                    || (self.motion != 0 && active_power > 0.))
+                && (!modal.absolute
+                    || matches!(modal.motion, 2 | 3)
+                    || (modal.motion != 0 && active_power > 0.))
             {
                 return Err(UNKNOWN_START.into());
             }
-            if self.absolute {
-                self.located[0] |= values.contains_key(&'X');
-                self.located[1] |= values.contains_key(&'Y');
+            if modal.absolute {
+                self.located[0] |= movement.axes[0];
+                self.located[1] |= movement.axes[1];
             }
-            let changed = end != self.position || matches!(self.motion, 2 | 3);
+            let changed = end != self.position || matches!(modal.motion, 2 | 3);
             if changed {
-                let primitive = if matches!(self.motion, 2 | 3) {
-                    let arc =
-                        arc_geometry(self.position, end, values, self.scale, self.motion == 2)?;
+                let primitive = if let Some(arc) = movement.arc {
                     for point in arc_extrema(self.position, end, arc) {
                         self.admit_point(point)?;
-                        self.admit_geometry(point, false);
+                        self.admit_geometry(point);
                     }
                     ReviewPrimitive::Arc {
                         from: self.position,
@@ -473,41 +373,35 @@ impl<'a> Interpreter<'a> {
                         center: arc.center,
                         clockwise: arc.clockwise,
                         sweep: arc.sweep,
-                        feed_mm_min: self.feed.expect("feed checked"),
+                        feed_mm_min: modal.feed.expect("feed checked"),
                         power: active_power,
                     }
                 } else {
                     for point in [self.position, end] {
                         self.admit_point(point)?;
                     }
-                    if self.moves == 0 && self.motion == 0 {
-                        self.admit_geometry(end, false);
-                    } else {
-                        self.admit_geometry(self.position, false);
-                        self.admit_geometry(end, false);
+                    // Rapids are travel, including initial positioning and final parking.
+                    // Keep both ends of every feed move, even in a zero-power dry run.
+                    if modal.motion != 0 {
+                        self.admit_geometry(self.position);
+                        self.admit_geometry(end);
                     }
                     ReviewPrimitive::Line {
                         from: self.position,
                         to: end,
-                        rapid: self.motion == 0,
-                        feed_mm_min: if self.motion == 0 { None } else { self.feed },
-                        power: if self.motion == 0 { 0.0 } else { active_power },
+                        rapid: modal.motion == 0,
+                        feed_mm_min: if modal.motion == 0 { None } else { modal.feed },
+                        power: if modal.motion == 0 { 0.0 } else { active_power },
                     }
                 };
                 self.moves += 1;
-                if self.motion != 0 {
+                if modal.motion != 0 {
                     self.cutting_moves += 1;
-                    self.feeds.push(self.feed.expect("feed checked"));
+                    self.feeds.push(modal.feed.expect("feed checked"));
                 }
                 self.primitives.push(primitive);
             }
             self.position = end;
-        }
-        if groups.contains_key("M:end") {
-            if has_axes || has_arc || nonmodal == Some(4.0) {
-                return Err("Program end must not share a motion or dwell block".into());
-            }
-            self.ended = true;
         }
         Ok(())
     }
@@ -531,10 +425,7 @@ impl<'a> Interpreter<'a> {
         Ok(())
     }
 
-    fn admit_geometry(&mut self, point: [f64; 2], exclude: bool) {
-        if exclude {
-            return;
-        }
+    fn admit_geometry(&mut self, point: [f64; 2]) {
         if let Some(bounds) = &mut self.geometry_bounds {
             extend_bounds(bounds, point);
         } else {
@@ -670,82 +561,6 @@ fn lex(
     Ok(blocks)
 }
 
-fn arc_geometry(
-    start: [f64; 2],
-    end: [f64; 2],
-    words: &std::collections::BTreeMap<char, f64>,
-    scale: f64,
-    clockwise: bool,
-) -> Result<ArcGeometry, String> {
-    // Account only for floating-point roundoff when switching units (e.g. 3 in vs 76.2 mm).
-    let coincident = start
-        .into_iter()
-        .zip(end)
-        .all(|(a, b)| (a - b).abs() <= 4.0 * f64::EPSILON * a.abs().max(b.abs()));
-    let (center, radius);
-    if let Some(raw_radius) = words.get(&'R') {
-        if words.contains_key(&'I') || words.contains_key(&'J') || coincident {
-            return Err("Radius arcs need distinct endpoints and no I/J offsets".into());
-        }
-        let signed_radius = *raw_radius * scale;
-        let dx = end[0] - start[0];
-        let dy = end[1] - start[1];
-        let chord = dx.hypot(dy);
-        if signed_radius == 0.0 || chord == 0.0 || chord > 2.0 * signed_radius.abs() + 1e-12 {
-            return Err("Arc radius cannot reach its endpoint".into());
-        }
-        let height = (signed_radius * signed_radius - chord * chord / 4.0)
-            .max(0.0)
-            .sqrt();
-        let mut sign = if clockwise { -1.0 } else { 1.0 };
-        if signed_radius < 0.0 {
-            sign *= -1.0;
-        }
-        center = [
-            (start[0] + end[0]) / 2.0 - sign * dy * height / chord,
-            (start[1] + end[1]) / 2.0 + sign * dx * height / chord,
-        ];
-        radius = signed_radius.abs();
-    } else {
-        if !words.contains_key(&'I') && !words.contains_key(&'J') {
-            return Err("Arc requires I/J offsets or R".into());
-        }
-        center = [
-            start[0] + words.get(&'I').copied().unwrap_or(0.0) * scale,
-            start[1] + words.get(&'J').copied().unwrap_or(0.0) * scale,
-        ];
-        radius = (start[0] - center[0]).hypot(start[1] - center[1]);
-        let other = (end[0] - center[0]).hypot(end[1] - center[1]);
-        let difference = (radius - other).abs();
-        if radius == 0.0 || difference > 0.5 || (difference > 0.005 && difference > 0.001 * radius)
-        {
-            return Err("Arc center and endpoint radii are inconsistent".into());
-        }
-    }
-    let start_angle = (start[1] - center[1]).atan2(start[0] - center[0]);
-    let end_angle = (end[1] - center[1]).atan2(end[0] - center[0]);
-    let sweep = if coincident {
-        std::f64::consts::TAU
-    } else if clockwise {
-        (start_angle - end_angle).rem_euclid(std::f64::consts::TAU)
-    } else {
-        (end_angle - start_angle).rem_euclid(std::f64::consts::TAU)
-    };
-    // GRBL may interpolate a full turn at or below ARC_ANGULAR_TRAVEL_EPSILON.
-    // Do not approve a short segment when controller and review may disagree.
-    const MIN_UNAMBIGUOUS_SWEEP: f64 = 5e-7;
-    if sweep <= MIN_UNAMBIGUOUS_SWEEP {
-        return Err(AMBIGUOUS_ARC.into());
-    }
-    Ok(ArcGeometry {
-        center,
-        radius,
-        start_angle,
-        sweep,
-        clockwise,
-    })
-}
-
 fn arc_extrema(start: [f64; 2], end: [f64; 2], arc: ArcGeometry) -> Vec<[f64; 2]> {
     let mut points = vec![start, end];
     for angle in [
@@ -769,16 +584,6 @@ fn arc_extrema(start: [f64; 2], end: [f64; 2], arc: ArcGeometry) -> Vec<[f64; 2]
     points
 }
 
-fn axis_end(word: Option<f64>, current: f64, scale: f64, absolute: bool) -> f64 {
-    if absolute {
-        word.map_or(current, |value| value * scale)
-    } else {
-        current + word.unwrap_or(0.0) * scale
-    }
-}
-fn contains_code(codes: &[f64], expected: f64) -> bool {
-    codes.iter().any(|code| (*code - expected).abs() <= 1e-12)
-}
 fn push_unique(values: &mut Vec<PowerMode>, value: PowerMode) {
     if !values.contains(&value) {
         values.push(value);
@@ -820,6 +625,40 @@ fn validate_serial_stream(bytes: &[u8], cancel: &AtomicBool) -> Result<(), Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quality871_manual_geometry_excludes_transfers_but_checks_every_move() {
+        use crate::machine::OriginCorner;
+        for origin in OriginCorner::ALL {
+            let device = ImportProfile {
+                workspace_mm: [15.; 2],
+                declared_bounds: false,
+                origin,
+                ..profile()
+            };
+            let check =
+                |s: &str| review_bytes(s.as_bytes(), &device, &AtomicBool::new(false), |_, _| {});
+            let cmd = |p| {
+                let [x, y] = origin.map_point(p, device.workspace_mm);
+                format!("X{x}Y{y}")
+            };
+            let source = format!(
+                "G0{}\nG0{}\nM4S10\nG1{}F100\nM5\nG0{}\n",
+                cmd([0., 0.]),
+                cmd([20., 5.]),
+                cmd([21., 5.]),
+                cmd([80., 80.])
+            );
+            let r = check(&source).unwrap();
+            assert_eq!(r.geometry_bounds, [20., 5., 21., 5.]);
+            assert_eq!(r.motion_bounds, [0., 0., 80., 80.]);
+            assert!(check(&(source.clone() + "G0X10001\n")).is_err());
+            assert!(check("G0X20Y10\nG1X36F60\n").is_err());
+            assert!(check("G0X20Y10\nG2I10F60\n").is_err());
+            assert!(check("G0X2Y2\nM3S20\nG4P1\nM5\nG0X30Y2\nG1X31F60\n").is_err());
+        }
+        assert!(review(b"G0X1Y2\nG1X2F500\nG0X101\n").is_err());
+    }
 
     #[test]
     fn quality870_arc_rejects_ambiguous_near_zero_sweep_and_radius_circle() {
