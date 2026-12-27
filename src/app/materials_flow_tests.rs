@@ -8,6 +8,7 @@ use crate::materials::{MaterialLibraries, MaterialLibrary, MaterialRecipe};
 fn fixture() -> (Studio, tempfile::TempDir, LibraryId, RecipeId) {
     let directory = tempfile::tempdir().unwrap();
     let mut studio = Studio::initialize(&egui::Context::default(), false, None);
+    studio.preferences_path = directory.path().join("preferences.json");
     studio.materials_store =
         materials_store::MaterialsStore::load(directory.path().join("materials.json"));
     studio
@@ -159,4 +160,103 @@ fn refresh_preserves_other_family_and_missing_catalog_does_not_change_output() {
         .export(&AtomicBool::new(false))
         .unwrap();
     assert_eq!(before, after);
+}
+
+#[test]
+fn materials872_favorites_and_recent_survive_restart_without_extra_document_edits() {
+    let (mut studio, _dir, library, recipe) = fixture();
+    let before = studio.doc.clone();
+    let catalog = studio.materials_store.catalog.clone();
+    let favorite = MaterialsAction::Favorite {
+        library_id: library.clone(),
+        recipe_id: recipe.clone(),
+    };
+    studio.handle_material_action(favorite.clone());
+    assert_eq!(studio.doc, before);
+    assert!(studio.history.undo.is_empty());
+    let saved = crate::preferences::load_preferences(&studio.preferences_path);
+    assert!(saved.warning.is_none());
+    assert!(saved
+        .preferences
+        .material_shortcuts
+        .favorite(&library, &recipe));
+    assert_eq!(
+        saved
+            .preferences
+            .material_shortcuts
+            .recent(&library, &recipe),
+        None
+    );
+    link(&mut studio, &library, &recipe, ProcessingFamily::Vector);
+    assert_eq!(studio.history.undo.len(), 1);
+    studio.handle_material_action(favorite);
+    let restored = crate::preferences::load_preferences(&studio.preferences_path).preferences;
+    assert!(!restored.material_shortcuts.favorite(&library, &recipe));
+    assert_eq!(
+        restored.material_shortcuts.recent(&library, &recipe),
+        Some(0)
+    );
+    assert_eq!(studio.materials_store.catalog, catalog);
+    assert_eq!(studio.history.undo.len(), 1);
+}
+
+#[test]
+fn materials872_disk_conflict_preserves_external_settings_and_applied_history() {
+    let (mut studio, _dir, library, recipe) = fixture();
+    let mut external = studio.preferences.clone();
+    external.debug_mode = !external.debug_mode;
+    crate::preferences::save_preferences_atomic(&studio.preferences_path, &external).unwrap();
+    studio.handle_material_action(MaterialsAction::Favorite {
+        library_id: library.clone(),
+        recipe_id: recipe.clone(),
+    });
+    assert!(!studio
+        .preferences
+        .material_shortcuts
+        .favorite(&library, &recipe));
+    assert!(studio.has_notice_details());
+    let before = studio.doc.clone();
+    studio.handle_material_action(MaterialsAction::Apply {
+        layer_id: studio.doc.active_layer_id(),
+        family: ProcessingFamily::Vector,
+        library_id: library.clone(),
+        recipe_id: recipe.clone(),
+        source_revision: studio.revision,
+    });
+    assert_eq!(studio.history.undo.len(), 1);
+    assert_eq!(
+        studio
+            .preferences
+            .material_shortcuts
+            .recent(&library, &recipe),
+        None
+    );
+    assert_eq!(studio.notice, studio.notice_text("materials.recent_failed"));
+    assert_eq!(
+        crate::preferences::load_preferences(&studio.preferences_path).preferences,
+        external
+    );
+    studio.history.undo(&mut studio.doc);
+    assert_eq!(studio.doc, before);
+}
+
+#[test]
+fn materials872_rejected_actions_do_not_record_usage() {
+    let (mut studio, _dir, library, recipe) = fixture();
+    studio.handle_material_action(MaterialsAction::Apply {
+        layer_id: studio.doc.active_layer_id(),
+        family: ProcessingFamily::Vector,
+        library_id: library.clone(),
+        recipe_id: recipe.clone(),
+        source_revision: studio.revision + 1,
+    });
+    assert!(studio.history.undo.is_empty());
+    assert_eq!(
+        studio
+            .preferences
+            .material_shortcuts
+            .recent(&library, &recipe),
+        None
+    );
+    assert!(!studio.preferences_path.exists());
 }

@@ -4,6 +4,8 @@
 //! application host admits every returned action against the current document
 //! revision and persists catalog changes atomically.
 
+mod browse;
+mod compare;
 use super::localization::{text, text_with};
 use crate::document::{LayerId, ProcessingProgram};
 use crate::material_operations::{MaterialLinkStatus, ProcessingFamily};
@@ -36,6 +38,8 @@ pub(super) struct MaterialsPanelInput<'a> {
     /// A protection reason such as an unreadable existing file that must not be
     /// overwritten. The host clears it only after an explicit recovery path.
     pub storage_blocked_reason: Option<&'a str>,
+    pub shortcuts: &'a crate::preferences::material_shortcuts::MaterialShortcuts,
+    pub active_machine: Option<&'a str>,
     pub reference_machines: &'a [MachineReference],
     pub pending_import: Option<MaterialImportReview<'a>>,
 }
@@ -99,6 +103,10 @@ impl RecipeMetadataDraft {
 /// by the host service, never derived from user-visible names in this panel.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum MaterialsAction {
+    Favorite {
+        library_id: LibraryId,
+        recipe_id: RecipeId,
+    },
     SelectLibrary {
         library_id: LibraryId,
     },
@@ -254,6 +262,7 @@ enum InlineForm {
 
 pub(super) struct MaterialsPanel {
     search: String,
+    filter: browse::Filter,
     selected_library: Option<LibraryId>,
     selected_recipe: Option<RecipeId>,
     manager_library: Option<LibraryId>,
@@ -269,6 +278,7 @@ impl Default for MaterialsPanel {
     fn default() -> Self {
         Self {
             search: String::new(),
+            filter: Default::default(),
             selected_library: None,
             selected_recipe: None,
             manager_library: None,
@@ -305,44 +315,13 @@ impl MaterialsPanel {
         if let Some(reason) = input.storage_blocked_reason {
             super::form_controls::error_details(ui, "materials_storage_protected", reason);
         }
-        ui.horizontal_wrapped(|ui| {
-            ui.strong(text(ctx, "ui_review.recipe_library"));
-            if ui.button(text(ctx, "materials_manage")).clicked() {
-                self.manager_open = true;
-            }
+        ui.scope(|ui| {
+            self.browse(ui, input, &mut actions);
+            ui.add_space(1.);
+            self.destination_selector(ui, input.destinations);
+            self.compare(ui, input);
+            self.primary_actions(ui, input, &mut actions);
         });
-        ui.separator();
-        egui::ScrollArea::vertical()
-            .id_salt("materials-panel-body")
-            .max_height(ui.available_height())
-            .show(ui, |ui| {
-                self.library_selector(ui, input, &mut actions);
-                material_field(ui, "materials_search", |ui, caption| {
-                    super::form_controls::text_field(
-                        ui,
-                        egui::TextEdit::singleline(&mut self.search)
-                            .hint_text(text(ctx, "materials_search_hint")),
-                    )
-                    .labelled_by(caption);
-                });
-                ui.separator();
-
-                // Bound recipe browsing; the outer body keeps all actions reachable.
-                let list_height = (ui.available_height() - 290.0).clamp(60.0, 240.0);
-                egui::ScrollArea::vertical()
-                    .id_salt("materials-recipes")
-                    .max_height(list_height)
-                    .show(ui, |ui| self.recipe_tree(ui, input.libraries, &mut actions));
-                ui.separator();
-                ui.strong(text(ctx, "ui_review.apply_recipe"));
-                self.destination_selector(ui, input.destinations);
-                egui::ScrollArea::vertical()
-                    .id_salt("material-recipe-summary")
-                    .max_height(74.0)
-                    .show(ui, |ui| self.recipe_summary(ui, input.libraries));
-                self.primary_actions(ui, input, &mut actions);
-            });
-
         self.manager(ctx, input, &mut actions);
         actions
     }
@@ -480,92 +459,6 @@ impl MaterialsPanel {
         });
     }
 
-    fn recipe_tree(
-        &mut self,
-        ui: &mut egui::Ui,
-        libraries: &MaterialLibraries,
-        actions: &mut Vec<MaterialsAction>,
-    ) {
-        let Some(library) = self.selected_library(libraries) else {
-            ui.label(text(ui.ctx(), "materials_no_library_available"));
-            if ui
-                .button(text(ui.ctx(), "materials_import_library"))
-                .clicked()
-            {
-                actions.push(MaterialsAction::ImportLibrary);
-            }
-            return;
-        };
-        let query = self.search.trim().to_lowercase();
-        let mut last_group: Option<(String, Option<u64>)> = None;
-        let mut found = false;
-        for recipe in library.recipes() {
-            let haystack = format!(
-                "{} {} {}",
-                recipe.material,
-                recipe.name,
-                recipe.thickness_mm.map_or(String::new(), |v| v.to_string())
-            )
-            .to_lowercase();
-            if !query.is_empty() && !query.split_whitespace().all(|term| haystack.contains(term)) {
-                continue;
-            }
-            found = true;
-            let group = (
-                if recipe.material.trim().is_empty() {
-                    text(ui.ctx(), "materials_unspecified")
-                } else {
-                    recipe.material.clone()
-                },
-                recipe.thickness_mm.map(f64::to_bits),
-            );
-            if last_group.as_ref() != Some(&group) {
-                let thickness = recipe.thickness_mm.map_or_else(
-                    || text(ui.ctx(), "materials_any_thickness"),
-                    |v| format!("{} mm", super::ui::format_measurement(ui.ctx(), v)),
-                );
-                let heading = ui.add(
-                    egui::Label::new(super::typography::emphasis(
-                        ui,
-                        text_with(
-                            ui.ctx(),
-                            "materials_group",
-                            &[("material", group.0.clone()), ("thickness", thickness)],
-                        ),
-                    ))
-                    .wrap(),
-                );
-                // Display formatting never becomes a catalog key or source value.
-                if let Some(value) = recipe.thickness_mm {
-                    heading.on_hover_text(format!("{value} mm"));
-                }
-                last_group = Some(group);
-            }
-            ui.indent("recipe-row", |ui| {
-                let response = super::form_controls::catalog_row(
-                    ui,
-                    self.selected_recipe.as_ref() == Some(&recipe.id),
-                    &recipe.name,
-                    ui.available_width(),
-                )
-                .on_hover_text(format!("{}\n{}", recipe.name, recipe.description));
-                if response.clicked() {
-                    self.selected_recipe = Some(recipe.id.clone());
-                }
-            });
-        }
-        if !found {
-            ui.label(text(
-                ui.ctx(),
-                if query.is_empty() {
-                    "materials_no_recipes"
-                } else {
-                    "materials_no_search_results"
-                },
-            ));
-        }
-    }
-
     fn destination_selector(
         &mut self,
         ui: &mut egui::Ui,
@@ -583,8 +476,10 @@ impl MaterialsPanel {
                 egui::Layout::left_to_right(egui::Align::Center),
                 |ui| {
                     ui.set_max_width(width);
+                    let [r, g, b] = destinations[self.destination_index].color;
+                    ui.colored_label(egui::Color32::from_rgb(r, g, b), "●");
                     let combo = egui::ComboBox::from_id_salt("materials-destination")
-                        .width(width)
+                        .width(ui.available_width())
                         .truncate()
                         .selected_text(&current)
                         .show_ui(ui, |ui| {
@@ -613,77 +508,6 @@ impl MaterialsPanel {
                         .on_hover_text(&current);
                 },
             );
-        });
-        let destination = destinations[self.destination_index];
-        ui.horizontal(|ui| {
-            let color = egui::Color32::from_rgb(
-                destination.color[0],
-                destination.color[1],
-                destination.color[2],
-            );
-            ui.colored_label(color, "●");
-            let family_stages = destination
-                .program
-                .stages()
-                .iter()
-                .filter(|stage| destination.family.contains(stage.recipe.mode))
-                .count();
-            ui.small(text_with(
-                ui.ctx(),
-                "materials_stage_summary",
-                &[
-                    ("family_stages", family_stages.to_string()),
-                    ("passes", destination.program.global_passes().to_string()),
-                ],
-            ));
-        });
-    }
-
-    fn recipe_summary(&self, ui: &mut egui::Ui, libraries: &MaterialLibraries) {
-        let Some(recipe) = self.selected_recipe(libraries) else {
-            return;
-        };
-        ui.group(|ui| {
-            ui.add(egui::Label::new(super::typography::emphasis(ui, &recipe.name)).truncate())
-                .on_hover_text(format!("{}\n{}", recipe.name, recipe.description));
-            let vector = recipe
-                .program
-                .stages()
-                .iter()
-                .filter(|s| ProcessingFamily::Vector.contains(s.recipe.mode))
-                .count();
-            let image = recipe
-                .program
-                .stages()
-                .iter()
-                .filter(|s| ProcessingFamily::Image.contains(s.recipe.mode))
-                .count();
-            ui.label(text_with(
-                ui.ctx(),
-                "materials_program_summary",
-                &[
-                    ("vector", vector.to_string()),
-                    ("image", image.to_string()),
-                    ("passes", recipe.program.global_passes().to_string()),
-                ],
-            ));
-            for stage in recipe
-                .program
-                .stages()
-                .iter()
-                .filter(|s| s.recipe.mode == crate::document::LayerMode::Image)
-            {
-                let setting = stage.recipe.image_tone.map_or_else(
-                    || text(ui.ctx(), "layer_editor.image_tone_inherit"),
-                    |tone| {
-                        text(
-                            ui.ctx(),
-                            super::image_tone_controls::dither_key(tone.dither),
-                        )
-                    },
-                );
-                ui.add(egui::Label::new(format!("{}: {}", stage.name, setting)).wrap());
-            }
         });
     }
 
@@ -715,7 +539,11 @@ impl MaterialsPanel {
             if ui
                 .add_enabled(
                     ready && mutable,
-                    egui::Button::new(text(ui.ctx(), "materials_apply")),
+                    egui::Button::new(
+                        egui::RichText::new(text(ui.ctx(), "materials_apply"))
+                            .color(egui::Color32::WHITE),
+                    )
+                    .fill(crate::app::BLUE),
                 )
                 .on_disabled_hover_text(text(
                     ui.ctx(),
@@ -752,53 +580,80 @@ impl MaterialsPanel {
             {
                 self.push_apply(input, true, actions);
             }
-            if ui
-                .add_enabled(
-                    refreshable && mutable,
-                    egui::Button::new(text(ui.ctx(), "materials_refresh")),
-                )
-                .on_disabled_hover_text(text(
+            if let Some(selected) = self.selected_recipe(input.libraries) {
+                let title = browse::recipe_label(ui.ctx(), selected);
+                let vector = selected
+                    .program
+                    .stages()
+                    .iter()
+                    .filter(|s| ProcessingFamily::Vector.contains(s.recipe.mode))
+                    .count();
+                let summary = text_with(
                     ui.ctx(),
-                    if input.machine_busy {
-                        "materials_machine_busy"
-                    } else {
-                        "materials_refresh_unavailable"
-                    },
-                ))
-                .clicked()
-            {
-                let d = input.destinations[self.destination_index];
-                actions.push(MaterialsAction::Refresh {
-                    layer_id: d.layer_id,
-                    family: d.family,
-                    source_revision: input.source_revision,
-                });
-            }
-            if ui
-                .add_enabled(
-                    linked && mutable,
-                    egui::Button::new(text(ui.ctx(), "materials_unlink")),
+                    "materials_program_summary",
+                    &[
+                        ("vector", vector.to_string()),
+                        (
+                            "image",
+                            (selected.program.stages().len() - vector).to_string(),
+                        ),
+                        ("passes", selected.program.global_passes().to_string()),
+                    ],
+                );
+                ui.add(
+                    egui::Label::new(super::typography::emphasis(ui, &selected.name)).truncate(),
                 )
-                .on_disabled_hover_text(text(
-                    ui.ctx(),
-                    if input.machine_busy {
-                        "materials_machine_busy"
-                    } else {
-                        "materials_unlink_unavailable"
-                    },
-                ))
-                .clicked()
-            {
-                let d = input.destinations[self.destination_index];
-                actions.push(MaterialsAction::Unlink {
-                    layer_id: d.layer_id,
-                    family: d.family,
-                    source_revision: input.source_revision,
-                });
+                .on_hover_text(format!("{title}\n{summary}\n{}", selected.description));
             }
         });
-        if let Some(destination) = input.destinations.get(self.destination_index) {
-            ui.small(text(ui.ctx(), link_status_key(destination.link_status)));
+        if linked {
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .add_enabled(
+                        refreshable && mutable,
+                        egui::Button::new(text(ui.ctx(), "materials_refresh")),
+                    )
+                    .on_disabled_hover_text(text(
+                        ui.ctx(),
+                        if input.machine_busy {
+                            "materials_machine_busy"
+                        } else {
+                            "materials_refresh_unavailable"
+                        },
+                    ))
+                    .clicked()
+                {
+                    let d = input.destinations[self.destination_index];
+                    actions.push(MaterialsAction::Refresh {
+                        layer_id: d.layer_id,
+                        family: d.family,
+                        source_revision: input.source_revision,
+                    });
+                }
+                if ui
+                    .add_enabled(
+                        mutable,
+                        egui::Button::new(text(ui.ctx(), "materials_unlink")),
+                    )
+                    .on_disabled_hover_text(text(
+                        ui.ctx(),
+                        if input.machine_busy {
+                            "materials_machine_busy"
+                        } else {
+                            "materials_unlink_unavailable"
+                        },
+                    ))
+                    .clicked()
+                {
+                    let d = input.destinations[self.destination_index];
+                    actions.push(MaterialsAction::Unlink {
+                        layer_id: d.layer_id,
+                        family: d.family,
+                        source_revision: input.source_revision,
+                    });
+                }
+                ui.small(text(ui.ctx(), link_status_key(status)));
+            });
         }
         if let Err(reason) = compatibility {
             ui.colored_label(ui.visuals().warn_fg_color, text(ui.ctx(), reason.key()));
@@ -1754,7 +1609,7 @@ mod tests {
             "materials_link_modified"
         );
     }
-    fn program(modes: &[crate::document::LayerMode], passes: u32) -> ProcessingProgram {
+    pub(super) fn program(modes: &[crate::document::LayerMode], passes: u32) -> ProcessingProgram {
         ProcessingProgram::new(
             modes
                 .iter()
@@ -1811,6 +1666,13 @@ mod tests {
             storage_busy: false,
             storage_notice: None,
             storage_blocked_reason: None,
+            shortcuts: {
+                static EMPTY: std::sync::LazyLock<
+                    crate::preferences::material_shortcuts::MaterialShortcuts,
+                > = std::sync::LazyLock::new(Default::default);
+                &EMPTY
+            },
+            active_machine: None,
             reference_machines: &[],
             pending_import: None,
         }
@@ -2101,6 +1963,27 @@ mod tests {
                 modifiers: egui::Modifiers::NONE,
             }],
         )
+    }
+
+    #[test]
+    fn materials872_filter_cannot_apply_a_hidden_recipe() {
+        let ctx = egui::Context::default();
+        let libraries = catalog("Birch", &[crate::document::LayerMode::Line], 1);
+        let mut panel = MaterialsPanel::new();
+        panel_frame(&ctx, &mut panel, input(&libraries, &[]), vec![]);
+        panel.selected_recipe = Some(RecipeId::new("recipe-a").unwrap());
+        for query in [
+            "birch 4,00 m",
+            "birch 4,00 mm",
+            "4m",
+            "4mm",
+            "BIRCH 4.0",
+            "14",
+        ] {
+            panel.search = query.into();
+            panel_frame(&ctx, &mut panel, input(&libraries, &[]), vec![]);
+            assert_eq!(panel.selected_recipe.is_some(), query != "14", "{query}");
+        }
     }
 
     #[test]

@@ -51,6 +51,7 @@ impl Studio {
     pub(super) fn materials_contents(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
         let machine_busy = self.machine_busy();
         let reference_machines = self.machine_ui.material_references();
+        let active = self.active_machine_profile();
         let document = &self.doc;
         let catalog = &self.materials_store.catalog;
         let mut destinations = Vec::new();
@@ -105,6 +106,8 @@ impl Studio {
                 || self.materials_program_editor.is_some(),
             storage_notice: self.materials_store.error.as_deref(),
             storage_blocked_reason: self.materials_store.warning.as_deref(),
+            active_machine: active.as_ref().map(|m| m.id.as_str()),
+            shortcuts: &self.preferences.material_shortcuts,
             reference_machines: &reference_machines,
             pending_import,
         };
@@ -239,6 +242,14 @@ impl Studio {
 
     fn handle_material_action_inner(&mut self, action: MaterialsAction) -> Result<(), String> {
         match action {
+            MaterialsAction::Favorite {
+                library_id,
+                recipe_id,
+            } => {
+                self.recipe(&library_id, &recipe_id)?;
+                self.update_material_shortcuts(library_id, recipe_id, true);
+                Ok(())
+            }
             MaterialsAction::SelectLibrary { library_id } => {
                 let next = self
                     .materials_store
@@ -259,7 +270,9 @@ impl Studio {
                 let recipe = self.recipe(&library_id, &recipe_id)?.clone();
                 let proposal = propose_apply_family(&self.doc, layer_id, &recipe, family)
                     .map_err(|error| error.to_string())?;
-                self.adopt_material_document(proposal, "materials.recipe_applied")
+                self.adopt_material_document(proposal, "materials.recipe_applied")?;
+                self.update_material_shortcuts(library_id, recipe_id, false);
+                Ok(())
             }
             MaterialsAction::Link {
                 layer_id,
@@ -272,9 +285,11 @@ impl Studio {
                 self.require_active_job_layer(layer_id)?;
                 let recipe = self.recipe(&library_id, &recipe_id)?.clone();
                 let proposal =
-                    propose_link_family(&self.doc, layer_id, library_id, &recipe, family)
+                    propose_link_family(&self.doc, layer_id, library_id.clone(), &recipe, family)
                         .map_err(|error| error.to_string())?;
-                self.adopt_material_document(proposal, "materials.recipe_linked")
+                self.adopt_material_document(proposal, "materials.recipe_linked")?;
+                self.update_material_shortcuts(library_id, recipe_id, false);
+                Ok(())
             }
             MaterialsAction::Refresh {
                 layer_id,
@@ -503,6 +518,39 @@ impl Studio {
                     .map_err(|error| error.to_string())?;
                 self.publish_catalog(next)
             }
+        }
+    }
+
+    fn update_material_shortcuts(&mut self, library: LibraryId, recipe: RecipeId, favorite: bool) {
+        let mut draft = self.preferences.clone();
+        let shortcuts = &mut draft.material_shortcuts;
+        shortcuts.retain_known(&self.materials_store.catalog);
+        if favorite {
+            shortcuts.toggle((library, recipe));
+        } else {
+            shortcuts.remember((library, recipe));
+        }
+        if draft == self.preferences {
+            return;
+        }
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let saved = crate::preferences::staged::StagedSave::prepare(
+            &self.preferences_path,
+            Some(&self.preferences),
+            &draft,
+            &cancel,
+        )
+        .and_then(|save| save.publish(&cancel));
+        match saved {
+            Ok(()) => self.preferences = draft,
+            Err(error) => self.fail_notice(
+                if favorite {
+                    "materials.star_failed"
+                } else {
+                    "materials.recent_failed"
+                },
+                error.to_string(),
+            ),
         }
     }
 
@@ -840,6 +888,8 @@ mod tests {
     fn apply_is_one_document_history_transaction() {
         let (catalog, library_id, recipe_id) = catalog_with_recipe();
         let mut studio = studio_with_catalog(catalog);
+        let dir = tempfile::tempdir().unwrap();
+        studio.preferences_path = dir.path().join("preferences.json");
         let layer_id = studio.doc.active_layer_id();
         let before = studio.doc.clone();
 

@@ -299,6 +299,8 @@ pub struct Preferences {
     pub panels: PanelPreferences,
     pub creation: CreationPreferences,
     pub duplication: DuplicatePreferences,
+    #[serde(skip_serializing_if = "material_shortcuts::MaterialShortcuts::is_empty")]
+    pub(crate) material_shortcuts: material_shortcuts::MaterialShortcuts,
     pub motion: MotionPreferences,
     pub assistant: AssistantPreferences,
     pub layer_defaults: crate::layer_defaults::LayerProgramDefaults,
@@ -320,6 +322,7 @@ impl Default for Preferences {
             panels: PanelPreferences::default(),
             creation: CreationPreferences::default(),
             duplication: DuplicatePreferences::default(),
+            material_shortcuts: Default::default(),
             motion: MotionPreferences::default(),
             assistant: AssistantPreferences::default(),
             layer_defaults: crate::layer_defaults::LayerProgramDefaults::default(),
@@ -423,6 +426,7 @@ impl Preferences {
             "default jog feed",
         )?;
         self.duplication.validate()?;
+        self.material_shortcuts.validate()?;
         if self.motion.frame_feed_by_device.len() > 200 {
             return Err(PreferenceError::Invalid(
                 "Too many device Frame speed overrides".into(),
@@ -692,6 +696,7 @@ pub fn load_preferences(path: &Path) -> LoadOutcome {
 }
 
 pub mod exchange;
+pub(crate) mod material_shortcuts;
 pub mod staged;
 pub(crate) mod transfer;
 
