@@ -972,6 +972,8 @@ impl super::Studio {
     }
 
     pub(super) fn recovery_review_modal(&mut self, ctx: &eframe::egui::Context) {
+        use super::localization::{text, text_with};
+        use eframe::egui;
         let groups = self.recovery.review_groups();
         if groups.is_empty() {
             return;
@@ -997,7 +999,9 @@ impl super::Studio {
             .frame(crate::app::form_controls::review_window_frame(ctx))
             .collapsible(false)
             .resizable(true)
-            .default_width(460.)
+            .default_width(550.)
+            .min_width(380.)
+            .max_width((ctx.screen_rect().width() - 56.).max(380.))
             .anchor(
                 eframe::egui::Align2::CENTER_CENTER,
                 eframe::egui::Vec2::ZERO,
@@ -1014,67 +1018,129 @@ impl super::Studio {
                     );
                 }
                 ui.separator();
-                let mut row = |ui: &mut eframe::egui::Ui, index: &usize| {
-                    let name = name_for(*index);
-                    let revision = self.recovery.candidates()[*index].snapshot.revision;
-                    ui.horizontal(|ui| {
-                        ui.label(super::localization::text_with(
-                            ctx,
-                            "recovery.item",
-                            &[("name", name), ("revision", revision.to_string())],
-                        ));
-                        ui.with_layout(
-                            eframe::egui::Layout::right_to_left(eframe::egui::Align::Center),
-                            |ui| {
-                                if ui
-                                    .button(super::localization::text(ctx, "recovery.discard"))
-                                    .clicked()
-                                {
-                                    discard = Some(*index);
-                                }
-                                if ui
-                                    .add_enabled(
-                                        can_replace,
-                                        eframe::egui::Button::new(super::localization::text(
-                                            ctx,
-                                            "recovery.recover",
-                                        )),
-                                    )
-                                    .clicked()
-                                {
-                                    recover = Some(*index);
-                                }
-                            },
+                egui::ScrollArea::vertical()
+                    .id_salt("recovery-copies")
+                    .max_height(ctx.screen_rect().height() * 0.60)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        ui.set_max_width(
+                            ui.available_width() - super::form_controls::TOOLBAR_ROW_GAP,
                         );
-                    });
-                };
-                for group in &groups {
-                    let first = group[0];
-                    if group.len() == 1 {
-                        row(ui, &first);
-                        continue;
-                    }
-                    let named = group
-                        .iter()
-                        .copied()
-                        .find(|&i| self.recovery.candidates()[i].snapshot.saved_path.is_some())
-                        .unwrap_or(first);
-                    let title = super::localization::text_with(
-                        ctx,
-                        "recovery.identical",
-                        &[
-                            ("name", name_for(named)),
-                            ("count", group.len().to_string()),
-                        ],
-                    );
-                    eframe::egui::CollapsingHeader::new(title)
-                        .id_salt(&self.recovery.candidates()[first].sha256)
-                        .show(ui, |ui| {
-                            for index in group {
-                                row(ui, index);
+                        let mut row = |ui: &mut egui::Ui, index: usize| {
+                            let snapshot = &self.recovery.candidates()[index].snapshot;
+                            let origin = snapshot
+                                .saved_path
+                                .as_deref()
+                                .and_then(Path::parent)
+                                .filter(|path| !path.as_os_str().is_empty())
+                                .map(|path| path.to_string_lossy().into_owned())
+                                .unwrap_or_else(|| snapshot.session_id.as_str().to_owned());
+                            let [year, month, day, hour, minute] = crate::box_history::utc_fields(
+                                (snapshot.captured_unix_ms / 1000) as i64,
+                            );
+                            let when =
+                                format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02} UTC");
+                            let identity =
+                                (snapshot.session_id.as_str(), snapshot.document_id.as_str());
+                            let result = ui.push_id(identity, |ui| {
+                                let title = ui.add(
+                                    egui::Label::new(egui::RichText::new(name_for(index)).strong())
+                                        .wrap(),
+                                );
+                                let folder = ui.add(egui::Label::new(origin).wrap());
+                                let info = text_with(
+                                    ctx,
+                                    "recovery.item",
+                                    &[("name", when), ("revision", snapshot.revision.to_string())],
+                                );
+                                ui.horizontal(|ui| {
+                                    let info = ui.small(info);
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            let action = |ui: &mut egui::Ui, key: &str, enabled| {
+                                                ui.add_enabled(
+                                                    enabled,
+                                                    egui::Button::new(text(ctx, key)),
+                                                )
+                                                .labelled_by(title.id)
+                                                .labelled_by(folder.id)
+                                                .labelled_by(info.id)
+                                            };
+                                            let remove = action(ui, "recovery.discard", true);
+                                            let restore =
+                                                action(ui, "recovery.recover", can_replace);
+                                            // A keyboard shortcut must not discard an invisible copy.
+                                            let visible = |r: &egui::Response| {
+                                                ui.clip_rect().contains_rect(r.rect)
+                                            };
+                                            if remove.clicked() && visible(&remove) {
+                                                discard = Some(index);
+                                            }
+                                            if restore.clicked() && visible(&restore) {
+                                                recover = Some(index);
+                                            }
+                                            remove.gained_focus()
+                                                || restore.gained_focus()
+                                                || (remove.clicked() && !visible(&remove))
+                                                || (restore.clicked() && !visible(&restore))
+                                        },
+                                    )
+                                    .inner
+                                })
+                                .inner
+                            });
+                            if result.inner {
+                                ui.scroll_to_rect_animation(
+                                    result.response.rect,
+                                    Some(egui::Align::Center),
+                                    egui::style::ScrollAnimation::none(),
+                                );
                             }
-                        });
-                }
+                        };
+                        for (n, group) in groups.iter().enumerate() {
+                            if n > 0 {
+                                ui.separator();
+                            }
+                            let first = group[0];
+                            if group.len() == 1 {
+                                row(ui, first);
+                                continue;
+                            }
+                            let named = group
+                                .iter()
+                                .copied()
+                                .find(|&i| {
+                                    self.recovery.candidates()[i].snapshot.saved_path.is_some()
+                                })
+                                .unwrap_or(first);
+                            let title = text_with(
+                                ctx,
+                                "recovery.identical",
+                                &[
+                                    ("name", name_for(named)),
+                                    ("count", group.len().to_string()),
+                                ],
+                            );
+                            let header = egui::CollapsingHeader::new(title)
+                                .id_salt(&self.recovery.candidates()[first].sha256)
+                                .show(ui, |ui| {
+                                    for (i, &index) in group.iter().enumerate() {
+                                        if i > 0 {
+                                            ui.separator();
+                                        }
+                                        row(ui, index);
+                                    }
+                                })
+                                .header_response;
+                            if header.gained_focus() {
+                                header.scroll_to_me_animation(
+                                    None,
+                                    egui::style::ScrollAnimation::none(),
+                                );
+                            }
+                        }
+                    });
             });
         if let Some(index) = discard {
             self.recovery.discard_candidate(index, unix_ms_now());
@@ -1492,6 +1558,94 @@ mod tests {
         controller.acknowledge_saved(4, 21);
         wait_until(&mut controller, |controller| !controller.is_busy());
         assert_eq!(controller.current.document_id, None);
+    }
+
+    #[test]
+    fn quality868_recovery_keeps_origins_and_focused_actions_visible() {
+        use eframe::egui::{
+            self,
+            accesskit::{Action, ActionRequest, Role},
+        };
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut app = crate::app::Studio::initialize(&ctx, false, None);
+        let root = tempdir().unwrap();
+        let store =
+            RecoveryStore::new(root.path().to_path_buf(), RecoveryLimits::default()).unwrap();
+        let session = store.begin_session(1).unwrap();
+        let name = format!("{}.spark", "P".repeat(205));
+        for n in 0..14 {
+            let path = Some(root.path().join(format!("Folder-{n:02}")).join(&name));
+            let id = session.allocate_document(path.clone(), 2).unwrap();
+            session
+                .write_snapshot(
+                    &id,
+                    &document(&format!("art-{n}")),
+                    3,
+                    path,
+                    10 + n,
+                    &AtomicBool::new(false),
+                )
+                .unwrap();
+        }
+        drop(session);
+        app.recovery = RecoveryController::start(root.path().to_path_buf(), 50);
+        wait_until(&mut app.recovery, |c| c.session.is_some());
+        let mut frame = |events| {
+            ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(960., 475.),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| app.recovery_review_modal(ctx),
+            )
+            .platform_output
+            .accesskit_update
+            .unwrap()
+        };
+        for _ in 0..3 {
+            frame(vec![]);
+        }
+        let tree = frame(vec![]);
+        let label = crate::app::localization::text(&ctx, "recovery.discard");
+        let actions = tree
+            .nodes
+            .iter()
+            .filter(|(_, n)| n.role() == Role::Button && n.label() == Some(&label))
+            .collect::<Vec<_>>();
+        assert_eq!(actions.len(), 14);
+        let target = actions.last().unwrap().0;
+        frame(vec![egui::Event::AccessKitActionRequest(ActionRequest {
+            action: Action::Focus,
+            target,
+            data: None,
+        })]);
+        frame(vec![]);
+        let tree = frame(vec![]);
+        assert_eq!(tree.focus, target);
+        let action = tree
+            .nodes
+            .iter()
+            .find(|(id, _)| *id == target)
+            .unwrap()
+            .1
+            .bounds()
+            .unwrap();
+        assert!(
+            action.x0 >= 0. && action.y0 >= 0. && action.x1 <= 960. && action.y1 <= 475.,
+            "{action:?}"
+        );
+        for folder in ["Folder-00", "Folder-13"] {
+            assert!(tree
+                .nodes
+                .iter()
+                .any(|(_, n)| n.value().is_some_and(|v| v.contains(folder))));
+        }
+        assert_eq!(app.recovery.candidates().len(), 14);
     }
 
     #[test]

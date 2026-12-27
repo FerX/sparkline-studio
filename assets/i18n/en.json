@@ -3663,6 +3663,8 @@
   "project.notice.open_failed": "The project could not be opened",
   "project.notice.operation_busy": "Finish or cancel the current project operation first",
   "project.notice.save_cancelled": "Project saving cancelled",
+  "project.notice.external_change": "File changed or removed",
+  "project.notice.external_detail": "The file on disk changed after opening or saving. Your edits are still open. Save them to another file before reopening the original.",
   "project.notice.save_failed": "The project could not be saved",
   "project.notice.saved_stale": "Revision {saved_revision} was saved to {file}. Revision {current_revision} still has unsaved changes.",
   "project.notice.saving": "Saving and verifying the project in the background…",

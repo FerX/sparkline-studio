@@ -113,6 +113,7 @@ enum Request {
         revision: u64,
         target: PathBuf,
         metadata: project_storage::Metadata,
+        baseline: Option<project_storage::DiskBaseline>,
         continuation: Option<Continuation>,
     },
 }
@@ -247,11 +248,15 @@ impl ProjectIoController {
         source: Option<crate::project_storage::ProjectSource>,
         continuation: Option<Continuation>,
     ) {
+        let baseline = source
+            .as_ref()
+            .map(project_storage::ProjectSource::baseline);
         self.request_save_with_metadata(
             snapshot,
             revision,
             target,
             source.map(|s| s.metadata).unwrap_or_default(),
+            baseline,
             continuation,
         );
     }
@@ -261,6 +266,7 @@ impl ProjectIoController {
         revision: u64,
         target: PathBuf,
         metadata: project_storage::Metadata,
+        baseline: Option<project_storage::DiskBaseline>,
         continuation: Option<Continuation>,
     ) {
         self.submit(Request::Save {
@@ -268,6 +274,7 @@ impl ProjectIoController {
             revision,
             target,
             metadata,
+            baseline,
             continuation,
         });
     }
@@ -470,12 +477,14 @@ impl ProjectIoController {
                     revision,
                     target,
                     metadata,
+                    baseline,
                     continuation,
                 } => {
                     let result = project_storage::save_with_metadata(
                         &snapshot,
                         &target,
                         metadata,
+                        baseline,
                         &worker_cancel,
                     );
                     WorkerResult::Save {
@@ -822,6 +831,7 @@ mod tests {
                 metadata: Default::default(),
                 path: target.clone(),
                 format: ProjectFormat::LegacyJson(1),
+                disk_sha256: <sha2::Sha256 as sha2::Digest>::digest(b"older bytes").into(),
             }),
             None,
         );
@@ -891,6 +901,7 @@ mod tests {
             source: crate::project_storage::ProjectSource {
                 metadata: Default::default(),
                 path: PathBuf::from("finished.spark"),
+                disk_sha256: [0; 32],
                 format: ProjectFormat::Container5,
             },
         };

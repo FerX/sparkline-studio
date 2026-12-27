@@ -46,12 +46,26 @@ pub type Metadata = BTreeMap<String, serde_json::Value>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProjectSource {
+    /// Exact on-disk bytes, independent of normalization or view metadata.
+    pub(crate) disk_sha256: [u8; 32],
     pub metadata: Metadata,
     pub path: PathBuf,
     pub format: ProjectFormat,
 }
 
+pub(crate) struct DiskBaseline {
+    path: PathBuf,
+    digest: [u8; 32],
+}
+
 impl ProjectSource {
+    pub(crate) fn baseline(&self) -> DiskBaseline {
+        DiskBaseline {
+            path: self.path.clone(),
+            digest: self.disk_sha256,
+        }
+    }
+
     pub fn requires_save_as(&self) -> bool {
         !matches!(self.format, ProjectFormat::Container5)
     }
@@ -206,6 +220,47 @@ pub fn inspect(path: &Path) -> Result<ProjectFormat, String> {
     Ok(ProjectFormat::LegacyJson(version))
 }
 
+pub(crate) const EXTERNAL_CHANGE: &str =
+    "The open project changed on disk. Save a copy under another name.";
+
+fn fingerprint(file: &mut File, cancel: &AtomicBool) -> Result<[u8; 32], String> {
+    let mut hash = Sha256::new();
+    let mut buffer = [0; IO_CHUNK];
+    let mut total = 0u64;
+    loop {
+        checkpoint(cancel)?;
+        let n = file.read(&mut buffer).map_err(io_error)?;
+        if n == 0 {
+            return Ok(hash.finalize().into());
+        }
+        total += n as u64;
+        if total > MAX_CONTAINER_BYTES {
+            return Err("Project exceeds the container size limit".into());
+        }
+        hash.update(&buffer[..n]);
+    }
+}
+
+fn check_original(
+    target: &Path,
+    expected: Option<[u8; 32]>,
+    cancel: &AtomicBool,
+) -> Result<(), String> {
+    if let Some(expected) = expected {
+        let mut file = File::open(target).map_err(|error| {
+            if error.kind() == io::ErrorKind::NotFound {
+                EXTERNAL_CHANGE.to_owned()
+            } else {
+                io_error(error)
+            }
+        })?;
+        if fingerprint(&mut file, cancel)? != expected {
+            return Err(EXTERNAL_CHANGE.into());
+        }
+    }
+    Ok(())
+}
+
 pub fn load(path: &Path, cancel: &AtomicBool) -> Result<LoadedProject, String> {
     checkpoint(cancel)?;
     let mut file = File::open(path).map_err(|error| format!("Could not open project: {error}"))?;
@@ -224,6 +279,7 @@ pub fn load(path: &Path, cancel: &AtomicBool) -> Result<LoadedProject, String> {
         source: ProjectSource {
             path: absolute_path(path),
             format: ProjectFormat::LegacyJson(document.version),
+            disk_sha256: Sha256::digest(&bytes).into(),
             metadata: Metadata::new(),
         },
         document,
@@ -244,6 +300,7 @@ pub(crate) struct StagedProjectSave {
     temporary: PathBuf,
     destination: crate::plan_export::DestinationReview,
     receipt: Option<SaveReceipt>,
+    expected: Option<[u8; 32]>,
 }
 impl Drop for StagedProjectSave {
     fn drop(&mut self) {
@@ -254,10 +311,14 @@ impl StagedProjectSave {
     pub(crate) fn publish(mut self, cancel: &AtomicBool) -> Result<SaveReceipt, String> {
         checkpoint(cancel)?;
         let verified = load_container(&self.temporary, cancel)?;
-        if verified.document != self.receipt.as_ref().expect("Unpublished receipt").document {
+        let receipt = self.receipt.as_ref().expect("Unpublished receipt");
+        if verified.document != receipt.document
+            || verified.source.disk_sha256 != receipt.source.disk_sha256
+        {
             return Err("Staged project changed before publication".into());
         }
         checkpoint(cancel)?;
+        check_original(self.destination.target(), self.expected, cancel)?;
         self.destination.publish_staged(&self.temporary, cancel)?;
         Ok(self.receipt.take().expect("A staged save publishes once"))
     }
@@ -288,6 +349,7 @@ pub(crate) fn stage_save_reviewed(
         document,
         destination,
         source.map(|s| s.metadata.clone()).unwrap_or_default(),
+        source.map(ProjectSource::baseline),
         cancel,
     )
 }
@@ -296,22 +358,28 @@ pub(crate) fn save_with_metadata(
     document: &Document,
     target: &Path,
     metadata: Metadata,
+    baseline: Option<DiskBaseline>,
     cancel: &AtomicBool,
 ) -> Result<SaveReceipt, String> {
     checkpoint(cancel)?;
     let destination = crate::plan_export::DestinationReview::capture(absolute_path(target), true)?;
-    stage_with_metadata(document, destination, metadata, cancel)?.publish(cancel)
+    stage_with_metadata(document, destination, metadata, baseline, cancel)?.publish(cancel)
 }
 
 fn stage_with_metadata(
     document: &Document,
     destination: crate::plan_export::DestinationReview,
     metadata: Metadata,
+    baseline: Option<DiskBaseline>,
     cancel: &AtomicBool,
 ) -> Result<StagedProjectSave, String> {
     checkpoint(cancel)?;
     destination.validate_current()?;
     let target = destination.target();
+    let expected = baseline
+        .filter(|s| same_path(&s.path, target))
+        .map(|s| s.digest);
+    check_original(target, expected, cancel)?;
     let canonical = document.canonical_container_copy()?;
     let (mut manifest, assets) = build_manifest(&canonical)?;
     manifest.metadata = metadata;
@@ -341,6 +409,7 @@ fn stage_with_metadata(
             path: absolute_path(target),
             format: ProjectFormat::Container5,
             metadata: verified.source.metadata,
+            disk_sha256: verified.source.disk_sha256,
         },
         document: verified.document,
         manifest_bytes: manifest_bytes.len() as u64,
@@ -352,6 +421,7 @@ fn stage_with_metadata(
         temporary: temp,
         destination,
         receipt: Some(receipt),
+        expected,
     })
 }
 
@@ -662,12 +732,14 @@ fn encode_png<W: Write>(
 }
 
 fn load_container(path: &Path, cancel: &AtomicBool) -> Result<LoadedProject, String> {
-    let metadata =
-        fs::metadata(path).map_err(|error| format!("Could not inspect project: {error}"))?;
+    let mut input = File::open(path).map_err(io_error)?;
+    let metadata = input.metadata().map_err(io_error)?;
     if !metadata.is_file() || metadata.len() > MAX_CONTAINER_BYTES {
         return Err("Project container exceeds 384 MiB or is not a regular file".into());
     }
-    let mut file = BufReader::new(File::open(path).map_err(io_error)?);
+    let disk_sha256 = fingerprint(&mut input, cancel)?;
+    input.rewind().map_err(io_error)?;
+    let mut file = BufReader::new(input);
     let mut magic = [0; 8];
     file.read_exact(&mut magic).map_err(io_error)?;
     if &magic != MAGIC {
@@ -784,6 +856,7 @@ fn load_container(path: &Path, cancel: &AtomicBool) -> Result<LoadedProject, Str
         source: ProjectSource {
             path: absolute_path(path),
             metadata: manifest.metadata,
+            disk_sha256,
             format: if document_schema == CURRENT_VERSION {
                 ProjectFormat::Container5
             } else {
@@ -1133,9 +1206,8 @@ fn absolute_path(path: &Path) -> PathBuf {
             .join(path)
     }
 }
-#[cfg(test)]
 fn same_path(left: &Path, right: &Path) -> bool {
-    if normalized_path(left) == normalized_path(right) {
+    if left == right || normalized_path(left) == normalized_path(right) {
         return true;
     }
     same_existing_file(left, right)
@@ -1156,7 +1228,6 @@ fn normalized_path(path: &Path) -> PathBuf {
 }
 
 #[cfg(unix)]
-#[cfg(test)]
 fn same_existing_file(left: &Path, right: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
     match (fs::metadata(left), fs::metadata(right)) {
@@ -1165,14 +1236,14 @@ fn same_existing_file(left: &Path, right: &Path) -> bool {
     }
 }
 
-#[cfg(all(test, windows))]
+#[cfg(windows)]
 fn same_existing_file(_left: &Path, _right: &Path) -> bool {
     // `canonicalize` above resolves Windows symlinks and junctions. Stable Rust
     // does not expose the volume/file index needed to identify hard links.
     false
 }
 
-#[cfg(all(test, not(any(unix, windows))))]
+#[cfg(not(any(unix, windows)))]
 fn same_existing_file(_left: &Path, _right: &Path) -> bool {
     false
 }

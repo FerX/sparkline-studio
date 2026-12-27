@@ -1563,6 +1563,63 @@ mod tests {
     }
 
     #[test]
+    fn quality868_preview_scrolls_to_focused_plan_details() {
+        use egui::accesskit::{Action, ActionRequest};
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut app = ready(&ctx);
+        let id = app.preview.as_ref().unwrap().plan.id.clone();
+        let mut frame = |events| {
+            render_preview(&mut app, &ctx, Vec2::new(960., 475.), events)
+                .platform_output
+                .accesskit_update
+                .unwrap()
+        };
+        frame(vec![]);
+        let initial = frame(vec![]);
+        let name = tr(&ctx, "preview_ui.details");
+        let target = initial
+            .nodes
+            .iter()
+            .find(|(_, n)| n.label() == Some(&name))
+            .unwrap()
+            .0;
+        frame(vec![egui::Event::AccessKitActionRequest(ActionRequest {
+            action: Action::Focus,
+            target,
+            data: None,
+        })]);
+        frame(vec![]);
+        let shown = frame(vec![]);
+        assert_eq!(shown.focus, target);
+        let bounds = shown
+            .nodes
+            .iter()
+            .find(|(i, _)| *i == target)
+            .unwrap()
+            .1
+            .bounds()
+            .unwrap();
+        assert!(bounds.y0 >= 0. && bounds.y1 < 355., "{bounds:?}");
+        frame(vec![egui::Event::AccessKitActionRequest(ActionRequest {
+            action: Action::Click,
+            target,
+            data: None,
+        })]);
+        for _ in 0..20 {
+            frame(vec![]);
+        }
+        let (bottom, limit) = ctx
+            .data(|d| d.get_temp::<(f32, f32)>(egui::Id::new("preview-details-limits")))
+            .unwrap();
+        assert!(
+            bottom <= limit + 1.,
+            "Details end at {bottom}, panel ends at {limit}"
+        );
+        assert_eq!(app.preview.as_ref().unwrap().plan.id, id);
+    }
+
+    #[test]
     fn preview_sliders_name_the_visible_values_and_preserve_control_actions() {
         use egui::accesskit::{Action, ActionData, ActionRequest, Role};
 

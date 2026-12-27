@@ -250,7 +250,7 @@ fn parse_fields(text: &str) -> Option<[u32; 5]> {
 }
 
 /// Proleptic Gregorian fields of a Unix time in UTC (days-to-civil).
-fn utc_fields(seconds: i64) -> [u32; 5] {
+pub(crate) fn utc_fields(seconds: i64) -> [u32; 5] {
     let days = seconds.div_euclid(86_400);
     let second_of_day = seconds.rem_euclid(86_400);
     let shifted = days + 719_468;

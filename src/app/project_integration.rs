@@ -118,6 +118,9 @@ impl Studio {
                 self.revision,
                 target,
                 self.project_metadata(),
+                self.project_source
+                    .as_ref()
+                    .map(crate::project_storage::ProjectSource::baseline),
                 continuation,
             );
             self.notice = self.notice_text("project.notice.saving");
@@ -160,7 +163,15 @@ impl Studio {
         let Some(action) = self.pending.clone() else {
             return;
         };
-        let title = localization::text(ctx, "project.unsaved_title");
+        let conflict = action == "save-conflict";
+        let title = localization::text(
+            ctx,
+            if conflict {
+                "project.notice.external_change"
+            } else {
+                "project.unsaved_title"
+            },
+        );
         let blocked = self.save_blocked_by_editor();
         let review = super::form_controls::named_dialog(
             ctx,
@@ -169,6 +180,24 @@ impl Studio {
             |ui| {
                 ui.set_max_width(480.);
                 ui.heading(&title);
+                if conflict {
+                    ui.label(localization::text(ctx, "project.notice.external_detail"));
+                    ui.horizontal(|ui| {
+                        if ui.button(localization::text(ctx, "cancel")).clicked() {
+                            self.cancel_pending_project_action(ctx);
+                        } else if ui
+                            .add_enabled(
+                                !blocked && !self.project_io.is_busy(),
+                                egui::Button::new(localization::text(ctx, "save_as")),
+                            )
+                            .clicked()
+                        {
+                            self.cancel_pending_project_action(ctx);
+                            self.save(true);
+                        }
+                    });
+                    return;
+                }
                 ui.label(localization::text(ctx, "project.unsaved_prompt"));
                 if blocked {
                     ui.label(localization::text(
@@ -408,6 +437,13 @@ impl Studio {
                             ("current_revision", current_revision.to_string()),
                         ],
                     );
+                    if let Some(source) = self
+                        .project_source
+                        .as_mut()
+                        .filter(|s| s.path == receipt.source.path)
+                    {
+                        source.disk_sha256 = receipt.source.disk_sha256;
+                    }
                     // The captured file is valid, but a stale result cannot switch
                     // the live source or clear a newer draft's migration protection.
                 }
@@ -442,6 +478,19 @@ impl Studio {
                     reason,
                     message,
                 } => self.report_recent_failure(&path, reason, message),
+                ProjectIoEvent::Failed {
+                    operation: project_io::ProjectIoOperation::Save,
+                    message,
+                } if message == crate::project_storage::EXTERNAL_CHANGE => {
+                    self.cancel_pending_project_action(ctx);
+                    if !self.machine_busy() {
+                        self.pending = Some("save-conflict".into());
+                    }
+                    self.fail_notice(
+                        "project.notice.external_change",
+                        self.notice_text("project.notice.external_detail"),
+                    );
+                }
                 ProjectIoEvent::Failed { operation, message } => {
                     self.fail_notice(
                         match operation {
@@ -479,6 +528,115 @@ mod tests {
             std::thread::sleep(Duration::from_millis(1));
         }
     }
+    #[test]
+    fn quality868_external_edits_and_deletion_leave_dirty_draft_and_no_continuation() {
+        use crate::project_storage::{load, save};
+        let ctx = egui::Context::default();
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("shared.spark");
+        let copy = dir.path().join("copy.spark");
+        let cancel = AtomicBool::new(false);
+        let mut app = Studio::initialize(&ctx, false, None);
+        let mut initial = Document::default();
+        initial.name = "alpha".into();
+        save(&initial, &file, None, &cancel).unwrap();
+        let loaded = load(&file, &cancel).unwrap();
+        app.adopt_project(loaded.document, Some(loaded.source));
+        let size = std::fs::metadata(&file).unwrap().len();
+        let mut other = initial.clone();
+        other.name = "bravo".into();
+        save(&other, &file, None, &cancel).unwrap();
+        let external = std::fs::read(&file).unwrap();
+        assert_eq!(size, external.len() as u64);
+        app.doc.name = "local".into();
+        app.changed();
+        let draft = app.doc.clone();
+        app.pending = Some("new".into());
+        app.save(false);
+        drain(&mut app, &ctx);
+        assert_eq!(std::fs::read(&file).unwrap(), external);
+        assert_eq!(app.doc, draft);
+        assert!(app.dirty());
+        assert_eq!(
+            app.notice,
+            app.notice_text("project.notice.external_change")
+        );
+        assert_eq!(app.pending.as_deref(), Some("save-conflict"));
+        app.cancel_pending_project_action(&ctx);
+        #[cfg(unix)]
+        {
+            let alias = dir.path().join("alias");
+            std::os::unix::fs::symlink(dir.path(), &alias).unwrap();
+            app.project_io.request_save(
+                app.doc.clone(),
+                app.revision,
+                alias.join("shared.spark"),
+                app.project_source.clone(),
+                None,
+            );
+            drain(&mut app, &ctx);
+            assert_eq!(std::fs::read(&file).unwrap(), external);
+            assert!(app.dirty());
+            assert_eq!(app.pending.as_deref(), Some("save-conflict"));
+            app.cancel_pending_project_action(&ctx);
+        }
+        std::fs::remove_file(&file).unwrap();
+        app.save(false);
+        drain(&mut app, &ctx);
+        assert!(!file.exists() && app.dirty());
+        assert_eq!(app.doc, draft);
+        assert_eq!(app.pending.as_deref(), Some("save-conflict"));
+        app.cancel_pending_project_action(&ctx);
+        app.project_io.request_save(
+            app.doc.clone(),
+            app.revision,
+            copy.clone(),
+            app.project_source.clone(),
+            None,
+        );
+        drain(&mut app, &ctx);
+        assert_eq!(load(&copy, &cancel).unwrap().document, draft);
+        assert!(!app.dirty());
+    }
+
+    #[test]
+    fn quality868_current_and_stale_saves_refresh_only_the_written_baseline() {
+        use crate::project_storage::{load, save};
+        let ctx = egui::Context::default();
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("roundtrip.spark");
+        let cancel = AtomicBool::new(false);
+        let mut app = Studio::initialize(&ctx, false, None);
+        save(&Document::default(), &file, None, &cancel).unwrap();
+        let loaded = load(&file, &cancel).unwrap();
+        app.adopt_project(loaded.document, Some(loaded.source));
+        app.doc.name = "first".into();
+        app.changed();
+        app.save(false);
+        drain(&mut app, &ctx);
+        assert!(!app.dirty());
+        app.doc.name = "second".into();
+        app.changed();
+        app.save(false);
+        app.doc.name = "third".into();
+        app.changed();
+        drain(&mut app, &ctx);
+        assert!(app.dirty());
+        assert_eq!(app.doc.name, "third");
+        assert_eq!(load(&file, &cancel).unwrap().document.name, "second");
+        app.save(false);
+        drain(&mut app, &ctx);
+        assert_eq!(load(&file, &cancel).unwrap().document.name, "third");
+        assert!(!app.dirty());
+        app.doc.name = "fourth".into();
+        app.changed();
+        save(&Document::default(), &file, None, &cancel).unwrap();
+        app.save(false);
+        drain(&mut app, &ctx);
+        assert!(app.dirty());
+        assert_eq!(load(&file, &cancel).unwrap().document, Document::default());
+    }
+
     #[test]
     fn save_as_shortcut_is_not_consumed_as_save() {
         let ctx = egui::Context::default();
@@ -550,6 +708,7 @@ mod tests {
             metadata: Default::default(),
             path: original.clone(),
             format: crate::project_storage::ProjectFormat::LegacyJson(3),
+            disk_sha256: [0; 32],
         };
         studio.adopt_project(legacy, Some(source.clone()));
         let baseline = studio.saved.clone();
@@ -584,11 +743,13 @@ mod tests {
         let original = path("older-schema-in-place");
         let mut older = Document::default();
         older.version = crate::document::CURRENT_VERSION - 1;
-        crate::project_storage::save(&older, &original, None, &AtomicBool::new(false)).unwrap();
+        let receipt =
+            crate::project_storage::save(&older, &original, None, &AtomicBool::new(false)).unwrap();
         let source = crate::project_storage::ProjectSource {
             metadata: Default::default(),
             path: original.clone(),
             format: crate::project_storage::ProjectFormat::Container5Legacy(older.version),
+            disk_sha256: receipt.source.disk_sha256,
         };
         studio.adopt_project(older, Some(source));
         assert!(studio.doc.requires_save_as());

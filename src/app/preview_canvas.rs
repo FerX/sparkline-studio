@@ -462,6 +462,7 @@ fn entry(
     ui.horizontal(|ui| {
         let start = ui.cursor().left();
         let toggle = ui.checkbox(shown, "").on_hover_text(&entry.hover);
+        follow_focus(&toggle);
         mark(ui);
         indent = ui.cursor().left() - start;
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -555,6 +556,12 @@ pub(super) fn layer_menu(ui: &mut Ui, layers: &[PanelLayer], state: &mut Display
     );
 }
 
+fn follow_focus(response: &egui::Response) {
+    if response.gained_focus() {
+        response.scroll_to_me_animation(None, egui::style::ScrollAnimation::none());
+    }
+}
+
 /// Display choices shared by the panel and the narrow window's toolbar.
 pub(super) fn view_options(
     ui: &mut Ui,
@@ -579,23 +586,31 @@ pub(super) fn view_options(
             } else {
                 egui::Button::new(tr(&ctx, key))
             };
-            if ui.add(choice).clicked() {
+            let option = ui.add(choice);
+            follow_focus(&option);
+            if option.clicked() {
                 state.by_layer = by_layer;
             }
         }
     });
     if !state.by_layer {
-        ui.checkbox(&mut state.shade_power, tr(&ctx, "preview_ui.power"))
-            .on_hover_text(tr(&ctx, "preview_ui.power_help"));
+        follow_focus(
+            &ui.checkbox(&mut state.shade_power, tr(&ctx, "preview_ui.power"))
+                .on_hover_text(tr(&ctx, "preview_ui.power_help")),
+        );
     }
     let too_many = summary.is_some_and(|summary| summary.too_many_cuts);
-    ui.add_enabled(
-        !too_many,
-        egui::Checkbox::new(&mut state.numbers, tr(&ctx, "preview_ui.numbers")),
-    )
-    .on_disabled_hover_text(tr(&ctx, "preview_ui.numbers_too_many"));
-    ui.checkbox(&mut state.invert, tr(&ctx, "preview_ui.invert"))
-        .on_hover_text(tr(&ctx, "preview_ui.invert_help"));
+    follow_focus(
+        &ui.add_enabled(
+            !too_many,
+            egui::Checkbox::new(&mut state.numbers, tr(&ctx, "preview_ui.numbers")),
+        )
+        .on_disabled_hover_text(tr(&ctx, "preview_ui.numbers_too_many")),
+    );
+    follow_focus(
+        &ui.checkbox(&mut state.invert, tr(&ctx, "preview_ui.invert"))
+            .on_hover_text(tr(&ctx, "preview_ui.invert_help")),
+    );
 }
 
 pub(super) struct PanelInput<'a> {
@@ -708,7 +723,7 @@ pub(super) fn panel(ui: &mut Ui, input: PanelInput<'_>, state: &mut DisplayState
             view_options(ui, state, input.summary);
             ui.add_space(GROUP_GAP);
             ui.separator();
-            egui::CollapsingHeader::new(tr(&ctx, "preview_ui.details"))
+            let details = egui::CollapsingHeader::new(tr(&ctx, "preview_ui.details"))
                 .default_open(false)
                 .show(ui, |ui| {
                     ui.label(text_with(
@@ -722,7 +737,35 @@ pub(super) fn panel(ui: &mut Ui, input: PanelInput<'_>, state: &mut DisplayState
                     ));
                     ui.small(tr(&ctx, "preview_ui.plan_help"));
                     ui.small(input.offline);
+                    ui.add_space(4.);
                 });
+            let header = &details.header_response;
+            // The final animation frame can reveal another line. Follow it once,
+            // then leave scrolling under the user's control.
+            let opened = ui.data_mut(|data| {
+                let previous = data.get_temp_mut_or_default::<bool>(header.id.with("fully-open"));
+                let was_open = std::mem::replace(previous, details.fully_open());
+                !was_open && details.fully_open()
+            });
+            #[cfg(test)]
+            if details.fully_open() {
+                let bottom = details.body_response.as_ref().unwrap().rect.bottom();
+                let limit = ui.clip_rect().bottom();
+                ui.data_mut(|d| {
+                    d.insert_temp(egui::Id::new("preview-details-limits"), (bottom, limit))
+                });
+            }
+            if header.gained_focus() || header.clicked() || opened {
+                let area = details
+                    .body_response
+                    .as_ref()
+                    .map_or(header.rect, |body| header.rect.union(body.rect));
+                ui.scroll_to_rect_animation(
+                    area,
+                    Some(egui::Align::TOP),
+                    egui::style::ScrollAnimation::none(),
+                );
+            }
         });
 }
 

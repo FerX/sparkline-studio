@@ -3663,6 +3663,8 @@
   "project.notice.open_failed": "Impossibile aprire il progetto",
   "project.notice.operation_busy": "Completa o annulla prima l’operazione corrente sul progetto",
   "project.notice.save_cancelled": "Salvataggio del progetto annullato",
+  "project.notice.external_change": "File modificato o rimosso",
+  "project.notice.external_detail": "Il progetto sul disco è cambiato dopo l’apertura o l’ultimo salvataggio. Le modifiche sono ancora aperte. Salvale in un altro file prima di riaprire l’originale.",
   "project.notice.save_failed": "Impossibile salvare il progetto",
   "project.notice.saved_stale": "La revisione {saved_revision} è stata salvata in {file}. La revisione {current_revision} contiene ancora modifiche non salvate.",
   "project.notice.saving": "Salvataggio e verifica del progetto in background…",

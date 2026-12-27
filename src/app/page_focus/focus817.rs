@@ -141,7 +141,7 @@ fn optional_metadata_survives_save_open_and_second_save() {
     let mut metadata = app.project_metadata();
     let future = serde_json::json!({"color":"amber","ids":[2,31]});
     metadata.insert("future.v3".into(), future.clone());
-    project_storage::save_with_metadata(&app.doc, &file, metadata, &cancel).unwrap();
+    project_storage::save_with_metadata(&app.doc, &file, metadata, None, &cancel).unwrap();
     let loaded = project_storage::load(&file, &cancel).unwrap();
     app.adopt_project(loaded.document, Some(loaded.source));
     frame(&mut app, &ctx, vec![]);
@@ -151,7 +151,8 @@ fn optional_metadata_survives_save_open_and_second_save() {
     assert!((app.zoom - free).abs() < 0.001);
     assert!(!app.dirty());
     app.preferences.display.save_page_views = false;
-    project_storage::save_with_metadata(&app.doc, &file, app.project_metadata(), &cancel).unwrap();
+    project_storage::save_with_metadata(&app.doc, &file, app.project_metadata(), None, &cancel)
+        .unwrap();
     let loaded = project_storage::load(&file, &cancel).unwrap();
     assert_eq!(loaded.source.metadata["future.v3"], future);
     assert!(loaded.source.metadata.contains_key(VIEWS));
@@ -165,6 +166,7 @@ fn invalid_view_and_missing_page_never_set_camera() {
     let invalid = serde_json::json!([{"page":app.doc.active_page,"single":false,"center":[1,1],"scale":-1},{"page":99999,"single":true,"center":[0,0],"scale":2}]);
     app.project_source = Some(project_storage::ProjectSource {
         path: "test.spark".into(),
+        disk_sha256: [0; 32],
         format: project_storage::ProjectFormat::Container5,
         metadata: [(VIEWS.to_string(), invalid)].into(),
     });
