@@ -2018,6 +2018,43 @@ mod tests {
     }
 
     #[test]
+    fn cancelling_text_in_the_first_frame_never_dispatches_draft_keys_to_the_document() {
+        use egui::Key::{Backspace, Escape, R};
+        for keys in [[Backspace, Escape], [Escape, Backspace], [R, Escape]] {
+            let ctx = egui::Context::default();
+            let mut app = Studio::initialize(&ctx, false, None);
+            app.open_text_editor_at(false, [25., 25.]);
+            let editor = app.text_editor.as_mut().unwrap();
+            editor.content = "Name".into();
+            set_ready_preview(editor);
+            app.apply_text_editor();
+            let before = app.doc.clone();
+            let selected = app.selected.unwrap();
+            app.open_text_editor(true);
+            let input = egui::RawInput {
+                events: keys
+                    .into_iter()
+                    .map(|key| egui::Event::Key {
+                        key,
+                        physical_key: None,
+                        pressed: true,
+                        repeat: false,
+                        modifiers: egui::Modifiers::NONE,
+                    })
+                    .collect(),
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| app.shortcuts(ctx));
+            assert!(app.text_editor.is_none());
+            assert_eq!(app.doc.objects.len(), before.objects.len(), "{keys:?}");
+            assert_eq!(app.doc, before);
+            assert_eq!(app.selected, Some(selected));
+            assert_eq!(app.history.undo.len(), 1);
+            assert!(matches!(app.tool, super::super::Tool::Select));
+        }
+    }
+
+    #[test]
     fn quality873_text_owns_first_key_and_backspace_before_focus() {
         for (key, letter) in [
             (egui::Key::R, "r"),

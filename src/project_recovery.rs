@@ -203,14 +203,24 @@ impl RecoveryStore {
     }
 
     pub fn begin_session(&self, created_unix_ms: u64) -> Result<RecoverySession, RecoveryError> {
+        self.begin_session_cancellable(created_unix_ms, &AtomicBool::new(false))
+    }
+
+    pub(crate) fn begin_session_cancellable(
+        &self,
+        created_unix_ms: u64,
+        cancel: &AtomicBool,
+    ) -> Result<RecoverySession, RecoveryError> {
+        checkpoint(cancel)?;
         fs::create_dir_all(&self.root).map_err(io_error)?;
-        let _store_lock = open_and_lock_store(&self.root)?;
+        let _store_lock = lock_store(&self.root, cancel)?;
         if self.session_directories()?.len() >= self.limits.max_sessions {
             return Err(RecoveryError::CapacityExceeded(
                 "discard or prune an older recovery session".into(),
             ));
         }
         for _ in 0..64 {
+            checkpoint(cancel)?;
             let id = RecoverySessionId(unique_id("session"));
             let directory = self.session_directory(&id)?;
             match fs::create_dir(&directory) {
@@ -272,39 +282,62 @@ impl RecoveryStore {
     ) -> Result<(Vec<RecoveryCandidate>, Vec<String>), RecoveryError> {
         checkpoint(cancel)?;
         let mut warnings = Vec::new();
-        let directories = self.session_directories()?;
+        if !self.root.try_exists().map_err(io_error)? {
+            return Ok((Vec::new(), warnings));
+        }
+        let directories = {
+            let _guard = lock_store(&self.root, cancel)?;
+            self.session_directories()?
+        };
         if directories.len() > self.limits.max_sessions {
             return Err(RecoveryError::CapacityExceeded(
                 "too many recovery session directories".into(),
             ));
         }
         let mut candidates = Vec::new();
-        let mut selected_bytes = 0u64;
+        let mut loaded_bytes = 0u64;
         for directory in directories {
             checkpoint(cancel)?;
-            let Some(_lease) = try_lock_stale_session(&directory)? else {
-                // An unclean manifest can belong to another live application
-                // instance. The lease, not the flag, owns liveness truth.
-                continue;
+            // Serialize acquisition with deletion, not the expensive snapshot
+            // reads. A pruner may already have removed this listed session.
+            let _lease = {
+                let _guard = lock_store(&self.root, cancel)?;
+                match fs::symlink_metadata(&directory) {
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                    Err(e) => return Err(io_error(e)),
+                    Ok(m) if !m.file_type().is_dir() => {
+                        return Err(RecoveryError::InvalidManifest(
+                            "recovery session is no longer a directory".into(),
+                        ));
+                    }
+                    Ok(_) => {}
+                }
+                let Some(lease) = try_lock_stale_session(&directory)? else {
+                    continue;
+                };
+                lease
             };
             let manifest = read_manifest(&directory)?;
+            if !validate_session_owner(
+                &manifest,
+                &directory,
+                self.limits,
+                isolate_snapshot_errors.then_some(&mut warnings),
+            )? {
+                // Skipping a foreign session must not create free quota.
+                loaded_bytes =
+                    charge_session_bytes(loaded_bytes, selected_bytes(&manifest)?, self.limits)?;
+                continue;
+            }
             if manifest.clean_shutdown {
                 continue;
             }
-            validate_manifest(&manifest, &directory, self.limits)?;
             for record in manifest.documents {
                 checkpoint(cancel)?;
                 let Some(snapshot) = record.snapshot else {
                     continue;
                 };
-                selected_bytes = selected_bytes.checked_add(snapshot.bytes).ok_or_else(|| {
-                    RecoveryError::CapacityExceeded("snapshot size overflow".into())
-                })?;
-                if selected_bytes > self.limits.max_selected_bytes {
-                    return Err(RecoveryError::CapacityExceeded(
-                        "unclean recovery sessions exceed the configured storage budget".into(),
-                    ));
-                }
+                loaded_bytes = charge_session_bytes(loaded_bytes, snapshot.bytes, self.limits)?;
                 let path = safe_relative_join(&directory, &snapshot.relative_path)?;
                 let loaded =
                     match verify_snapshot(&path, &snapshot, cancel, self.limits).and_then(|()| {
@@ -348,11 +381,13 @@ impl RecoveryStore {
         if !directory.is_dir() {
             return Err(RecoveryError::NotFound);
         }
-        let Some(_lease) = try_lock_stale_session(&directory)? else {
+        let Some(lease) = try_lock_stale_session(&directory)? else {
             return Err(RecoveryError::Io(
                 "Cannot discard a recovery session owned by a live process".into(),
             ));
         };
+        // The store lock still excludes readers while Windows closes session.lock.
+        drop(lease);
         fs::remove_dir_all(directory).map_err(io_error)
     }
 
@@ -362,8 +397,35 @@ impl RecoveryStore {
         document_id: &RecoveryDocumentId,
         updated_unix_ms: u64,
     ) -> Result<(), RecoveryError> {
-        let _store_lock = open_and_lock_store(&self.root)?;
+        self.discard_document_cancellable(
+            session_id,
+            document_id,
+            updated_unix_ms,
+            &AtomicBool::new(false),
+        )
+    }
+
+    pub(crate) fn discard_document_cancellable(
+        &self,
+        session_id: &RecoverySessionId,
+        document_id: &RecoveryDocumentId,
+        updated_unix_ms: u64,
+        cancel: &AtomicBool,
+    ) -> Result<(), RecoveryError> {
+        let _store_lock = lock_store(&self.root, cancel)?;
         let directory = self.session_directory(session_id)?;
+        match fs::symlink_metadata(&directory) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Err(RecoveryError::NotFound)
+            }
+            Err(e) => return Err(io_error(e)),
+            Ok(m) if !m.is_dir() => {
+                return Err(RecoveryError::InvalidManifest(
+                    "expected a session directory".into(),
+                ))
+            }
+            Ok(_) => {}
+        }
         let Some(_lease) = try_lock_stale_session(&directory)? else {
             return Err(RecoveryError::Io(
                 "Cannot discard recovery work owned by a live process".into(),
@@ -376,6 +438,7 @@ impl RecoveryStore {
             .iter()
             .position(|record| &record.document_id == document_id)
             .ok_or(RecoveryError::NotFound)?;
+        checkpoint(cancel)?;
         let removed = manifest.documents.remove(index);
         manifest.updated_unix_ms = updated_unix_ms;
         write_manifest(&directory, &manifest)?;
@@ -390,16 +453,32 @@ impl RecoveryStore {
     /// ones without any listed document or file. Everything else, including a
     /// session owned by a live process, requires an explicit discard.
     pub fn prune_unused_sessions(&self) -> Result<usize, RecoveryError> {
+        self.prune_cancellable(&AtomicBool::new(false), None)
+    }
+
+    pub(crate) fn prune_cancellable(
+        &self,
+        cancel: &AtomicBool,
+        mut warnings: Option<&mut Vec<String>>,
+    ) -> Result<usize, RecoveryError> {
+        checkpoint(cancel)?;
         fs::create_dir_all(&self.root).map_err(io_error)?;
         // Also held by `begin_session` until its manifest is published.
-        let _store_lock = open_and_lock_store(&self.root)?;
+        let _store_lock = lock_store(&self.root, cancel)?;
         let mut removed = 0;
         for directory in self.session_directories()? {
-            let Some(_lease) = try_lock_stale_session(&directory)? else {
+            checkpoint(cancel)?;
+            let Some(lease) = try_lock_stale_session(&directory)? else {
                 continue;
             };
             let manifest = read_manifest(&directory)?;
-            if manifest.clean_shutdown || holds_nothing(&manifest, &directory, self.limits) {
+            if !validate_session_owner(&manifest, &directory, self.limits, warnings.as_deref_mut())?
+            {
+                continue;
+            }
+            if manifest.clean_shutdown || holds_nothing(&manifest, &directory) {
+                checkpoint(cancel)?;
+                drop(lease);
                 fs::remove_dir_all(directory).map_err(io_error)?;
                 removed += 1;
             }
@@ -507,7 +586,7 @@ impl RecoverySession {
     ) -> Result<RecoverySnapshot, RecoveryError> {
         checkpoint(cancel)?;
         let _guard = self.lock()?;
-        let _store_lock = open_and_lock_store(&self.store.root)?;
+        let _store_lock = lock_store(&self.store.root, cancel)?;
         let directory = self.store.session_directory(&self.id)?;
         let mut manifest = read_manifest(&directory)?;
         validate_manifest(&manifest, &directory, self.store.limits)?;
@@ -617,8 +696,18 @@ impl RecoverySession {
         document_id: &RecoveryDocumentId,
         updated_unix_ms: u64,
     ) -> Result<(), RecoveryError> {
+        self.retire_document_cancellable(document_id, updated_unix_ms, &AtomicBool::new(false))
+    }
+
+    pub(crate) fn retire_document_cancellable(
+        &self,
+        document_id: &RecoveryDocumentId,
+        updated_unix_ms: u64,
+        cancel: &AtomicBool,
+    ) -> Result<(), RecoveryError> {
+        checkpoint(cancel)?;
         let _guard = self.lock()?;
-        let _store_lock = open_and_lock_store(&self.store.root)?;
+        let _store_lock = lock_store(&self.store.root, cancel)?;
         let directory = self.store.session_directory(&self.id)?;
         let mut manifest = read_manifest(&directory)?;
         validate_manifest(&manifest, &directory, self.store.limits)?;
@@ -632,6 +721,7 @@ impl RecoverySession {
             .iter()
             .position(|record| &record.document_id == document_id)
             .ok_or(RecoveryError::NotFound)?;
+        checkpoint(cancel)?;
         let removed = manifest.documents.remove(index);
         manifest.updated_unix_ms = updated_unix_ms;
         write_manifest(&directory, &manifest)?;
@@ -651,7 +741,7 @@ impl RecoverySession {
 
 fn read_manifest(directory: &Path) -> Result<RecoveryManifest, RecoveryError> {
     let path = directory.join(MANIFEST_NAME);
-    let metadata = fs::metadata(&path).map_err(io_error)?;
+    let metadata = fs::symlink_metadata(&path).map_err(io_error)?;
     if !metadata.is_file() || metadata.len() > MAX_MANIFEST_BYTES {
         return Err(RecoveryError::InvalidManifest(
             "manifest is missing or exceeds its size limit".into(),
@@ -678,15 +768,36 @@ fn open_and_lock_lease(directory: &Path) -> Result<File, RecoveryError> {
 /// the same recovery root. The lock is advisory but every writer in this module
 /// participates, matching the session-liveness lease contract.
 fn open_and_lock_store(root: &Path) -> Result<File, RecoveryError> {
-    let lock = fs::OpenOptions::new()
+    let lock = open_store_lock(root)?;
+    lock.lock().map_err(io_error)?;
+    Ok(lock)
+}
+
+fn lock_store(root: &Path, cancel: &AtomicBool) -> Result<File, RecoveryError> {
+    let lock = open_store_lock(root)?;
+    loop {
+        checkpoint(cancel)?;
+        match lock.try_lock() {
+            Ok(()) => {
+                checkpoint(cancel)?;
+                return Ok(lock);
+            }
+            Err(TryLockError::WouldBlock) => {
+                std::thread::sleep(std::time::Duration::from_millis(10))
+            }
+            Err(TryLockError::Error(error)) => return Err(io_error(error)),
+        }
+    }
+}
+
+fn open_store_lock(root: &Path) -> Result<File, RecoveryError> {
+    fs::OpenOptions::new()
         .read(true)
         .write(true)
         .create(true)
         .truncate(false)
         .open(root.join(STORE_LOCK_NAME))
-        .map_err(io_error)?;
-    lock.lock().map_err(io_error)?;
-    Ok(lock)
+        .map_err(io_error)
 }
 
 /// Return a held lease for a stale session, or `None` for a live owner.
@@ -745,9 +856,8 @@ fn write_manifest(directory: &Path, manifest: &RecoveryManifest) -> Result<(), R
 }
 
 /// Whether an unclean session is provably empty. Doubt keeps it.
-fn holds_nothing(manifest: &RecoveryManifest, directory: &Path, limits: RecoveryLimits) -> bool {
+fn holds_nothing(manifest: &RecoveryManifest, directory: &Path) -> bool {
     manifest.documents.is_empty()
-        && validate_manifest(manifest, directory, limits).is_ok()
         && match fs::read_dir(directory.join(DOCUMENTS_DIRECTORY)) {
             Ok(mut entries) => entries.next().is_none(),
             Err(_) => false,
@@ -759,17 +869,23 @@ fn validate_manifest(
     directory: &Path,
     limits: RecoveryLimits,
 ) -> Result<(), RecoveryError> {
+    validate_session_owner(manifest, directory, limits, None).map(|_| ())
+}
+
+/// Only startup can retain a readable, well-formed but unrelated session with a
+/// warning. Never adopt or prune its work, even if it declares a clean exit.
+fn validate_session_owner(
+    manifest: &RecoveryManifest,
+    directory: &Path,
+    limits: RecoveryLimits,
+    warnings: Option<&mut Vec<String>>,
+) -> Result<bool, RecoveryError> {
     if manifest.schema != RECOVERY_SCHEMA {
         return Err(RecoveryError::InvalidManifest(
             "unsupported recovery schema".into(),
         ));
     }
     validate_id(manifest.session_id.as_str())?;
-    if directory.file_name().and_then(|name| name.to_str()) != Some(manifest.session_id.as_str()) {
-        return Err(RecoveryError::InvalidManifest(
-            "session identity does not own its directory".into(),
-        ));
-    }
     if manifest.documents.len() > limits.max_documents_per_session {
         return Err(RecoveryError::CapacityExceeded(
             "too many documents in recovery manifest".into(),
@@ -792,7 +908,34 @@ fn validate_manifest(
             let _ = safe_relative_join(directory, &snapshot.relative_path)?;
         }
     }
-    Ok(())
+    if directory.file_name().and_then(|name| name.to_str()) == Some(manifest.session_id.as_str()) {
+        return Ok(true);
+    }
+    let error =
+        RecoveryError::InvalidManifest("session identity does not own its directory".into());
+    let Some(warnings) = warnings else {
+        return Err(error);
+    };
+    let message = error.to_string();
+    if !warnings.contains(&message) {
+        warnings.push(message);
+    }
+    Ok(false)
+}
+
+fn charge_session_bytes(
+    total: u64,
+    added: u64,
+    limits: RecoveryLimits,
+) -> Result<u64, RecoveryError> {
+    total
+        .checked_add(added)
+        .filter(|n| *n <= limits.max_selected_bytes)
+        .ok_or_else(|| {
+            RecoveryError::CapacityExceeded(
+                "unclean recovery sessions exceed the configured storage budget".into(),
+            )
+        })
 }
 
 fn verify_snapshot(
@@ -1121,6 +1264,33 @@ mod tests {
     }
 
     #[test]
+    fn quality884_clean_flag_cannot_authorize_removing_an_unrelated_manifest() {
+        let root = tempdir().unwrap();
+        let store = RecoveryStore::new(root.path().to_owned(), RecoveryLimits::default()).unwrap();
+        let session = store.begin_session(1).unwrap();
+        let id = session.allocate_document(None, 2).unwrap();
+        let path = store.session_directory(session.id()).unwrap();
+        let cancel = AtomicBool::new(false);
+        let snapshot = session
+            .write_snapshot(&id, &document("Preserve"), 1, None, 3, &cancel)
+            .unwrap();
+        drop(session);
+        let original = fs::read(&snapshot.snapshot_path).unwrap();
+        let mut manifest = read_manifest(&path).unwrap();
+        manifest.clean_shutdown = true;
+        manifest.session_id = RecoverySessionId("session-other".into());
+        write_manifest(&path, &manifest).unwrap();
+
+        let result = store.prune_unused_sessions();
+        assert_eq!(fs::read(&snapshot.snapshot_path).unwrap(), original);
+        assert!(matches!(result, Err(RecoveryError::InvalidManifest(_))));
+        assert!(matches!(
+            store.discover(&cancel),
+            Err(RecoveryError::InvalidManifest(_))
+        ));
+    }
+
+    #[test]
     fn clean_shutdown_hides_candidates_and_clean_prune_removes_only_clean_session() {
         let root = tempdir().unwrap();
         let store =
@@ -1316,6 +1486,138 @@ mod tests {
         let candidates = store.discover(&AtomicBool::new(false)).unwrap();
         assert_eq!(candidates.len(), 1);
         assert_eq!(candidates[0].snapshot.document_id, second);
+    }
+
+    #[test]
+    fn quality884_foreign_identity_still_counts_against_the_startup_budget() {
+        let root = tempdir().unwrap();
+        let store = RecoveryStore::new(root.path().to_owned(), RecoveryLimits::default()).unwrap();
+        let cancel = AtomicBool::new(false);
+        let mut bytes = 0;
+        for i in [1, 2] {
+            let session = store.begin_session(i).unwrap();
+            let id = session.allocate_document(None, 3).unwrap();
+            let written = session
+                .write_snapshot(&id, &document("Keep"), 1, None, 4, &cancel)
+                .unwrap();
+            bytes += written.bytes;
+            if i == 1 {
+                let path = store.session_directory(session.id()).unwrap();
+                let mut manifest = read_manifest(&path).unwrap();
+                manifest.clean_shutdown = true;
+                manifest.session_id = RecoverySessionId("session-wrong".into());
+                write_manifest(&path, &manifest).unwrap();
+            }
+        }
+        let restricted = RecoveryStore::new(
+            root.path().to_owned(),
+            RecoveryLimits {
+                max_snapshot_bytes: bytes - 1,
+                max_selected_bytes: bytes - 1,
+                ..RecoveryLimits::default()
+            },
+        )
+        .unwrap();
+        assert!(matches!(
+            restricted.discover_with_warnings(&cancel),
+            Err(RecoveryError::CapacityExceeded(_))
+        ));
+        let mut warnings = Vec::new();
+        assert_eq!(
+            restricted
+                .prune_cancellable(&cancel, Some(&mut warnings))
+                .unwrap(),
+            0
+        );
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(restricted.session_directories().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn quality884_cancellation_precedes_pruning_admission_and_discard() {
+        let root = tempdir().unwrap();
+        let store = RecoveryStore::new(root.path().to_owned(), RecoveryLimits::default()).unwrap();
+        let session = store.begin_session(1).unwrap();
+        let id = session.allocate_document(None, 2).unwrap();
+        let snapshot = session
+            .write_snapshot(&id, &document("Keep"), 3, None, 4, &AtomicBool::new(false))
+            .unwrap();
+        drop(session);
+        drop(store.begin_session(5).unwrap());
+        let interrupted = AtomicBool::new(true);
+        assert!(matches!(
+            store.prune_cancellable(&interrupted, None),
+            Err(RecoveryError::Cancelled)
+        ));
+        assert!(matches!(
+            store.begin_session_cancellable(6, &interrupted),
+            Err(RecoveryError::Cancelled)
+        ));
+        assert!(matches!(
+            store.discard_document_cancellable(&snapshot.session_id, &id, 7, &interrupted),
+            Err(RecoveryError::Cancelled)
+        ));
+        assert_eq!(store.session_directories().unwrap().len(), 2);
+        assert_eq!(
+            store.discover(&AtomicBool::new(false)).unwrap()[0].snapshot,
+            snapshot
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn quality884_linked_manifest_cannot_authorize_session_cleanup() {
+        let root = tempdir().unwrap();
+        let store = RecoveryStore::new(root.path().to_owned(), RecoveryLimits::default()).unwrap();
+        let session = store.begin_session(1).unwrap();
+        session.mark_clean_shutdown(2).unwrap();
+        let path = store.session_directory(session.id()).unwrap();
+        drop(session);
+        let target = root.path().join("unrelated.json");
+        let manifest = path.join(MANIFEST_NAME);
+        fs::rename(&manifest, &target).unwrap();
+        std::os::unix::fs::symlink(&target, &manifest).unwrap();
+        assert!(matches!(
+            store.prune_unused_sessions(),
+            Err(RecoveryError::InvalidManifest(_))
+        ));
+        assert!(manifest.is_symlink() && target.is_file());
+    }
+
+    #[test]
+    fn quality884_scan_waiting_for_store_lock_can_be_cancelled() {
+        let root = tempdir().unwrap();
+        let lease = open_and_lock_store(root.path()).unwrap();
+        let interrupted = AtomicBool::new(true);
+        assert!(matches!(
+            lock_store(root.path(), &interrupted),
+            Err(RecoveryError::Cancelled)
+        ));
+        drop(lease);
+        assert!(lock_store(root.path(), &AtomicBool::new(false)).is_ok());
+    }
+
+    #[test]
+    fn quality884_discard_refuses_cloned_owners_and_active_readers() {
+        let root = tempdir().unwrap();
+        let store = RecoveryStore::new(root.path().to_owned(), RecoveryLimits::default()).unwrap();
+        let session = store.begin_session(1).unwrap();
+        let id = session.id().clone();
+        let path = store.session_directory(&id).unwrap();
+        let worker = session.clone();
+        drop(session);
+        assert!(store.discard_session(&id).is_err());
+        assert_eq!(store.prune_unused_sessions().unwrap(), 0);
+        drop(worker);
+
+        let reader = try_lock_stale_session(&path).unwrap().unwrap();
+        assert!(store.discard_session(&id).is_err());
+        assert_eq!(store.prune_unused_sessions().unwrap(), 0);
+        assert_eq!(read_manifest(&path).unwrap().session_id, id);
+        drop(reader);
+        store.discard_session(&id).unwrap();
+        assert!(!path.try_exists().unwrap());
+        assert_eq!(store.prune_unused_sessions().unwrap(), 0);
     }
 
     #[test]

@@ -30,18 +30,13 @@ fn coordinate(bounds: Rect, axis: Axis, alignment: Alignment) -> f64 {
         (Axis::Vertical, Alignment::End) => bounds.y1,
     }
 }
-fn key_ids(source: &Document, id: u64) -> Vec<u64> {
-    source
-        .groups
-        .iter()
-        .find(|g| g.member_ids.contains(&id))
-        .map_or_else(|| vec![id], |g| g.member_ids.clone())
-}
 fn reference_bounds(
     source: &Document,
     units: &[ArrangementUnit],
     reference: ArrangementReference,
     selection_bounds: Rect,
+    scope: Option<GroupId>,
+    cancel: Option<&AtomicBool>,
 ) -> Result<Rect, String> {
     let location = source
         .objects
@@ -63,14 +58,29 @@ fn reference_bounds(
             Rect::new(0., 0., page.size[0], page.size[1])
         }
         ArrangementReference::Object(id) => {
-            let members = key_ids(source, id);
-            let mut bounds: Option<Rect> = None;
-            for member in members {
-                let object = source
-                    .objects
+            if scope.is_some_and(|parent| {
+                !source
+                    .groups
                     .iter()
-                    .find(|o| o.id == member)
-                    .ok_or("Reference artwork no longer exists")?;
+                    .any(|g| g.id == parent && g.member_ids.contains(&id))
+            }) {
+                return Err("Reference is outside the edited group".into());
+            }
+            // Resolve exactly the direct unit listed in the inspector. Use a
+            // single pass even if the key represents thousands of objects.
+            let members = source
+                .group_unit_in(id, scope)
+                .map(|g| g.member_ids.iter().copied().collect::<HashSet<_>>());
+            let mut bounds: Option<Rect> = None;
+            for object in &source.objects {
+                check_cancelled(cancel)?;
+                if !members
+                    .as_ref()
+                    .map_or(object.id == id, |m| m.contains(&object.id))
+                {
+                    continue;
+                }
+
                 if object.location != location {
                     return Err(
                         "Reference artwork must have the same Page or Unplaced owner".into(),
@@ -85,6 +95,7 @@ fn reference_bounds(
 }
 
 pub(super) struct AlignmentRequest {
+    pub scope: Option<GroupId>,
     pub axis: Option<Axis>,
     pub alignment: Alignment,
     pub reference: ArrangementReference,
@@ -98,6 +109,7 @@ pub(super) fn align(
     cancel: Option<&AtomicBool>,
 ) -> Result<Vec<AffinePlacement>, String> {
     let AlignmentRequest {
+        scope,
         axis,
         alignment,
         reference,
@@ -106,7 +118,7 @@ pub(super) fn align(
     if matches!(reference, ArrangementReference::Selection) && (units.len() < 2 || as_block) {
         return Err("Selection alignment requires two units and individual movement".into());
     }
-    let reference_bounds = reference_bounds(source, units, reference, bounds)?;
+    let reference_bounds = reference_bounds(source, units, reference, bounds, scope, cancel)?;
     if as_block
         && matches!(reference, ArrangementReference::Object(id) if units.iter().any(|u| u.ids.contains(&id)))
     {

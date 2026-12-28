@@ -319,7 +319,7 @@ mod tests {
             "request".into(),
             "a".repeat(64),
             crate::assistant::file_operations::Request::SaveProject {
-                path: "/tmp/explicit.spark".into(),
+                path: root.join("explicit.spark").to_str().unwrap().to_owned(),
                 overwrite: false,
             },
             &AtomicBool::new(false),
@@ -352,7 +352,7 @@ mod tests {
         let b = begin(dir.path());
         assert_ne!(a.id(), b.id());
         a.finish(&Ok(
-            serde_json::json!({"kind":"saved_project","path":"/tmp/explicit.spark"}),
+            serde_json::json!({"kind":"saved_project","path":dir.path().join("explicit.spark")}),
         ))
         .unwrap();
         assert!(a.finish(&Err("replace receipt".into())).is_err());
@@ -384,7 +384,7 @@ mod tests {
             "request".into(),
             "a".repeat(64),
             crate::assistant::file_operations::Request::SaveProject {
-                path: "/tmp/explicit.spark".into(),
+                path: root.join("explicit.spark").to_str().unwrap().to_owned(),
                 overwrite: false,
             },
             &AtomicBool::new(true),
@@ -403,7 +403,7 @@ mod tests {
         let root = dir.path().join("journal");
         let j = begin(&root);
         j.finish(&Ok(
-            serde_json::json!({"kind":"saved_project","path":"/tmp/different.spark"}),
+            serde_json::json!({"kind":"saved_project","path":root.join("different.spark")}),
         ))
         .unwrap();
         assert_eq!(
@@ -417,7 +417,7 @@ mod tests {
         fs::rename(&root, dir.path().join("retained-intents")).unwrap();
         assert!(j
             .finish(&Ok(
-                serde_json::json!({"kind":"saved_project","path":"/tmp/explicit.spark"})
+                serde_json::json!({"kind":"saved_project","path":root.join("explicit.spark")})
             ))
             .is_err());
         assert_eq!(fs::read(&output).unwrap(), b"published output");

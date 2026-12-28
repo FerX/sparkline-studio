@@ -679,16 +679,16 @@ mod tests {
 
     #[test]
     fn labels_show_the_folder_and_stay_bounded() {
-        let home = Path::new("/home/user");
+        let home = std::env::temp_dir().join("user");
         assert_eq!(
-            menu_label(Path::new("/home/user/laser/box.spark"), Some(home)),
-            "box.spark — ~/laser"
+            menu_label(&home.join("laser").join("box.spark"), Some(&home)),
+            format!("box.spark — ~{}laser", std::path::MAIN_SEPARATOR)
         );
         assert_eq!(
-            menu_label(Path::new("/home/user/box.spark"), Some(home)),
+            menu_label(&home.join("box.spark"), Some(&home)),
             "box.spark — ~"
         );
         let long = format!("/{}/{}.spark", "d".repeat(200), "n".repeat(200));
-        assert!(menu_label(Path::new(&long), Some(home)).chars().count() <= 111);
+        assert!(menu_label(Path::new(&long), Some(&home)).chars().count() <= 111);
     }
 }

@@ -54,6 +54,15 @@ def verify_notices(index, files, inputs, target, revision):
                 f"Packaged notice differs from source: {name}")
     records = index.get("packages")
     require(isinstance(records, list) and records, "Missing package notices")
+    if target.endswith("-linux-gnu") and "vendor/zbus/patch-provenance.json" in inputs:
+        # Only Linux packages built with the local 4.x backport carry these two files.
+        dbus = [p for p in records if (p["name"], p["version"]) == ("zbus", "4.4.0")]
+        proof = {f"crates/zbus@4.4.0/{i:02d}-{name}": f"vendor/zbus/{name}"
+                 for i, name in enumerate(("LICENSE", "patch-provenance.json"))}
+        require(len(dbus) == 1 and dbus[0].get("evidence") == "vendored-dbus-backport"
+                and dbus[0].get("license") == "MIT" and dbus[0].get("files") == list(proof)
+                and all(src in inputs and files.get(key) == inputs[src] for key, src in proof.items()),
+                "D-Bus license or patch provenance differs from source")
     covered = set(notices)
     packages = set()
     for item in records:

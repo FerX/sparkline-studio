@@ -149,6 +149,76 @@ fn altered_expected_byte_is_reported_as_a_divergence_at_its_offset_without_a_fak
 }
 
 #[test]
+fn quality883_delayed_status_requires_every_byte_in_both_replay_modes() {
+    // The first write opens the virtual link and anchors both schedulers at
+    // the same instant. Ask each for due bytes directly, with no wall-time wait.
+    fn due(transport: &mut ReplayTransport, elapsed_ms: u64) -> Option<Vec<u8>> {
+        let start = transport.opened.unwrap();
+        let now = start + Duration::from_millis(elapsed_ms);
+        match &mut transport.mode {
+            Mode::Exact(exact) => exact.take_due(start, now).map(|action| {
+                let Action::Rx(bytes) = action else {
+                    panic!("expected status data")
+                };
+                bytes
+            }),
+            Mode::Responder(responder) => responder.take_due(start, now),
+            Mode::Silent => panic!("unexpected divergence"),
+        }
+    }
+    let status = b"<Idle|MPos:0,0,0>\r\n";
+    for mode in [ReplayMode::Exact, ReplayMode::Responder] {
+        for delay in [2499, 2501] {
+            let trace = session(vec![
+                event(10, WireEvent::Tx, b"?"),
+                event(10 + delay, WireEvent::Rx, status),
+            ]);
+            let (mut link, log) = ReplayTransport::new(&trace, mode).unwrap();
+            assert_eq!(link.write(b"?"), Ok(1));
+            assert!(!log.lock().unwrap().exact_fallback);
+            assert!(link.mode.pending_input());
+            assert!(!log.lock().unwrap().complete());
+            assert!(due(&mut link, delay - 1).is_none());
+            let bytes = due(&mut link, delay).unwrap();
+            assert_eq!(bytes, status);
+            assert!(!link.mode.pending_input());
+            // Hand the scheduled fragment to the regular read path.
+            link.pending.extend(bytes);
+            let mut first = [0u8; 1];
+            assert_eq!(link.read(&mut first), Ok(TransportPoll::Read(1)));
+            assert_eq!(first[0], status[0]);
+            assert!(!log.lock().unwrap().complete());
+            let mut rest = [0u8; 64];
+            assert_eq!(
+                link.read(&mut rest),
+                Ok(TransportPoll::Read(status.len() - 1))
+            );
+            assert_eq!(&rest[..status.len() - 1], &status[1..]);
+            assert!(log.lock().unwrap().complete());
+        }
+    }
+}
+
+#[test]
+fn quality883_unrecorded_query_cannot_complete_a_pending_status_trace() {
+    let trace = session(vec![
+        event(10, WireEvent::Tx, b"?"),
+        event(2511, WireEvent::Rx, b"<Idle|MPos:0,0,0>\r\n"),
+    ]);
+    for mode in [ReplayMode::Exact, ReplayMode::Responder] {
+        let (mut link, log) = ReplayTransport::new(&trace, mode).unwrap();
+        assert_eq!(link.write(b"$I\n"), Ok(3));
+        assert_eq!(read_now(&mut link), Ok(TransportPoll::NoData));
+        let log = log.lock().unwrap();
+        assert!(!log.complete());
+        match mode {
+            ReplayMode::Exact => assert_eq!(log.divergence.as_ref().unwrap().tx_offset, 0),
+            ReplayMode::Responder => assert_eq!(log.unrecorded, ["$I"]),
+        }
+    }
+}
+
+#[test]
 fn exact_reply_keeps_its_recorded_delay_and_fragments() {
     let status = b"<Idle|MPos:0.000,0.000,0.000|FS:0,0>\r\n";
     let recorded = session(vec![

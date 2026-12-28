@@ -2122,7 +2122,6 @@ fn enable_optimization(document: &mut Document, settings: path_optimization::Opt
 }
 
 #[test]
-#[ignore = "explicit grouped performance qualification"]
 fn common_cut_preparation_cost() {
     let mut document = Document::default();
     for row in 0..20 {

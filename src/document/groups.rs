@@ -2,6 +2,27 @@
 use super::*;
 use std::collections::HashMap;
 pub const MAX_GROUP_DEPTH: usize = 32;
+// A proposed reparenting can put a child before its parent. Bound even
+// malformed cycles and validate the proposed links before publishing them.
+fn indexed_depths(
+    parents: &HashMap<GroupId, Option<GroupId>>,
+) -> Result<HashMap<GroupId, usize>, String> {
+    let mut depths = HashMap::with_capacity(parents.len());
+    for &id in parents.keys() {
+        let mut depth = 0;
+        let mut cursor = Some(id);
+        while let Some(parent) = cursor {
+            depth += 1;
+            if depth > MAX_GROUP_DEPTH {
+                return Err("Group hierarchy contains a cycle or exceeds 32 levels".into());
+            }
+            cursor = *parents.get(&parent).ok_or("Group parent does not exist")?;
+        }
+        depths.insert(id, depth);
+    }
+    Ok(depths)
+}
+
 impl Document {
     pub fn group_depth(&self, id: GroupId) -> Result<usize, String> {
         let mut cursor = Some(id);
@@ -45,21 +66,23 @@ impl Document {
             .find(|g| g.parent_id == parent && g.member_ids.contains(&object))
     }
     pub fn group_parent_for_selection(&self, ids: &[u64]) -> Option<GroupId> {
+        if self.groups.is_empty() {
+            return None;
+        }
+        let wanted: HashSet<_> = ids.iter().copied().collect();
         self.groups
             .iter()
             .filter(|g| {
-                ids.iter().all(|id| g.member_ids.contains(id))
-                    && g.member_ids.iter().any(|id| !ids.contains(id))
+                // A parent is a strict superset. Valid groups contain unique members.
+                g.member_ids.len() > wanted.len()
+                    && g.member_ids.iter().filter(|id| wanted.contains(id)).count() == wanted.len()
             })
             .max_by_key(|g| self.group_depth(g.id).unwrap_or(0))
             .map(|g| g.id)
     }
     pub fn normalize_group_order(&mut self) -> Result<(), String> {
-        let depths = self
-            .groups
-            .iter()
-            .map(|g| Ok((g.id, self.group_depth(g.id)?)))
-            .collect::<Result<HashMap<_, _>, String>>()?;
+        let parents = self.groups.iter().map(|g| (g.id, g.parent_id)).collect();
+        let depths = indexed_depths(&parents)?;
         self.groups.sort_by_key(|g| depths[&g.id]);
         Ok(())
     }
@@ -74,42 +97,40 @@ impl Document {
         {
             return Err("Group hierarchy exceeds its resource limits".into());
         }
-        let mut memberships: HashMap<u64, Vec<GroupId>> = HashMap::new();
-        let mut preceding = HashSet::new();
+        // A valid table lists parents first. For each leaf its previously
+        // visited owner must therefore be the immediate parent, or none
+        // for a root. This detects overlapping siblings in one pass.
+        let mut previous = HashMap::new();
+        let mut preceding: HashMap<GroupId, (&Group, usize)> = HashMap::new();
         for group in &self.groups {
             if self.version < 35 && group.parent_id.is_some() {
                 return Err("Nested groups require schema35; use explicit Save As".into());
             }
-            self.group_depth(group.id)?;
-            if group.parent_id.is_some_and(|id| !preceding.contains(&id)) {
-                return Err("Group table must keep parents before children".into());
-            }
-            preceding.insert(group.id);
-            if let Some(parent) = group.parent_id {
-                let parent = self
-                    .groups
-                    .iter()
-                    .find(|g| g.id == parent)
-                    .ok_or("Group parent is missing")?;
-                if parent.location != group.location
-                    || parent.source.is_some()
-                    || group
-                        .member_ids
-                        .iter()
-                        .any(|id| !parent.member_ids.contains(id))
-                {
+            let depth = if let Some(id) = group.parent_id {
+                let (parent, depth) = preceding
+                    .get(&id)
+                    .ok_or("Group table must keep parents before children")?;
+                if parent.location != group.location || parent.source.is_some() {
                     return Err("Nested group membership or location is inconsistent".into());
                 }
+                depth + 1
+            } else {
+                1
+            };
+            if depth > MAX_GROUP_DEPTH {
+                return Err("Group hierarchy contains a cycle or exceeds 32 levels".into());
             }
-            for id in &group.member_ids {
-                let chain = memberships.entry(*id).or_default();
-                if chain.iter().any(|other| {
-                    !self.group_is_ancestor(*other, group.id)
-                        && !self.group_is_ancestor(group.id, *other)
-                }) {
+            if preceding.insert(group.id, (group, depth)).is_some() {
+                return Err("Invalid group identity, name or artwork location".into());
+            }
+            for &id in &group.member_ids {
+                let last = previous.insert(id, group.id);
+                if last != group.parent_id {
+                    if last.is_none() {
+                        return Err("Nested group membership or location is inconsistent".into());
+                    }
                     return Err("Artwork cannot belong to sibling or unrelated groups".into());
                 }
-                chain.push(group.id);
             }
         }
         Ok(())
@@ -139,35 +160,33 @@ impl Document {
     }
     pub fn group_units(&self, ids: &[u64]) -> Result<Vec<Vec<u64>>, String> {
         let wanted: HashSet<_> = ids.iter().copied().collect();
-        for group in &self.groups {
-            let selected: Vec<_> = group
-                .member_ids
-                .iter()
-                .filter(|id| wanted.contains(id))
-                .collect();
-            if !selected.is_empty()
-                && selected.len() != group.member_ids.len()
-                && selected.iter().any(|id| {
-                    !self.groups.iter().any(|child| {
-                        child.id != group.id
-                            && self.group_is_ancestor(group.id, child.id)
-                            && child.member_ids.contains(id)
-                            && child.member_ids.iter().all(|id| wanted.contains(id))
-                    })
-                })
-            {
-                return Err("Select every group member or enter a complete subgroup first".into());
-            }
-        }
+        let mut partial = HashSet::new();
         let mut seen = HashSet::new();
         let mut units = Vec::new();
         for group in &self.groups {
-            if group.member_ids.iter().all(|id| wanted.contains(id))
-                && !group.member_ids.iter().any(|id| seen.contains(id))
-            {
-                seen.extend(group.member_ids.iter().copied());
-                units.push(group.member_ids.clone());
+            if group.member_ids.iter().all(|id| wanted.contains(id)) {
+                if !group.member_ids.iter().any(|id| seen.contains(id)) {
+                    seen.extend(group.member_ids.iter().copied());
+                    units.push(group.member_ids.clone());
+                }
+            } else {
+                partial.extend(
+                    group
+                        .member_ids
+                        .iter()
+                        .copied()
+                        .filter(|id| wanted.contains(id)),
+                );
             }
+        }
+        // In a valid hierarchy, a complete group covering a selected leaf of
+        // a partial group can only be its descendant. Check that invariant
+        // once, rather than searching all descendants per partial group.
+        if !partial.is_empty() {
+            if !partial.is_subset(&seen) {
+                return Err("Select every group member or enter a complete subgroup first".into());
+            }
+            self.validate_group_hierarchy()?;
         }
         for id in ids {
             if seen.insert(*id) {
@@ -193,16 +212,18 @@ impl Document {
     ) -> Result<GroupId, String> {
         let location = location.into();
         let wanted: HashSet<_> = ids.iter().copied().collect();
+        let mut missing = wanted.clone();
+        for object in self.objects.iter().filter(|o| o.location == location) {
+            missing.remove(&object.id);
+            if missing.is_empty() {
+                break;
+            }
+        }
         if name.trim().is_empty()
             || ids.is_empty()
             || wanted.len() != ids.len()
             || self.location_job(location).is_none()
-            || ids.iter().any(|id| {
-                !self
-                    .objects
-                    .iter()
-                    .any(|o| o.id == *id && o.location == location)
-            })
+            || !missing.is_empty()
         {
             return Err("A group requires a name and unique artwork in one location".into());
         }
@@ -214,38 +235,15 @@ impl Document {
                 .ok_or("Group parent is missing")?;
             if group.location != location
                 || group.source.is_some()
-                || ids.iter().any(|id| !group.member_ids.contains(id))
+                || group
+                    .member_ids
+                    .iter()
+                    .filter(|id| wanted.contains(id))
+                    .count()
+                    != wanted.len()
                 || self.group_depth(parent)? >= MAX_GROUP_DEPTH
             {
                 return Err("The new group does not fit its parent".into());
-            }
-        }
-        let children: Vec<_> = self
-            .groups
-            .iter()
-            .filter(|g| g.parent_id == parent && g.member_ids.iter().any(|id| wanted.contains(id)))
-            .map(|g| g.id)
-            .collect();
-        if children.iter().any(|id| {
-            self.groups
-                .iter()
-                .find(|g| g.id == *id)
-                .unwrap()
-                .member_ids
-                .iter()
-                .any(|id| !wanted.contains(id))
-        }) {
-            return Err("Select complete groups before regrouping".into());
-        }
-        // Check the future extra level before changing any group identity.
-        for child in &children {
-            if self
-                .groups
-                .iter()
-                .filter(|g| self.group_is_ancestor(*child, g.id))
-                .any(|g| self.group_depth(g.id).unwrap_or(MAX_GROUP_DEPTH) >= MAX_GROUP_DEPTH)
-            {
-                return Err("Group hierarchy exceeds 32 levels".into());
             }
         }
         if self.groups.len() >= 10_000
@@ -261,10 +259,28 @@ impl Document {
         }
         let id = self.next_group_id;
         let next = id.checked_add(1).ok_or("Group identifier overflow")?;
-        for group in &mut self.groups {
-            if children.contains(&group.id) {
-                group.parent_id = Some(id);
+        let mut parents = HashMap::with_capacity(self.groups.len() + 1);
+        for group in &self.groups {
+            let next_parent = if group.parent_id == parent
+                && group.member_ids.iter().any(|id| wanted.contains(id))
+            {
+                if group.member_ids.iter().any(|id| !wanted.contains(id)) {
+                    return Err("Select complete groups before regrouping".into());
+                }
+                Some(id)
+            } else {
+                group.parent_id
+            };
+            if parents.insert(group.id, next_parent).is_some() {
+                return Err("Invalid group identity, name or artwork location".into());
             }
+        }
+        if parents.insert(id, parent).is_some() {
+            return Err("Invalid group identity, name or artwork location".into());
+        }
+        let depths = indexed_depths(&parents)?;
+        for group in &mut self.groups {
+            group.parent_id = parents[&group.id];
         }
         self.groups.push(Group {
             id,
@@ -275,9 +291,59 @@ impl Document {
             source: None,
         });
         self.next_group_id = next;
-        self.normalize_group_order()?;
+        self.groups.sort_by_key(|g| depths[&g.id]);
         Ok(id)
     }
+    /// Remove one level of complete, disjoint units from a validated proposal.
+    pub(crate) fn ungroup_units(
+        &mut self,
+        wanted: &HashSet<u64>,
+        scope: Option<GroupId>,
+    ) -> Result<(), String> {
+        let mut full = HashSet::new();
+        let mut removed = HashMap::new();
+        for group in &self.groups {
+            if (scope.is_none() || group.parent_id == scope)
+                && group.member_ids.iter().all(|id| wanted.contains(id))
+            {
+                full.insert(group.id);
+                // Membership is nested. A selected ancestor implies a full
+                // immediate parent in the same scope.
+                if !group.parent_id.is_some_and(|id| full.contains(&id)) {
+                    removed.insert(group.id, (group.parent_id, removed.len()));
+                }
+            }
+        }
+        if removed.is_empty() {
+            return Err("Select grouped artwork first".into());
+        }
+        if removed.len() == 1 {
+            return self.remove_group(*removed.keys().next().unwrap());
+        }
+        // Equivalent to the stable depth sort after each removal. Children
+        // promoted later follow existing peers at their new depth.
+        let mut rank = HashMap::new();
+        self.groups.retain_mut(|group| {
+            if removed.contains_key(&group.id) {
+                return false;
+            }
+            if let Some(parent) = group.parent_id {
+                if let Some(&(grandparent, ordinal)) = removed.get(&parent) {
+                    group.parent_id = grandparent;
+                    rank.insert(group.id, ordinal);
+                } else if let Some(&ordinal) = rank.get(&parent) {
+                    rank.insert(group.id, ordinal);
+                }
+            }
+            true
+        });
+        if !rank.is_empty() {
+            self.groups
+                .sort_by_key(|g| rank.get(&g.id).copied().unwrap_or_default());
+        }
+        self.normalize_group_order()
+    }
+
     pub fn remove_group(&mut self, id: GroupId) -> Result<(), String> {
         let index = self
             .groups
@@ -366,6 +432,148 @@ mod tests {
         d.validate().unwrap();
         (d, ids)
     }
+    #[test]
+    fn ungroup_multiple_branches_preserves_promoted_order_and_selection() {
+        let mut d = Document::default();
+        let ids: Vec<_> = (0..12)
+            .map(|i| d.add("Leaf", Geometry::Rectangle, [i as f64, 3.], [1., 1.]))
+            .collect();
+        let page = d.active_page;
+        let outer = d.create_group(page, "Outer", &ids).unwrap();
+        let mut affected = Vec::new();
+        for list in ids.chunks_exact(4) {
+            affected.push(
+                d.create_subgroup(page, "Branch", list, Some(outer))
+                    .unwrap(),
+            );
+        }
+        // Insert children in an order different from their parents.
+        for i in [2, 0, 1] {
+            d.create_subgroup(page, "Inner", &ids[4 * i..4 * i + 2], Some(affected[i]))
+                .unwrap();
+        }
+        d.validate().unwrap();
+        for branches in [&[0, 2][..], &[0, 1, 2], &[1, 2]] {
+            let mut selected = Vec::new();
+            let mut expected = d.clone();
+            for &i in branches {
+                selected.extend_from_slice(&ids[i * 4..(i + 1) * 4]);
+                expected.remove_group(affected[i]).unwrap();
+            }
+            selected.reverse();
+            let p = propose(&d, &selected, ArtworkCommand::UngroupIn { parent: outer }).unwrap();
+            assert_eq!(p.selection, selected);
+            assert_eq!(p.document, expected);
+            let translated =
+                propose(&d, &selected, ArtworkCommand::Translate { delta: [1., 2.] }).unwrap();
+            assert_eq!(translated.selection, selected);
+            assert_eq!(translated.document.groups, d.groups);
+        }
+        let mut bad = d.clone();
+        let last = bad.groups.last_mut().unwrap();
+        last.member_ids = vec![ids[0]];
+        assert!(bad.validate_group_hierarchy().is_err());
+        let before = d.clone();
+        assert!(d
+            .create_subgroup(page, "Partial", &ids[1..7], Some(outer))
+            .is_err());
+        assert_eq!(before, d);
+    }
+    #[test]
+    fn deepest_parent_rejects_an_extra_level_without_mutating_the_document() {
+        let mut d = Document::default();
+        let id = d.add("Leaf", Geometry::Rectangle, [0., 0.], [1., 1.]);
+        let mut parent = None;
+        for _ in 0..MAX_GROUP_DEPTH {
+            parent = Some(
+                d.create_subgroup(d.active_page, "G", &[id], parent)
+                    .unwrap(),
+            );
+        }
+        d.validate().unwrap();
+        let original = d.clone();
+        assert!(d
+            .create_subgroup(d.active_page, "Overflow", &[id], parent)
+            .is_err());
+        assert_eq!(d.next_group_id, original.next_group_id);
+        assert_eq!(d, original);
+    }
+
+    #[test]
+    fn quality884_multiple_partial_branches_require_every_selected_leaf_to_be_covered() {
+        let mut d = Document::default();
+        let mut selection = Vec::new();
+        let mut expected = Vec::new();
+        for n in 0..64 {
+            let ids: Vec<_> = (0..3)
+                .map(|i| d.add("Leaf", Geometry::Rectangle, [i as f64, n as f64], [1., 1.]))
+                .collect();
+            let root = d.create_group(d.active_page, "Root", &ids).unwrap();
+            d.create_subgroup(d.active_page, "Child", &ids[..2], Some(root))
+                .unwrap();
+            selection.extend([ids[1], ids[0]]);
+            expected.push(ids[..2].to_vec());
+        }
+        d.validate().unwrap();
+        assert_eq!(d.group_units(&selection).unwrap(), expected);
+        selection.pop();
+        assert!(d.group_units(&selection).is_err());
+    }
+
+    #[test]
+    fn units_876_only_complete_descendants_cover_a_partial_parent() {
+        let mut d = Document::default();
+        let ids: Vec<_> = (0..5)
+            .map(|x| d.add("Leaf", Geometry::Rectangle, [x as f64, 0.], [1., 1.]))
+            .collect();
+        d.create_group(d.active_page, "Left", &ids[..2]).unwrap();
+        d.create_group(d.active_page, "Right", &ids[2..4]).unwrap();
+        d.create_group(d.active_page, "Parent", &ids).unwrap();
+        d.validate().unwrap();
+        for mask in 0..32_u32 {
+            let selected: Vec<_> = ids
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| mask & (1 << i) != 0)
+                .map(|(_, id)| *id)
+                .rev()
+                .collect();
+            let count = crate::commands::arrangement_unit_count(&d, &selected);
+            match mask {
+                0 => assert_eq!(count, Ok(0)),
+                3 | 12 | 31 => assert_eq!(count, Ok(1)),
+                15 => assert_eq!(count, Ok(2)),
+                _ => assert!(count.is_err(), "mask {mask}"),
+            }
+        }
+        let mut empty = d.clone();
+        empty.groups.clear();
+        assert_eq!(
+            crate::commands::arrangement_unit_count(&empty, &[ids[1], ids[0], ids[1]]),
+            Ok(2)
+        );
+    }
+
+    #[test]
+    fn validation_876_rejects_missing_duplicate_and_foreign_members() {
+        let (d, ids) = tree();
+        d.validate().unwrap();
+        let mut duplicate = d.clone();
+        duplicate.objects[1].id = ids[0];
+        assert!(duplicate.validate().is_err());
+        let mut foreign = d.clone();
+        let second = foreign
+            .add_page(d.active_job, "Other", [90., 90.], [450., 0.])
+            .unwrap();
+        foreign.objects[0].location = ArtworkLocation::Page(second);
+        assert!(foreign.validate().is_err());
+        for invalid in [u64::MAX, ids[0]] {
+            let mut broken = d.clone();
+            broken.groups[0].member_ids.push(invalid);
+            assert!(broken.validate().is_err());
+        }
+    }
+
     #[test]
     fn nested_group_commands_keep_three_levels_unique_poses_and_one_level_ungroup() {
         let (d, ids) = tree();

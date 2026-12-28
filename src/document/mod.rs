@@ -1722,7 +1722,7 @@ impl Document {
             .map(|layer| (layer.id, &layer.program))
             .collect::<std::collections::HashMap<_, _>>();
 
-        let mut ids = HashSet::new();
+        let mut object_locations = std::collections::HashMap::new();
         let mut embedded_assets = HashSet::new();
         let mut embedded_asset_bytes = 0u64;
         for object in &self.objects {
@@ -1786,7 +1786,9 @@ impl Document {
                 }
                 object.node_model(&std::sync::atomic::AtomicBool::new(false))?;
             }
-            if !ids.insert(object.id)
+            if object_locations
+                .insert(object.id, &object.location)
+                .is_some()
                 || object.id >= self.next_id
                 || layer_jobs.get(&object.layer_id) != page_jobs.get(&object.location)
                 || !page_jobs.contains_key(&object.location)
@@ -2010,10 +2012,7 @@ impl Document {
             let mut local_members = HashSet::new();
             for member_id in &group.member_ids {
                 if !local_members.insert(*member_id)
-                    || !self
-                        .objects
-                        .iter()
-                        .any(|object| object.id == *member_id && object.location == group.location)
+                    || object_locations.get(member_id).copied() != Some(&group.location)
                 {
                     return Err("Group members must be unique artwork in the same location".into());
                 }

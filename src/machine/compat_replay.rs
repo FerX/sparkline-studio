@@ -188,6 +188,49 @@ fn replay_zip(path: &Path) -> Result<String, String> {
 }
 
 #[test]
+fn quality883_independent_stored_trace_requires_every_block() {
+    use std::{fmt::Write as _, io::Write as _};
+    let mut blocks = Vec::new();
+    for stage in fixture("1.1h").stages {
+        for (dir, data, width) in [("tx", stage.query, 1), ("rx", stage.reply, 3)] {
+            for part in data.as_bytes().chunks(width) {
+                let mut hex = String::new();
+                for byte in part {
+                    write!(hex, "{byte:02x}").unwrap();
+                }
+                blocks.push((blocks.len(), dir, hex));
+            }
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    for dropped in [0, 1] {
+        let json = serde_json::json!({"diagnostics": {
+            "schema": 2, "expected": "auto",
+            "trace": {"dropped": dropped, "blocks": blocks}
+        }});
+        let file = dir.path().join(format!("stored-{dropped}.zip"));
+        let mut archive = zip::ZipWriter::new(std::fs::File::create(&file).unwrap());
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        archive
+            .start_file("connection-report.json", options)
+            .unwrap();
+        archive
+            .write_all(&serde_json::to_vec(&json).unwrap())
+            .unwrap();
+        archive.finish().unwrap();
+        if dropped == 0 {
+            assert_eq!(replay_zip(&file).unwrap(), "parsed:recognized");
+        } else {
+            assert_eq!(
+                replay_zip(&file).unwrap_err(),
+                "unsupported or truncated trace"
+            );
+        }
+    }
+}
+
+#[test]
 #[ignore = "Set SPARKLINE_REPLAY_ZIP to a reviewed local connection report"]
 fn compat830_local_report() {
     let path = std::env::var_os("SPARKLINE_REPLAY_ZIP").expect("missing local ZIP path");

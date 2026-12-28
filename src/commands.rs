@@ -28,7 +28,7 @@ pub mod svg;
 pub mod symbols;
 pub mod text;
 pub mod text_path;
-use crate::document::{Document, Geometry, Object, Op};
+use crate::document::{Document, Geometry, GroupId, Object, Op};
 use crate::placement::{AffinePlacement, MirrorAxis};
 pub use arrangement::ArrangementReference;
 use kurbo::{BezPath, PathEl, Rect, Shape};
@@ -205,7 +205,7 @@ pub fn propose(
     ids: &[u64],
     command: ArtworkCommand,
 ) -> Result<Proposal, String> {
-    propose_inner(source, ids, command, None)
+    propose_in_scope(source, ids, command, None, None)
 }
 
 /// Prepare a document proposal that cooperatively stops when `cancel` is set.
@@ -217,13 +217,16 @@ pub fn propose_cancellable(
     command: ArtworkCommand,
     cancel: &AtomicBool,
 ) -> Result<Proposal, String> {
-    propose_inner(source, ids, command, Some(cancel))
+    propose_in_scope(source, ids, command, None, Some(cancel))
 }
 
-fn propose_inner(
+/// Only arrangement uses an explicit editing scope. Other commands keep their
+/// own validation, including GroupIn and UngroupIn.
+pub(crate) fn propose_in_scope(
     source: &Document,
     ids: &[u64],
     command: ArtworkCommand,
+    scope: Option<GroupId>,
     cancel: Option<&AtomicBool>,
 ) -> Result<Proposal, String> {
     check_cancelled(cancel)?;
@@ -311,7 +314,7 @@ fn propose_inner(
             | ArtworkCommand::MatchSize { .. }
     );
     let mut units = if arranging {
-        arrangement_units(source, ids, cancel)?
+        arrangement_units(source, ids, &wanted, scope, cancel)?
     } else {
         Vec::new()
     };
@@ -359,27 +362,7 @@ fn propose_inner(
                 ArtworkCommand::UngroupIn { parent } => Some(parent),
                 _ => None,
             };
-            let affected: Vec<_> = source
-                .groups
-                .iter()
-                .filter(|group| {
-                    group.member_ids.iter().all(|id| wanted.contains(id))
-                        && (scope.is_none() || group.parent_id == scope)
-                        && !source.groups.iter().any(|ancestor| {
-                            ancestor.id != group.id
-                                && (scope.is_none() || ancestor.parent_id == scope)
-                                && source.group_is_ancestor(ancestor.id, group.id)
-                                && ancestor.member_ids.iter().all(|id| wanted.contains(id))
-                        })
-                })
-                .map(|group| group.id)
-                .collect();
-            if affected.is_empty() {
-                return Err("Select grouped artwork first".into());
-            }
-            for id in affected {
-                draft.remove_group(id)?;
-            }
+            draft.ungroup_units(&wanted, scope)?;
         }
         ArtworkCommand::Delete => {
             // None of the removed IDs can survive in the resulting selection.
@@ -596,6 +579,7 @@ fn propose_inner(
                 &units,
                 bounds,
                 arrangement::AlignmentRequest {
+                    scope,
                     axis,
                     alignment,
                     reference,
@@ -708,7 +692,16 @@ fn propose_inner(
     }
     draft.validate()?;
     check_cancelled(cancel)?;
-    result_ids.retain(|id| draft.objects.iter().any(|o| o.id == *id));
+    // Arrangement only changes placements. Every input ID was verified above.
+    if !arranging && !result_ids.is_empty() {
+        if result_ids.len() <= 4 {
+            result_ids.retain(|id| draft.objects.iter().any(|o| o.id == *id));
+        } else {
+            // Retain in request order, including the primary selection.
+            let surviving: HashSet<_> = draft.objects.iter().map(|o| o.id).collect();
+            result_ids.retain(|id| surviving.contains(id));
+        }
+    }
     Ok(Proposal {
         document: draft,
         selection: result_ids,
@@ -878,19 +871,47 @@ struct ArrangementUnit {
 
 /// Count the outermost complete selected subtrees and ungrouped objects.
 pub fn arrangement_unit_count(source: &Document, ids: &[u64]) -> Result<usize, String> {
+    if source.groups.is_empty() {
+        return Ok(ids.iter().copied().collect::<HashSet<_>>().len());
+    }
     source.group_units(ids).map(|units| units.len())
+}
+
+pub(crate) fn arrangement_unit_count_in(
+    source: &Document,
+    ids: &[u64],
+    scope: Option<GroupId>,
+) -> Result<usize, String> {
+    let Some(parent) = scope else {
+        return arrangement_unit_count(source, ids);
+    };
+    let group = source
+        .groups
+        .iter()
+        .find(|g| g.id == parent && g.source.is_none())
+        .ok_or("The edited group is no longer available")?;
+    let members: HashSet<_> = group.member_ids.iter().copied().collect();
+    if ids.iter().any(|id| !members.contains(id)) {
+        return Err("Selection is outside the edited group".into());
+    }
+    source.regroup_unit_count_in(ids, scope)
 }
 fn arrangement_units(
     source: &Document,
     ids: &[u64],
+    wanted: &HashSet<u64>,
+    scope: Option<GroupId>,
     cancel: Option<&AtomicBool>,
 ) -> Result<Vec<ArrangementUnit>, String> {
-    arrangement_unit_count(source, ids)?;
+    if scope.is_some() || !source.groups.is_empty() {
+        arrangement_unit_count_in(source, ids, scope)?;
+    }
     let grouped: HashMap<_, _> = source
         .groups
         .iter()
         .rev()
-        .filter(|group| group.member_ids.iter().all(|id| ids.contains(id)))
+        .filter(|group| scope.is_none() || group.parent_id == scope)
+        .filter(|group| group.member_ids.iter().all(|id| wanted.contains(id)))
         .flat_map(|group| group.member_ids.iter().map(move |id| (*id, group)))
         .collect();
     let objects: HashMap<_, _> = source

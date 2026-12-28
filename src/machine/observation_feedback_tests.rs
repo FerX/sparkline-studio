@@ -106,7 +106,9 @@ fn feedback804_notices_preserve_every_fact_and_query_in_all_dialects() {
                         let context = format!("{fw}/{name} {change:?} {r}/{w} {eol:?}");
                         assert_eq!(s.failure(), None, "{context}");
                         assert_eq!(tx, expected_tx, "{context}");
-                        assert_eq!(s.finish(7, 42).unwrap(), expected, "{context}");
+                        let mut wire_expected = expected.clone();
+                        wire_expected.double_crlf = eol == "\r\r\n";
+                        assert_eq!(s.finish(7, 42).unwrap(), wire_expected, "{context}");
                         cases += 1;
                     }
                 }

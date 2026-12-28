@@ -85,6 +85,19 @@ fn page_header_band(page: Rect, frames: &[(u64, Rect)], zoom: f32) -> Option<Rec
     })
 }
 
+// Reject tiny and off-screen headers before checking overlaps with every page.
+// Keep all frames as obstacles, including pages just outside the viewport.
+fn visible_page_header(page: Rect, frames: &[(u64, Rect)], zoom: f32, clip: Rect) -> Option<Rect> {
+    let area = Rect::from_min_max(
+        Pos2::new(page.left(), page.top() - 1. - 30.),
+        Pos2::new(page.right(), page.top() - 1.),
+    );
+    if page.width() < 48. || !area.intersects(clip) {
+        return None;
+    }
+    page_header_band(page, frames, zoom).filter(|band| band.intersects(clip))
+}
+
 fn page_header_action_rects(band: Rect) -> [Rect; 2] {
     let size = band.height();
     let settings = Rect::from_min_size(
@@ -204,7 +217,10 @@ const MARQUEE_DRAG_THRESHOLD: f32 = 4.0;
 struct MarqueeState {
     start: Pos2,
     current: Pos2,
-    base: BTreeSet<u64>,
+    // egui clones temporary state on each read, including every pointer move.
+    base: Arc<BTreeSet<u64>>,
+    primary: Option<u64>,
+    scope: Option<crate::document::GroupId>,
     additive: bool,
     revision: u64,
     page_id: crate::document::PageId,
@@ -686,7 +702,12 @@ impl Studio {
         let Some(mut marquee) = take_marquee_state(ctx) else {
             return false;
         };
+        // Selection changes and group navigation need not change the document
+        // revision. A stale release must not replace the new selection.
         if !canvas_owns_pointer
+            || marquee.primary != self.selected
+            || marquee.scope != self.current_group_scope()
+            || marquee.base.as_ref() != &self.selection
             || !marquee_context_is_current(
                 &marquee,
                 self.revision,
@@ -1111,8 +1132,8 @@ impl Studio {
                 for frame in workspace.frames() {
                     if self.page_focus.active { break; }
                     let page_rect = screen_rect(frame.rect(), rect, self.offset, self.zoom);
-                    let Some(band) = page_header_band(page_rect, &workspace_frames, self.zoom)
-                        .filter(|band| band.intersects(rect) && page_header_has_actions(*band)) else { continue; };
+                    let Some(band) = visible_page_header(page_rect, &workspace_frames, self.zoom, rect)
+                        .filter(|band| page_header_has_actions(*band)) else { continue; };
                     let [fit, settings] = page_header_action_rects(band);
                     let page_name = self.doc.pages.iter().find(|page| page.id == frame.id)
                         .map_or("Page", |page| page.name.as_str());
@@ -1482,7 +1503,9 @@ impl Studio {
                                             MarqueeState {
                                                 start: pos,
                                                 current: pos,
-                                                base: self.selection.clone(),
+                                                base: Arc::new(self.selection.clone()),
+                                                primary: self.selected,
+                                                scope: self.current_group_scope(),
                                                 additive: modifiers.shift,
                                                 revision: self.revision,
                                                 page_id: self.doc.active_page,
@@ -2669,6 +2692,29 @@ mod tests {
         let after = (pointer - canvas.min - next_offset) / next_zoom;
         assert!((before.x - after.x).abs() < 1e-4);
         assert!((before.y - after.y).abs() < 1e-4);
+    }
+
+    #[test]
+    fn visible_headers_879_match_full_search_at_viewport_and_overlap_edges() {
+        let clip = Rect::from_min_size(Pos2::ZERO, Vec2::splat(100.));
+        for x in [-51., -48., 0., 100., 101.] {
+            for y in [-1., 1., 16., 21., 101., 131., 132.] {
+                for w in [47., 48., 91.] {
+                    let page = Rect::from_min_size(Pos2::new(x, y), Vec2::new(w, 70.));
+                    for gap in [-2., 0., 17., 18., 20., 23., 58.] {
+                        let other = page.translate(Vec2::new(-4., -70. - gap));
+                        let frames = [(1, page), (2, other)];
+                        for zoom in [0.2, 1., 3.] {
+                            assert_eq!(
+                                visible_page_header(page, &frames, zoom, clip),
+                                page_header_band(page, &frames, zoom)
+                                    .filter(|b| b.intersects(clip))
+                            );
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]
@@ -4273,7 +4319,9 @@ mod empty_selection_marquee_input_tests {
                 MarqueeState {
                     start,
                     current: start,
-                    base: BTreeSet::new(),
+                    base: Arc::new(BTreeSet::new()),
+                    primary: app.selected,
+                    scope,
                     additive: false,
                     revision: app.revision,
                     page_id: app.doc.active_page,
@@ -4284,6 +4332,74 @@ mod empty_selection_marquee_input_tests {
         }
         assert_eq!(app.doc, original);
         assert!(app.history.undo.is_empty());
+    }
+
+    fn held_marquee_878() -> (Studio, egui::Context, Rect, Pos2) {
+        let ctx = egui::Context::default();
+        let mut app = Studio::initialize(&ctx, false, None);
+        app.doc
+            .add("Inside", Geometry::Rectangle, [20., 20.], [10., 10.]);
+        let outside = app
+            .doc
+            .add("Outside", Geometry::Rectangle, [140., 80.], [10., 10.]);
+        app.select_single(Some(outside));
+        app.fit = false;
+        app.snap = false;
+        app.zoom = 1.;
+        app.offset = Vec2::ZERO;
+        let input = |events| egui::RawInput {
+            focused: true,
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(800., 600.))),
+            events,
+            ..Default::default()
+        };
+        let _ = ctx.run(input(vec![]), |ctx| app.canvas(ctx));
+        let rect = app.view_zoom_rect.unwrap();
+        let start = app.screen([10., 10.], rect);
+        let end = app.screen([60., 60.], rect);
+        let _ = ctx.run(
+            input(vec![
+                egui::Event::PointerMoved(start),
+                egui::Event::PointerButton {
+                    pos: start,
+                    button: PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ]),
+            |ctx| app.canvas(ctx),
+        );
+        assert!(marquee_state(&ctx).is_some());
+        (app, ctx, rect, end)
+    }
+
+    #[test]
+    fn marquee_878_preserves_a_new_selection_before_release() {
+        let (mut app, ctx, rect, end) = held_marquee_878();
+        let before = app.doc.clone();
+        let revision = app.revision;
+        assert!(app.dispatch_menu(&ctx, crate::native_menu::Action::SelectAll));
+        let selected = app.selected_ids();
+        assert_eq!(selected.len(), 2);
+        assert!(app.finish_marquee(&ctx, rect, end, true));
+        assert!(marquee_state(&ctx).is_none());
+        assert_eq!(app.selected_ids(), selected);
+        assert_eq!(app.revision, revision);
+        assert_eq!(app.doc, before);
+        assert!(app.history.undo.is_empty() && app.history.redo.is_empty());
+    }
+
+    #[test]
+    fn marquee_878_pointer_updates_share_the_original_selection() {
+        let (mut app, ctx, rect, end) = held_marquee_878();
+        let a = marquee_state(&ctx).unwrap();
+        let b = marquee_state(&ctx).unwrap();
+        assert!(std::ptr::eq(
+            a.base.first().unwrap(),
+            b.base.first().unwrap()
+        ));
+        assert!(app.finish_marquee(&ctx, rect, end, true));
+        assert_eq!(app.selected_ids(), vec![app.doc.objects[0].id]);
     }
 
     #[test]

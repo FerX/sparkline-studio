@@ -98,24 +98,29 @@ pub fn schema() -> serde_json::Value {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn absolute(name: &str) -> String {
+        std::env::temp_dir().join(name).to_str().unwrap().to_owned()
+    }
+
     #[test]
     fn protocol_rejects_implicit_paths_and_overwrite_and_loads_lazily() {
-        for path in ["relative.spark", "", "/", "/tmp/a\0b"] {
+        for path in ["relative.spark", "", "/", &absolute("a\0b")] {
             assert!(Request::OpenProject { path: path.into() }
                 .validate()
                 .is_err());
         }
         assert!(Request::OpenProject {
-            path: "/tmp/explicit.spark".into()
+            path: absolute("explicit.spark")
         }
         .validate()
         .is_ok());
         assert!(serde_json::from_value::<Request>(
-            json!({"kind":"save_project","path":"/tmp/x.spark"})
+            json!({"kind":"save_project","path":absolute("x.spark")})
         )
         .is_err());
         assert!(serde_json::from_value::<Request>(
-            json!({"kind":"open_project","path":"/tmp/x.spark","run":true})
+            json!({"kind":"open_project","path":absolute("x.spark"),"run":true})
         )
         .is_err());
         assert!(super::super::chat_context::SchemaScope::default()
@@ -128,67 +133,65 @@ mod tests {
     }
     #[test]
     fn admission_distinguishes_sentence_punctuation_from_filename_suffixes() {
+        let path = absolute("drawing.svg");
         let request = Request::ExportSvg {
-            path: "/tmp/drawing.svg".into(),
+            path: path.clone(),
             overwrite: false,
         };
         for punctuation in [",", ";", ":", ".", "!", "?"] {
             for ending in ["", " continue", "\nContinue"] {
-                let prompt = format!("Export /tmp/drawing.svg{punctuation}{ending}");
+                let prompt = format!("Export {path}{punctuation}{ending}");
                 assert!(request.admit(&prompt, &[], None).is_ok(), "{prompt}");
             }
         }
         for suffix in [
             ",backup", ";backup", ":backup", ".backup", "!backup", "?backup", "/nested", "-other",
         ] {
-            let prompt = format!("Export /tmp/drawing.svg{suffix}");
+            let prompt = format!("Export {path}{suffix}");
             assert!(request.admit(&prompt, &[], None).is_err(), "{prompt}");
         }
         assert!(request
-            .admit("Export prefix/tmp/drawing.svg, please", &[], None)
+            .admit(&format!("Export prefix{path}, please"), &[], None)
             .is_err());
         let assistant = super::super::chat::ChatMessage {
             role: super::super::chat::ChatRole::Assistant,
-            text: "Export /tmp/drawing.svg, please".into(),
+            text: format!("Export {path}, please"),
         };
         assert!(request.admit("Export now", &[assistant], None).is_err());
         let comma_filename = Request::ExportSvg {
-            path: "/tmp/drawing.svg,backup".into(),
+            path: format!("{path},backup"),
             overwrite: false,
         };
         assert!(comma_filename
-            .admit("Export /tmp/drawing.svg,backup, please", &[], None)
+            .admit(&format!("Export {path},backup, please"), &[], None)
             .is_ok());
     }
 
     #[test]
     fn admission_accepts_only_operator_paths_or_current_native_source() {
+        let path = absolute("drawing.spark");
         let request = Request::SaveProject {
-            path: "/tmp/drawing.spark".into(),
+            path: path.clone(),
             overwrite: true,
         };
-        assert!(request.admit("Save /tmp/drawing.spark", &[], None).is_ok());
+        assert!(request.admit(&format!("Save {path}"), &[], None).is_ok());
         assert!(request
-            .admit("Save /tmp/drawing.spark-extra", &[], None)
+            .admit(&format!("Save {path}-extra"), &[], None)
             .is_err());
         assert!(request
             .admit(
                 "Save now",
                 &[super::super::chat::ChatMessage {
                     role: super::super::chat::ChatRole::Assistant,
-                    text: "/tmp/drawing.spark".into(),
+                    text: path.clone(),
                 }],
                 None
             )
             .is_err());
         assert!(request
-            .admit("Save now", &[], Some(Path::new("/tmp/drawing.spark")))
+            .admit("Save now", &[], Some(Path::new(&path)))
             .is_ok());
-        let open = Request::OpenProject {
-            path: "/tmp/drawing.spark".into(),
-        };
-        assert!(open
-            .admit("Open it", &[], Some(Path::new("/tmp/drawing.spark")))
-            .is_err());
+        let open = Request::OpenProject { path: path.clone() };
+        assert!(open.admit("Open it", &[], Some(Path::new(&path))).is_err());
     }
 }

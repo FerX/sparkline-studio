@@ -407,13 +407,22 @@ fn build_display_images_reported(
             )?);
         }
     }
+    if cancel.load(Ordering::Acquire) {
+        return Err("Cancelled".into());
+    }
     let mut flat_travel = flat.clone();
     let mut power_travel = power.clone();
     for (i, on) in mask.into_iter().enumerate() {
+        if i % 32768 == 0 && cancel.load(Ordering::Acquire) {
+            return Err("Cancelled".into());
+        }
         if on && plan.thumbnail[i * 4] == 255 {
             flat_travel[i * 4..i * 4 + 4].copy_from_slice(&travel);
             power_travel[i * 4..i * 4 + 4].copy_from_slice(&travel)
         }
+    }
+    if cancel.load(Ordering::Acquire) {
+        return Err("Cancelled".into());
     }
     Ok(DisplayImages {
         flat: Arc::new(flat),
@@ -497,6 +506,30 @@ impl Bounds {
 mod tests {
     use super::*;
     use std::sync::atomic::Ordering;
+
+    #[test]
+    fn quality881_cancel_after_last_travel_update_stops_before_overlay() {
+        let cancel = AtomicBool::new(false);
+        let mut doc = Document::default();
+        doc.add(
+            "Rectangle",
+            crate::document::Geometry::Rectangle,
+            [10., 10.],
+            [20., 20.],
+        );
+        let plan = processing::prepare(&doc, &cancel, |_, _| {}).unwrap();
+        let before = plan.data.clone();
+        let result = build_display_images_reported(&plan, &cancel, &mut |snapshot| {
+            if snapshot.phase == ProgressPhase::BuildingDisplayTravel
+                && snapshot.total == Some(snapshot.completed)
+            {
+                cancel.store(true, Ordering::Release);
+            }
+        });
+        assert!(cancel.load(Ordering::Acquire));
+        assert_eq!(result.err().as_deref(), Some("Cancelled"));
+        assert_eq!(plan.data, before);
+    }
 
     #[test]
     fn quality870_crop_includes_unpainted_extrema() {

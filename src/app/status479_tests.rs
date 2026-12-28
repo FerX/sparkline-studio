@@ -263,3 +263,85 @@ fn footer_notice_details_stays_reachable_after_wrapping_479() {
     assert_eq!(app.doc, before);
     assert!(app.history.undo.is_empty());
 }
+
+#[test]
+fn group_navigation_preserves_compact_footer_and_wrapped_notices_877() {
+    for locale in [
+        localization::UiLocale::Italian,
+        localization::UiLocale::English,
+    ] {
+        let (mut app, ctx) = footer_fixture_479(locale);
+        app.tool = Tool::Select;
+        app.notice = "Ready".into();
+        app.doc.pages[0].size = [320., 320.];
+        let a = app.doc.add("A", Geometry::Rectangle, [10., 10.], [8., 8.]);
+        let b = app.doc.add("B", Geometry::Rectangle, [20., 10.], [8., 8.]);
+        let group = app
+            .doc
+            .create_group(app.doc.active_page, "Group", &[b, a])
+            .unwrap();
+        let before = app.doc.clone();
+        let footer = || {
+            ctx.data_mut(|d| d.get_temp::<Rect>(egui::Id::new("workspace-status-rect479")))
+                .unwrap()
+        };
+        app.select_single(None);
+        footer_frame_479(&mut app, &ctx, 1536.);
+        app.fit = true;
+        footer_frame_479(&mut app, &ctx, 1536.);
+        let baseline = footer();
+        assert!((baseline.height() - 32.).abs() < 0.1);
+        let camera = (
+            app.zoom,
+            app.offset,
+            app.view_zoom_rect,
+            app.view_zoom_reference,
+        );
+        app.select_hit(Some(a), false);
+        for (scope, key) in [(None, "groups.enter"), (Some(group), "groups.exit")] {
+            app.group_scope = scope;
+            if scope.is_some() {
+                app.select_single(None);
+            }
+            let output = footer_frame_479(&mut app, &ctx, 1536.);
+            let label = localization::text(&ctx, key);
+            let button = output
+                .shapes
+                .iter()
+                .find_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.text() == label => Some(t),
+                    _ => None,
+                })
+                .expect("group navigation is visible");
+            assert!(footer().contains_rect(button.galley.rect.translate(button.pos.to_vec2())));
+            assert_eq!(footer(), baseline, "{locale:?} {key}");
+            assert_eq!(
+                (
+                    app.zoom,
+                    app.offset,
+                    app.view_zoom_rect,
+                    app.view_zoom_reference
+                ),
+                camera
+            );
+        }
+        app.notice = "Keep the complete status message visible. ".repeat(6);
+        let output = footer_frame_479(&mut app, &ctx, 1536.);
+        let wrapped = output
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text().contains("Keep the complete") => Some(t),
+                _ => None,
+            })
+            .expect("the long notice is painted");
+        assert!(footer().height() > baseline.height());
+        assert!(!wrapped.galley.elided);
+        assert!(footer().contains_rect(wrapped.galley.rect.translate(wrapped.pos.to_vec2())));
+        app.notice = "Ready".into();
+        footer_frame_479(&mut app, &ctx, 1536.);
+        assert_eq!(footer(), baseline);
+        assert_eq!(app.doc, before);
+        assert!(app.history.undo.is_empty() && app.history.redo.is_empty());
+    }
+}

@@ -731,6 +731,70 @@ fn unrecognized_global_placement_is_refused_but_known_metadata_is_preserved() {
     assert_eq!(p.compatibility.totals[&IssueKind::MetadataPreserved], 4);
 }
 
+fn quality883_rectangle_roundtrip(with_settings: bool) {
+    let settings = if with_settings {
+        "<CutSetting type='Cut'><index Value='0'/><name Value='LAB'/><speed Value='10'/><maxPower Value='40'/><numPasses Value='2'/></CutSetting>"
+    } else {
+        ""
+    };
+    let p = parse(&source(&format!(
+        "{settings}<Shape Type='Rect' CutIndex='0' W='8' H='4'><XForm>1 0 0 1 24 30</XForm></Shape>"
+    )));
+    assert_eq!(p.artwork.len(), 1);
+    assert!(p.groups.is_empty());
+    assert_eq!(p.layers.len(), usize::from(with_settings));
+    let mut expected = std::collections::BTreeMap::from([
+        (IssueKind::LaserSettingsNotApplied, 1),
+        (IssueKind::ExtentRelativePlacement, 1),
+    ]);
+    if !with_settings {
+        expected.insert(IssueKind::UnsupportedContent, 1);
+    }
+    assert_eq!(p.compatibility.totals, expected);
+    let cancel = AtomicBool::new(false);
+    let prepared = proposal::from_project(p, "fixture.lbrn2", &cancel).unwrap();
+    assert!(prepared.partial);
+    let doc = prepared.document;
+    assert_eq!(doc.objects.len(), 1);
+    let object = &doc.objects[0];
+    assert_ne!(
+        object.processing_policy,
+        crate::document::ArtworkProcessingPolicy::ReferenceOnly
+    );
+    let b = object.bounds();
+    assert_eq!([b.x0, b.y0, b.x1, b.y1], [0., 0., 8., 4.]);
+    assert_eq!(object.processing_assigned, with_settings);
+    assert_eq!(doc.layers.len(), 1 + usize::from(with_settings));
+    if with_settings {
+        let layer = doc.layer(object.layer_id).unwrap();
+        assert_eq!(layer.palette_label(), "00");
+        assert!(layer.enabled);
+        assert_eq!(
+            (layer.speed_mm_min, layer.power_percent, layer.passes),
+            (600., 40., 2)
+        );
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("rectangle.spark");
+    crate::project_storage::save(&doc, &file, None, &cancel).unwrap();
+    assert_eq!(
+        crate::project_storage::load(&file, &cancel)
+            .unwrap()
+            .document,
+        doc
+    );
+}
+
+#[test]
+fn quality883_lbrn_rectangle_keeps_explicit_cut_settings() {
+    quality883_rectangle_roundtrip(true);
+}
+
+#[test]
+fn quality883_lbrn_rectangle_without_settings_remains_unassigned() {
+    quality883_rectangle_roundtrip(false);
+}
+
 #[test]
 #[ignore = "Optional read-only probe of a specifically supplied local native fixture"]
 fn local_native_file_probe() {

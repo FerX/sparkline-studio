@@ -480,7 +480,16 @@ fn review_summary(ui: &mut egui::Ui, review: &ReviewedGcode, profile: &ImportPro
 
 fn show_review_error(ui: &mut egui::Ui, error: &str) {
     let key = review_error_key(error).unwrap_or("gcode_review.review_failed");
-    ui.colored_label(ui.visuals().error_fg_color, tr(ui.ctx(), key));
+    let reason = tr(ui.ctx(), key);
+    let summary = match numbered_review_error(error) {
+        Some((line, _)) => text_with(
+            ui.ctx(),
+            "gcode_review.at_line",
+            &[("line", line.into()), ("reason", reason)],
+        ),
+        None => reason,
+    };
+    ui.colored_label(ui.visuals().error_fg_color, summary);
     egui::CollapsingHeader::new(tr(ui.ctx(), "generator.details"))
         .id_salt("gcode-review-error-details")
         .show(ui, |ui| {
@@ -505,10 +514,17 @@ fn review_layout(viewport: Vec2, has_review: bool) -> (f32, f32) {
     )
 }
 
+fn numbered_review_error(error: &str) -> Option<(&str, &str)> {
+    let (line, reason) = error.strip_prefix("Line ")?.split_once(": ")?;
+    (!line.is_empty() && line.bytes().all(|n| n.is_ascii_digit())).then_some((line, reason))
+}
+
 fn review_error_key(error: &str) -> Option<&'static str> {
-    match error {
-        _ if error.ends_with(gcode_import::AMBIGUOUS_ARC) => Some("gcode_review.ambiguous_arc"),
-        _ if error.ends_with(gcode_import::UNKNOWN_START) => Some("gcode_review.unknown_start"),
+    match numbered_review_error(error).map_or(error, |(_, reason)| reason) {
+        gcode_import::AMBIGUOUS_ARC => Some("gcode_review.ambiguous_arc"),
+        gcode_import::UNKNOWN_START => Some("gcode_review.unknown_start"),
+        gcode_import::MOTION_BOUNDS => Some("gcode_review.outside_workspace"),
+        gcode_import::NOMINAL_BOUNDS => Some("gcode_review.nominal_bounds"),
         "G-code review worker stopped unexpectedly" => Some("gcode_review.worker_stopped"),
         "Choose a nonempty regular G-code file no larger than 16 MiB" => {
             Some("gcode_review.choose_file")
@@ -889,6 +905,22 @@ mod tests {
     }
 
     #[test]
+    fn review_localizes_machine_limits_without_guessing_other_errors() {
+        assert_eq!(
+            review_error_key("Processing geometry exceeds nominal device dimensions"),
+            Some("gcode_review.nominal_bounds")
+        );
+        assert_eq!(
+            review_error_key("Line 42: Motion exceeds the device workspace"),
+            Some("gcode_review.outside_workspace")
+        );
+        assert_eq!(
+            review_error_key("Other: Motion exceeds the device workspace"),
+            None
+        );
+    }
+
+    #[test]
     fn unknown_inline_failure_renders_bilingual_summary_and_exact_details() {
         let detail = "Parser line 42: unsupported private-user-token";
         assert!(review_error_key(detail).is_none());
@@ -896,14 +928,33 @@ mod tests {
             review_error_key("G-code review worker stopped unexpectedly"),
             Some("gcode_review.worker_stopped")
         );
-        for (locale, expected) in [
+        use super::super::localization::UiLocale::{English, Italian};
+        for (locale, detail, expected) in [
+            (English, detail, "The G-code program could not be reviewed"),
             (
-                super::super::localization::UiLocale::English,
-                "The G-code program could not be reviewed",
+                Italian,
+                detail,
+                "Impossibile verificare il programma G-code",
             ),
             (
-                super::super::localization::UiLocale::Italian,
-                "Impossibile verificare il programma G-code",
+                English,
+                "Line 42: Motion exceeds the device workspace",
+                "Line 42 — A movement goes outside the machine work area.",
+            ),
+            (
+                Italian,
+                "Line 42: Motion exceeds the device workspace",
+                "Riga 42 — Un movimento esce dall’area di lavoro della macchina.",
+            ),
+            (
+                English,
+                "Processing geometry exceeds nominal device dimensions",
+                "The job exceeds the nominal machine dimensions.",
+            ),
+            (
+                Italian,
+                "Processing geometry exceeds nominal device dimensions",
+                "La lavorazione supera le dimensioni nominali della macchina.",
             ),
         ] {
             let context = egui::Context::default();

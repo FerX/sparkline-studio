@@ -223,6 +223,7 @@ pub struct ControllerObservation {
     pub coordinate_basis: CoordinateBasisObservation,
     pub controller_state: ObservedControllerState,
     pub completed_at_ms: u64,
+    pub(super) double_crlf: bool,
     pub(super) cv50_g54_status: Option<Box<str>>,
 }
 
@@ -604,8 +605,44 @@ enum OffsetRetry {
     Used,
 }
 
+// Learn wire framing from consecutive solicited acknowledgements only.
+// A single extra CR may be the first byte of a restart, not a terminator.
+#[derive(Clone, Debug, Default)]
+struct AckEndings {
+    crs: u8,
+    doubled: u8,
+    mixed: bool,
+}
+
+impl AckEndings {
+    fn feed(&mut self, byte: u8, record: &[u8]) {
+        if self.crs > 0 {
+            match (self.crs, byte) {
+                (1, b'\r') => {
+                    self.crs = 2;
+                    return;
+                }
+                (2, b'\n') => self.doubled = self.doubled.saturating_add(1),
+                _ => self.mixed = true,
+            }
+            self.crs = 0;
+        } else if record == b"ok" && matches!(byte, b'\r' | b'\n') {
+            if byte == b'\r' {
+                self.crs = 1;
+            } else {
+                self.mixed = true;
+            }
+        }
+    }
+
+    fn double_crlf(&self) -> bool {
+        self.doubled >= 2 && !self.mixed && self.crs == 0
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct ObservationSession {
+    ack_endings: AckEndings,
     pub(super) guided_read: Option<(String, String)>,
     machine_notice: bool,
     vendor_notice: Option<String>,
@@ -719,6 +756,7 @@ impl PoweredObservationSession {
 impl ObservationSession {
     pub(crate) fn initial() -> Self {
         Self {
+            ack_endings: AckEndings::default(),
             guided_read: None,
             vendor_notice: None,
             machine_notice: false,
@@ -982,6 +1020,7 @@ impl ObservationSession {
             return;
         }
         for (index, &byte) in bytes.iter().enumerate() {
+            self.ack_endings.feed(byte, &self.receive);
             if let Some(cursor) = &self.diagnostic_cursor {
                 cursor.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             }
@@ -1891,6 +1930,7 @@ impl ObservationSession {
                 }
             },
             completed_at_ms,
+            double_crlf: self.ack_endings.double_crlf(),
             cv50_g54_status: self.cv50_g54_status,
         };
         if self

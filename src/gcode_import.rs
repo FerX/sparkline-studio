@@ -258,6 +258,8 @@ pub(crate) fn review_bytes_from(
 
 pub(crate) use crate::grbl_syntax::motion::AMBIGUOUS_ARC;
 
+pub(crate) const NOMINAL_BOUNDS: &str = "Processing geometry exceeds nominal device dimensions";
+pub(crate) const MOTION_BOUNDS: &str = "Motion exceeds the device workspace";
 pub(crate) const UNKNOWN_START: &str =
     "Set absolute X and Y with power off before relative motion, arcs or laser use";
 
@@ -443,7 +445,7 @@ impl<'a> Interpreter<'a> {
                 || point[0] > self.profile.workspace_mm[0] + 1e-9
                 || point[1] > self.profile.workspace_mm[1] + 1e-9)
         {
-            return Err("Motion exceeds the device workspace".into());
+            return Err(MOTION_BOUNDS.into());
         }
         extend_bounds(&mut self.motion_bounds, point);
         Ok(())
@@ -476,7 +478,7 @@ impl<'a> Interpreter<'a> {
             && (geometry_bounds[2] - geometry_bounds[0] > profile.workspace_mm[0] + 1e-9
                 || geometry_bounds[3] - geometry_bounds[1] > profile.workspace_mm[1] + 1e-9)
         {
-            return Err("Processing geometry exceeds nominal device dimensions".into());
+            return Err(NOMINAL_BOUNDS.into());
         }
         let accepted_source = blocks
             .iter()

@@ -2847,9 +2847,19 @@ fn low_power_runtime_stop_after_m4_resets_once_and_never_replays() {
         thread::sleep(Duration::from_millis(3));
     }
     runtime.stop().unwrap();
-    for _ in 0..1_000 {
+    // The stalled transport also prevents the post-reset build query.
+    // Allow its full timeout plus scheduling margin on fast hosts.
+    let deadline = std::time::Instant::now() + Duration::from_secs(7);
+    while std::time::Instant::now() < deadline {
         let status = runtime.poll().clone();
         if status.state == RuntimeState::Uncertain {
+            assert!(
+                status
+                    .message
+                    .contains("Stop recovery could not verify the controller"),
+                "{}",
+                status.message
+            );
             let written = transcript.lock().unwrap();
             assert_eq!(written.iter().filter(|byte| **byte == 0x18).count(), 1);
             assert_eq!(
@@ -2863,7 +2873,10 @@ fn low_power_runtime_stop_after_m4_resets_once_and_never_replays() {
         }
         thread::sleep(Duration::from_millis(3));
     }
-    panic!("powered Stop did not end Uncertain");
+    panic!(
+        "powered Stop did not end Uncertain: {}",
+        runtime.status().message
+    );
 }
 
 #[test]
@@ -3232,6 +3245,118 @@ fn macro_g10_rechecks_before_resuming_and_can_restore_in_one_sequence() {
     let c = result.coordinates.unwrap();
     assert_eq!(c.machine_mm, [23., 35.]);
     assert_eq!(c.work_mm, c.machine_mm);
+}
+
+#[test]
+fn endings_884_restart_cannot_bridge_two_origin_macro_segments() {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Injection {
+        Before,
+        After,
+        AfterGap,
+    }
+    use Injection::*;
+    struct Restart {
+        inner: VirtualController,
+        wire: Arc<Mutex<Vec<u8>>>,
+        trigger: &'static [u8],
+        injection: Injection,
+        delayed: bool,
+        fired: bool,
+        width: usize,
+    }
+    impl MachineTransport for Restart {
+        fn write(&mut self, data: &[u8]) -> Result<usize, String> {
+            let count = self.inner.write(data)?;
+            let mut wire = self.wire.lock().unwrap();
+            wire.extend_from_slice(&data[..count]);
+            if !self.fired && wire.ends_with(self.trigger) {
+                let idle = self.inner.reads.pop_back().unwrap();
+                assert!(idle.starts_with(b"<Idle|"));
+                let banner = b"\r\nGrbl 1.1h ['$' for help]\r\n".as_slice();
+                self.inner.reads.push_back(match self.injection {
+                    Before => [banner, &idle].concat(),
+                    After => [idle.as_slice(), banner].concat(),
+                    AfterGap => {
+                        self.delayed = true;
+                        [idle.as_slice(), b"\r\n"].concat()
+                    }
+                });
+                self.fired = true;
+            }
+            Ok(count)
+        }
+        fn read(&mut self, bytes: &mut [u8]) -> Result<TransportPoll, String> {
+            if self.delayed && self.inner.reads.is_empty() {
+                self.inner
+                    .reads
+                    .push_back(b"Grbl 1.1h ['$' for help]\r\n".to_vec());
+                self.delayed = false;
+                return Ok(TransportPoll::NoData);
+            }
+            let limit = self.width.min(bytes.len());
+            self.inner.read(&mut bytes[..limit])
+        }
+    }
+
+    let mut violations = Vec::new();
+    for (trigger, injection, forbidden, width) in [
+        (
+            b"G0 X20 Y30\n?$I\n$$\n$G\n$#\n$N\n??".as_slice(),
+            Before,
+            "G10 L20",
+            512,
+        ),
+        (b"G0 X20 Y30\n?$I\n$$\n$G\n$#\n$N\n??", After, "G10 L20", 3),
+        (b"G10 L20 P1 X0 Y0\n?", After, "G0 X3 Y5", 512),
+        (
+            b"G10 L20 P1 X0 Y0\n?$I\n$$\n$G\n$#\n$N\n??",
+            Before,
+            "G0 X3 Y5",
+            3,
+        ),
+        (b"G0 X20 Y30\n?$I\n$$\n$G\n$#\n$N\n??", AfterGap, "M5", 512),
+        (b"G0 X20 Y30\n?$I\n$$\n$G\n$#\n$N\n??", AfterGap, "M5", 3),
+    ] {
+        let wire = Arc::new(Mutex::new(Vec::new()));
+        let mut runtime = RuntimeHandle::connect(
+            profile(),
+            Restart {
+                inner: VirtualController::new(),
+                wire: wire.clone(),
+                trigger,
+                injection,
+                delayed: false,
+                fired: false,
+                width,
+            },
+        )
+        .unwrap();
+        wait_origin_ready(&mut runtime, &profile());
+        runtime
+            .start_macro(
+                ExecutionSnapshot::from_bytes(Arc::new(
+                    b"G0 X20 Y30\nG10 L20 P1 X0 Y0\nG0 X3 Y5\nG10 L2 P1 X0 Y0\n".to_vec(),
+                ))
+                .unwrap(),
+            )
+            .unwrap();
+        let result = wait_origin_terminal(&mut runtime);
+        let trace = wire.lock().unwrap();
+        let tail = trace
+            .windows(trigger.len())
+            .position(|s| s == trigger)
+            .expect("origin poll")
+            + trigger.len();
+        let later = String::from_utf8_lossy(&trace[tail..]);
+        if later.contains(forbidden)
+            || !matches!(result.state, RuntimeState::Error | RuntimeState::Uncertain)
+            || result.coordinates.is_some()
+        {
+            violations.push((result.state, result.message, later.into_owned()));
+        }
+    }
+    assert!(violations.is_empty(), "{violations:?}");
 }
 
 #[test]

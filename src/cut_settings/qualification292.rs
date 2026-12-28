@@ -111,7 +111,6 @@ fn cancellation_refuses_clean_projection_and_classification_without_results_292(
 }
 
 #[test]
-#[ignore = "Explicit same-process old/new timing comparison"]
 fn contour_work_benchmark_292() {
     use std::{hint::black_box, time::Instant};
     let cancel = AtomicBool::new(false);
@@ -132,6 +131,6 @@ fn contour_work_benchmark_292() {
     }
     println!(
         "CONTOUR292 {}",
-        serde_json::json!({"profile":"debug","contours":600,"edges_per_contour":4,"runs":5,"old_ms":old,"new_ms":new,"exact_outputs":true})
+        serde_json::json!({"profile":if cfg!(debug_assertions) {"debug"} else {"optimized"},"contours":600,"edges_per_contour":4,"runs":5,"old_ms":old,"new_ms":new,"exact_outputs":true})
     );
 }

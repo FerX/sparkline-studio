@@ -1182,7 +1182,7 @@ pub(crate) fn replace_file_atomically(temp: &Path, target: &Path) -> Result<(), 
     }
     #[cfg(windows)]
     {
-        replace_file_windows(temp, target)?;
+        windows::publish(temp, target)?;
     }
     if let Some(parent) = target.parent() {
         if let Ok(directory) = File::open(parent) {
@@ -1277,51 +1277,9 @@ fn same_existing_file(_left: &Path, _right: &Path) -> bool {
 }
 
 #[cfg(windows)]
-fn replace_file_windows(temp: &Path, target: &Path) -> Result<(), String> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Storage::FileSystem::{
-        MoveFileExW, ReplaceFileW, MOVEFILE_WRITE_THROUGH,
-    };
-
-    fn wide(path: &Path) -> Result<Vec<u16>, String> {
-        let mut value: Vec<u16> = path.as_os_str().encode_wide().collect();
-        if value.contains(&0) {
-            return Err("Windows path contains an embedded NUL".into());
-        }
-        value.push(0);
-        Ok(value)
-    }
-
-    let target_exists = target.exists();
-    let temp = wide(temp)?;
-    let target = wide(target)?;
-    let result = if target_exists {
-        // SAFETY: both buffers are NUL-terminated and live through the call;
-        // optional backup and reserved pointers are null as required by Win32.
-        unsafe {
-            ReplaceFileW(
-                target.as_ptr(),
-                temp.as_ptr(),
-                std::ptr::null(),
-                0,
-                std::ptr::null(),
-                std::ptr::null(),
-            )
-        }
-    } else {
-        // MOVEFILE_REPLACE_EXISTING is deliberately omitted: a raced new target
-        // is preserved and the caller receives an error rather than overwriting it.
-        unsafe { MoveFileExW(temp.as_ptr(), target.as_ptr(), MOVEFILE_WRITE_THROUGH) }
-    };
-    if result == 0 {
-        Err(format!(
-            "Could not atomically publish file: {}",
-            io::Error::last_os_error()
-        ))
-    } else {
-        Ok(())
-    }
-}
+mod windows;
+#[cfg(windows)]
+pub(crate) use windows::take_backup_warning;
 fn io_error(error: io::Error) -> String {
     error.to_string()
 }
@@ -1442,6 +1400,54 @@ mod lbrn_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quality883_schema39_asset_copy_survives_two_saves_and_rejects_mismatched_versions() {
+        let cancel = AtomicBool::new(false);
+        let dir = tempfile::tempdir().unwrap();
+        let original = dir.path().join("synthetic39.spark");
+        let copy = dir.path().join("current.spark");
+        let doc = image_document(true);
+        let expected = doc.canonical_container_copy().unwrap();
+        let (mut manifest, assets) = build_manifest(&doc).unwrap();
+        assert!(!assets.is_empty());
+        // This is a generated compatible subset, not a historical archive.
+        manifest.document.version = 39;
+        manifest.document_schema = 40;
+        let mismatch = dir.path().join("mismatch.spark");
+        write_container(
+            &mismatch,
+            &serde_json::to_vec(&manifest).unwrap(),
+            &assets,
+            &cancel,
+        )
+        .unwrap();
+        assert_eq!(
+            load(&mismatch, &cancel).err().unwrap(),
+            "Unsupported project container or document schema version"
+        );
+        manifest.document_schema = 39;
+        write_container(
+            &original,
+            &serde_json::to_vec(&manifest).unwrap(),
+            &assets,
+            &cancel,
+        )
+        .unwrap();
+        let bytes = fs::read(&original).unwrap();
+        let old = load(&original, &cancel).unwrap();
+        assert_eq!(old.source.format, ProjectFormat::Container5Legacy(39));
+        assert!(old.source.requires_save_as());
+        assert_eq!(old.document.version, 39);
+        let saved = save(&old.document, &copy, Some(&old.source), &cancel).unwrap();
+        assert_eq!(saved.document, expected);
+        let current = load(&copy, &cancel).unwrap();
+        assert_eq!(current.source.format, ProjectFormat::Container5);
+        assert_eq!(current.document, expected);
+        save(&current.document, &copy, Some(&current.source), &cancel).unwrap();
+        assert_eq!(load(&copy, &cancel).unwrap().document, expected);
+        assert_eq!(fs::read(&original).unwrap(), bytes);
+    }
 
     #[test]
     #[ignore = "Requires a directory of copied historical projects in SPARK_CHECK_COPIES"]

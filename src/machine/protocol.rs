@@ -294,6 +294,13 @@ pub struct GrblSession {
     resume_phase: Option<ResumePhase>,
     any_job_byte_written: bool,
     drain_before_retry: bool,
+    reviewed_coordinates: Option<super::daily_admission::ReviewedCoordinates>,
+    record_crs: u8,
+    double_crlf: bool,
+    boot_prefix_since_ms: Option<u64>,
+    fragment_since_ms: Option<u64>,
+    terminal_idle: bool,
+    ambiguous_position_tail: bool,
     fault_reset_taken: bool,
     ordinary_reset_required: bool,
     fault: Option<Cause>,
@@ -367,6 +374,13 @@ impl GrblSession {
             resume_phase: None,
             any_job_byte_written: false,
             drain_before_retry: false,
+            reviewed_coordinates: None,
+            record_crs: 0,
+            double_crlf: false,
+            boot_prefix_since_ms: None,
+            fragment_since_ms: None,
+            terminal_idle: false,
+            ambiguous_position_tail: false,
             fault_reset_taken: false,
             ordinary_reset_required: false,
             fault: None,
@@ -476,6 +490,8 @@ impl GrblSession {
         self.seed_parameter_wco(basis.wco_mm())?;
         self.recovered_wco = basis.recovered_axis.map(|_| basis.wco_mm());
         self.cv50_work_offset = observation.cv50_g54_status.is_some();
+        self.double_crlf = observation.double_crlf;
+        self.record_crs = 0;
         self.awaiting_position_wco = self.recovered_wco.is_some();
         self.frame_position_tolerance_um = observation.settings.frame_position_tolerance_um();
         self.detected_firmware = detected;
@@ -560,7 +576,9 @@ impl GrblSession {
     /// True only when no fragmented controller record remains owned by this
     /// session's receive parser.
     pub(crate) fn response_boundary(&self) -> bool {
-        self.receive_buffer.is_empty() && !self.discarding_record
+        self.receive_buffer.is_empty()
+            && !self.discarding_record
+            && !(self.double_crlf && self.record_crs != 0)
     }
 
     /// From the written Stop reset until read-only verification takes over.
@@ -601,10 +619,16 @@ impl GrblSession {
         Ok(())
     }
 
-    /// True once per poll in which program bytes moved or an acknowledgement
-    /// arrived; the owner uses it to skip its polling pause while streaming.
+    /// True once when bytes moved, an acknowledgement arrived, or the next
+    /// poll can reconsider a partially written line after draining the input.
     pub(crate) fn take_stream_activity(&mut self) -> bool {
         std::mem::take(&mut self.stream_activity)
+    }
+
+    /// Only consulted on a fresh position session before releasing a command.
+    /// NoData alone cannot resolve an already observed restart prefix.
+    pub(super) fn ambiguous_position_tail(&self) -> bool {
+        self.ambiguous_position_tail
     }
 
     pub(super) fn status_exchange_drained(&self) -> bool {
@@ -750,6 +774,16 @@ impl GrblSession {
         now_ms: u64,
         cancel: &AtomicBool,
     ) -> Result<(), String> {
+        self.start_reviewed(snapshot, now_ms, cancel, None)
+    }
+
+    pub(super) fn start_reviewed(
+        &mut self,
+        snapshot: ExecutionSnapshot,
+        now_ms: u64,
+        cancel: &AtomicBool,
+        admission: Option<super::CapturedStartAdmission>,
+    ) -> Result<(), String> {
         self.require_controller_identity()?;
         if !self.response_boundary() {
             return Err("A controller response is still incomplete".into());
@@ -775,6 +809,7 @@ impl GrblSession {
         self.diagnostic_mode = snapshot.program.is_observation_query();
         self.total_lines = usize::try_from(snapshot.program.metadata().line_count)
             .map_err(|_| "Execution program has too many lines")?;
+        self.reviewed_coordinates = admission.map(super::daily_admission::ReviewedCoordinates::new);
         self.work_offset_barrier = self
             .recovered_wco
             .filter(|_| !self.diagnostic_mode)
@@ -1048,23 +1083,26 @@ impl GrblSession {
     }
 
     pub fn next_write(&mut self) -> Result<Option<PendingWrite>, String> {
-        // A restart may precede the very first successful write. While its
-        // banner (or an extension) is fragmented, allow only emergency controls.
-        let fragment = self.receive_buffer.as_slice();
-        let possible_restart = !fragment.is_empty()
-            && [b"Grbl ".as_slice(), b"GrblHAL "]
-                .iter()
-                .any(|prefix| prefix.starts_with(fragment) || fragment.starts_with(prefix));
-        if (self.drain_before_retry || possible_restart || super::toocaa::pending(fragment))
-            && !matches!(self.realtime.front(), Some(b'!' | 0x18 | 0x85))
-        {
-            return Ok(None);
-        }
+        // A partial reply can still become a restart, rejection or alarm.
+        // This also applies to plain programs and Resume after the last line.
+        let blocked = self.drain_before_retry || self.terminal_idle || !self.response_boundary();
+        let suspect_restart = self.boot_prefix_since_ms.is_some();
         if let Some(byte) = self.realtime.front().copied() {
+            if (blocked || suspect_restart) && !matches!(byte, b'!' | 0x18 | 0x85) {
+                return Ok(None);
+            }
             return Ok(Some(PendingWrite {
                 kind: WriteKind::Realtime,
                 bytes: vec![byte],
             }));
+        }
+        // After the final line, keep read-only drain polls available, even
+        // after a damaged report with an unexpected trailing separator.
+        if blocked
+            || (suspect_restart
+                && (self.state != SessionState::Running || self.written_lines != self.total_lines))
+        {
+            return Ok(None);
         }
         // A repeat of the outstanding query; see STATUS_RETRY_MS.
         if self.status_retry_pending && self.status_outstanding_since.is_some() {
@@ -1090,7 +1128,7 @@ impl GrblSession {
                 bytes: vec![b'?'],
             }));
         }
-        if self.state != SessionState::Running || self.resume_phase.is_some() {
+        if suspect_restart || self.state != SessionState::Running || self.resume_phase.is_some() {
             return Ok(None);
         }
         if matches!(
@@ -1277,6 +1315,9 @@ impl GrblSession {
                     if self.recovered_wco.is_some() && current.bytes == WORK_MODAL_LINE {
                         self.work_offset_barrier = Some(WorkOffsetBarrier::AwaitAck);
                     }
+                    if let Some(review) = &mut self.reviewed_coordinates {
+                        review.completed_line(&current.bytes);
+                    }
                     let length = current.bytes.len();
                     // A drained Frame barrier may outlive the previous ACK interval.
                     // Start this interval once; later writes cannot hide an older lost ACK.
@@ -1317,15 +1358,57 @@ impl GrblSession {
         self.protocol_fault(&fault.to_string())
     }
 
+    fn fragment_expired(&self, now_ms: u64) -> bool {
+        [self.fragment_since_ms, self.boot_prefix_since_ms]
+            .into_iter()
+            .flatten()
+            .any(|start| now_ms.saturating_sub(start) >= self.timeout_ms)
+    }
+
     pub fn receive(&mut self, bytes: &[u8], now_ms: u64) -> Result<(), String> {
+        // A late final byte must not clear a timeout between two polls. Keep
+        // parsing the input so controller faults can still take precedence.
+        if self.fragment_expired(now_ms) {
+            self.tick(now_ms);
+        }
         if self.extension_blocked {
             return Err(self
                 .fault()
                 .unwrap_or("Controller already blocked")
                 .to_owned());
         }
+        // Latch the mismatch across this entire read. A later valid report
+        // cannot clear it, but a controller error or alarm takes precedence.
+        let mut reference_changed = false;
         for byte in bytes {
-            if matches!(*byte, b'\r' | b'\n') {
+            let completes_crlf = self.record_crs > 0 && *byte == b'\n';
+            if self.double_crlf && self.record_crs == 1 && *byte == b'\r' {
+                self.record_crs = 2;
+                continue;
+            }
+            let delimiter = matches!(*byte, b'\r' | b'\n');
+            let broken_ending = self.double_crlf && self.record_crs != 0 && !completes_crlf;
+            let extra_delimiter = delimiter
+                && !completes_crlf
+                && self.receive_buffer.is_empty()
+                && !self.discarding_record;
+            self.record_crs = u8::from(*byte == b'\r' && !self.receive_buffer.is_empty());
+            if broken_ending || extra_delimiter {
+                match self.state {
+                    SessionState::Running | SessionState::HoldRequested | SessionState::Holding => {
+                        // A fully written job can still be in the planner.
+                        self.boot_prefix_since_ms.get_or_insert(now_ms);
+                    }
+                    SessionState::Ready if self.latest_coordinates().is_some() => {
+                        self.ambiguous_position_tail = true;
+                    }
+                    _ => {}
+                }
+            }
+            if delimiter {
+                if !self.double_crlf || self.record_crs == 0 {
+                    self.fragment_since_ms = None;
+                }
                 self.extension_since_ms = None;
                 if std::mem::take(&mut self.discarding_record) {
                     self.discard_reset_residue(if self.reset_window_open() {
@@ -1338,7 +1421,7 @@ impl GrblSession {
                         .map_err(|_| "GRBL returned non-ASCII data")?
                         .to_owned();
                     self.receive_buffer.clear();
-                    self.handle_record(&record, now_ms)?;
+                    self.handle_record(&record, now_ms, &mut reference_changed)?;
                 }
             } else if !self.discarding_record {
                 if (!(32..=126).contains(byte) || self.receive_buffer.len() >= MAX_RESPONSE_LINE)
@@ -1365,10 +1448,34 @@ impl GrblSession {
                 }
             }
         }
+        if !self.response_boundary()
+            && matches!(
+                self.state,
+                SessionState::Running | SessionState::HoldRequested | SessionState::Holding
+            )
+        {
+            self.fragment_since_ms.get_or_insert(now_ms);
+        }
         if super::toocaa::pending(&self.receive_buffer) {
             self.extension_since_ms.get_or_insert(now_ms);
         } else {
             self.extension_since_ms = None;
+        }
+        if reference_changed {
+            self.invalidate_coordinates();
+            if self.reviewed_coordinates.is_some() {
+                return self.protocol_fault(
+                    "Controller position or coordinate basis changed; prepare the job again",
+                );
+            }
+        }
+        if self.terminal_idle && self.response_boundary() && self.boot_prefix_since_ms.is_none() {
+            self.terminal_idle = false;
+            self.reviewed_coordinates = None;
+            self.state = SessionState::Complete;
+            self.finish_actions(Event::Completed);
+            self.any_job_byte_written = false;
+            self.status_barrier_armed = false;
         }
         Ok(())
     }
@@ -1379,6 +1486,8 @@ impl GrblSession {
         now_ms: u64,
     ) -> Result<(), Cause> {
         self.expire_status_quiet(now_ms);
+        // An empty read in the very poll that wrote zero bytes is not progress.
+        let was_draining = self.drain_before_retry;
         // Fill the controller's receive buffer: credit bounds the bytes, the
         // loop bound and the first short write bound the work of one poll.
         // Control bytes keep one write per poll, with a read in between.
@@ -1389,13 +1498,23 @@ impl GrblSession {
             if index > 0 && pending.kind != WriteKind::Ordinary {
                 break;
             }
+            if pending.kind == WriteKind::Ordinary
+                && self
+                    .reviewed_coordinates
+                    .as_ref()
+                    .is_some_and(|review| !review.may_write(self.latest_coordinates(), now_ms))
+            {
+                return self
+                    .protocol_fault(
+                        "Controller start position changed or expired; prepare the job again",
+                    )
+                    .map_err(Cause::from);
+            }
             match transport.write_with_cause(&pending.bytes) {
                 Ok(count) => {
                     // A boot record can start with CR/LF alone (grblHAL). Drain
-                    // queued input before retrying a short first write.
-                    let drain = pending.kind == WriteKind::Ordinary
-                        && !self.any_job_byte_written
-                        && count < pending.bytes.len();
+                    // queued input before retrying any short write.
+                    let drain = pending.kind == WriteKind::Ordinary && count < pending.bytes.len();
                     if count == 0 {
                         self.drain_before_retry |= drain;
                         break;
@@ -1412,9 +1531,34 @@ impl GrblSession {
                 }
             }
         }
+        let empty = self.poll_input(transport, now_ms)?;
+        if was_draining
+            && empty
+            && self.state == SessionState::Running
+            && self.current.as_ref().is_some_and(|line| line.written > 0)
+            && self.response_boundary()
+            && self.boot_prefix_since_ms.is_none()
+            && !self.terminal_idle
+        {
+            // Wake the owner once. The next poll still checks urgent controls,
+            // controller credit and the reviewed coordinates before writing.
+            self.stream_activity = true;
+        }
+        Ok(())
+    }
+
+    /// One bounded read, without any outgoing bytes. True means the transport
+    /// reported an empty queue, not merely the end of one response.
+    pub(super) fn poll_input<T: MachineTransport>(
+        &mut self,
+        transport: &mut T,
+        now_ms: u64,
+    ) -> Result<bool, Cause> {
         let mut received = [0u8; 4_096];
+        let mut empty = false;
         match transport.read_with_cause(&mut received) {
             Ok(TransportPoll::NoData | TransportPoll::Read(0)) => {
+                empty = true;
                 self.drain_before_retry = false;
                 if let Some(WorkOffsetBarrier::Drain(since)) = self.work_offset_barrier {
                     if self.response_boundary() && self.status_outstanding_since.is_none() {
@@ -1443,7 +1587,7 @@ impl GrblSession {
             }
         }
         self.tick(now_ms);
-        Ok(())
+        Ok(empty)
     }
 
     pub fn hold(&mut self) -> Result<(), String> {
@@ -1585,8 +1729,9 @@ impl GrblSession {
         let missing_status = self
             .status_outstanding_since
             .is_some_and(|sent| now_ms.saturating_sub(sent) >= self.timeout_ms);
-        let no_response = self.state != SessionState::Holding
-            && now_ms.saturating_sub(self.last_progress_ms) >= self.timeout_ms;
+        let no_response = self.fragment_expired(now_ms)
+            || (self.state != SessionState::Holding
+                && now_ms.saturating_sub(self.last_progress_ms) >= self.timeout_ms);
         let missing_ack = self.state == SessionState::Running
             && !self.in_flight.is_empty()
             && now_ms.saturating_sub(self.last_ack_or_motion_ms)
@@ -1681,7 +1826,12 @@ impl GrblSession {
         };
     }
 
-    fn handle_record(&mut self, record: &str, now_ms: u64) -> Result<(), String> {
+    fn handle_record(
+        &mut self,
+        record: &str,
+        now_ms: u64,
+        reference_changed: &mut bool,
+    ) -> Result<(), String> {
         if let Some(event) = super::toocaa::classify(record) {
             return match event {
                 super::toocaa::Event::Block(fault) => self.block_extension(fault),
@@ -1810,6 +1960,15 @@ impl GrblSession {
                 ));
                 self.discard_ordinary();
                 self.state = SessionState::Uncertain;
+            } else if matches!(self.state, SessionState::Ready | SessionState::Complete) {
+                // Recognition and requested reset recovery own their banners.
+                // A position poll must never re-establish identity by itself.
+                self.fault = Some(Cause::communication(
+                    "Controller restarted; reconnect before the next operation".into(),
+                    super::CommunicationIssue::ControllerRestarted,
+                ));
+                self.discard_ordinary();
+                self.state = SessionState::Error;
             }
             return Ok(());
         }
@@ -1873,6 +2032,12 @@ impl GrblSession {
             }
             let fields = record[1..record.len() - 1].split('|').collect::<Vec<_>>();
             let state = fields.first().copied().unwrap_or("");
+            if self.terminal_idle {
+                // A second status supersedes the pending proof. Require a
+                // new solicited Idle before handing off to another segment.
+                self.terminal_idle = false;
+                self.status_pending = true;
+            }
             if self.awaiting_position_wco && state == "Idle" && solicited {
                 match super::coordinates::fresh_idle_wco(record) {
                     Ok(Some(actual))
@@ -1903,6 +2068,17 @@ impl GrblSession {
             let coherent_coordinates = accept_position
                 .then(|| self.coordinates.observe(record, now_ms))
                 .flatten();
+            if let Some(start) = &self.reviewed_coordinates {
+                if state != "Alarm"
+                    && coordinate_report_present(record)
+                    && !coherent_coordinates.is_some_and(|position| {
+                        start.matches_report(position, matches!(state, "Hold:0" | "Hold:1"), now_ms)
+                    })
+                {
+                    *reference_changed = true;
+                    return Ok(());
+                }
+            }
             let standalone_position = accept_position
                 .then(|| standalone_work_position(record))
                 .flatten();
@@ -2123,10 +2299,10 @@ impl GrblSession {
                     self.query_completed = true;
                     self.any_job_byte_written = false;
                 } else {
-                    self.state = SessionState::Complete;
-                    self.finish_actions(Event::Completed);
-                    self.any_job_byte_written = false;
-                    self.status_barrier_armed = false;
+                    // A reset or alarm may follow Idle in this very read.
+                    // Publish completion only after consuming the whole reply.
+                    self.boot_prefix_since_ms = None;
+                    self.terminal_idle = true;
                 }
             } else if state == "Alarm" {
                 self.state = SessionState::Alarm;
@@ -2217,7 +2393,7 @@ impl GrblSession {
                     "[Host: damaged status report ignored: {record}]"
                 ));
                 return if acknowledged {
-                    self.handle_record("ok", now_ms)
+                    self.handle_record("ok", now_ms, reference_changed)
                 } else {
                     Ok(())
                 };
@@ -2286,6 +2462,10 @@ impl GrblSession {
     fn discard_ordinary(&mut self) {
         self.finish_actions(Event::Error);
         self.drain_before_retry = false;
+        self.reviewed_coordinates = None;
+        self.boot_prefix_since_ms = None;
+        self.fragment_since_ms = None;
+        self.terminal_idle = false;
         self.work_offset_barrier = None;
         self.resume_phase = None;
         self.realtime.retain(|byte| *byte != b'~');
@@ -2620,6 +2800,7 @@ mod tests {
                 controller_state: ObservedControllerState::Idle,
                 completed_at_ms: 1,
                 cv50_g54_status: None,
+                double_crlf: false,
             },
             g92_offset_mm: [0.0; 3],
             startup_blocks: [String::new(), String::new()],
@@ -3677,6 +3858,39 @@ M5
     }
 
     #[test]
+    fn endings_884_only_final_polls_can_pass_a_stray_separator_before_idle() {
+        for late in [false, true] {
+            let mut session = job732_with_open_query();
+            // The final Idle must answer a poll sent after all acknowledgements.
+            session
+                .receive(b"<Run|WPos:2,0,0|FS:1000,0>\nok\r\nok\r\n\r\n", 301)
+                .unwrap();
+            assert_eq!(session.progress().acknowledged_lines, 3);
+            session.tick(1300);
+            assert_eq!(write_pending(&mut session, 1300).kind, WriteKind::Status);
+            let now = if late { 5301 } else { 1301 };
+            let _ = session.receive(b"<Idle|WPos:2,0,0|FS:0,0>\n", now);
+            if late {
+                assert_eq!(session.state(), SessionState::Uncertain);
+            } else {
+                assert_eq!(session.state(), SessionState::Complete);
+                session.start(snapshot(b"M5\n"), now + 1).unwrap();
+                assert_eq!(write_pending(&mut session, now + 2).bytes, b"M5\n");
+            }
+        }
+        let mut session = job732_with_open_query();
+        session.receive(FALCON_731, 301).unwrap();
+        session.hold().unwrap();
+        assert_eq!(write_pending(&mut session, 302).bytes, b"!");
+        session
+            .receive(b"<Hold:0|WPos:2,0,0|FS:0,0>\n", 303)
+            .unwrap();
+        let _ = session.resume();
+        session.tick(1300);
+        assert!(session.next_write().unwrap().is_none());
+    }
+
+    #[test]
     fn status732_other_text_after_a_truncated_report_still_stops_the_job() {
         for record in [
             &b"<Run|MPos:1.000,0.000,0.0error:9\n"[..],
@@ -3724,6 +3938,72 @@ M5
         assert_eq!(session.progress().acknowledged_lines, 3);
         let error = session.receive(FALCON_731, 302).unwrap_err();
         assert_eq!(error, "Unexpected GRBL acknowledgement");
+    }
+
+    #[test]
+    fn endings_884_confirm_completion_only_at_a_clean_boundary() {
+        for tail in ["Gr", "ALA", "[MSG:late", "\r", "\r\n"] {
+            let mut session = GrblSession::new(profile(), 5000).unwrap();
+            session.start(snapshot(b"M5\n"), 0).unwrap();
+            write_pending(&mut session, 1);
+            session.receive(b"ok\n", 2).unwrap();
+            assert_eq!(write_pending(&mut session, 3).kind, WriteKind::Status);
+            session
+                .receive(format!("<Idle|WPos:0,0,0|FS:0,0>\r\n{tail}").as_bytes(), 4)
+                .unwrap();
+            assert_ne!(session.state(), SessionState::Complete, "{tail:?}");
+            assert!(session.next_write().unwrap().is_none());
+            match tail {
+                "[MSG:late" => {
+                    session.receive(b"]\r\n", 5).unwrap();
+                    assert_eq!(session.state(), SessionState::Complete);
+                }
+                "ALA" => {
+                    session.receive(b"RM:1\r\n", 5).unwrap();
+                    assert_eq!(session.state(), SessionState::Alarm);
+                }
+                _ => {
+                    let banner = if tail == "Gr" { "bl 1.1h" } else { "Grbl 1.1h" };
+                    session
+                        .receive(format!("{banner} ['$' for help]\r\n").as_bytes(), 5)
+                        .unwrap();
+                    assert_eq!(session.state(), SessionState::Uncertain);
+                    assert!(session.latest_coordinates().is_none());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn endings_884_restart_clears_the_idle_proof_even_after_a_clean_idle() {
+        for complete in [true, false] {
+            let mut session = GrblSession::new(profile(), 5000).unwrap();
+            if complete {
+                session.start(snapshot(b"M5\n"), 0).unwrap();
+                write_pending(&mut session, 1);
+                session.receive(b"ok\n", 2).unwrap();
+            } else {
+                session.request_status().unwrap();
+            }
+            assert_eq!(write_pending(&mut session, 3).kind, WriteKind::Status);
+            if complete {
+                session.receive(b"<Idle|WPos:0,0,0|FS:0,0>\r\n", 4).unwrap();
+                assert_eq!(session.state(), SessionState::Complete);
+            }
+            session
+                .receive(
+                    b"Grbl 1.1h ['$' for help]\r\n<Idle|WPos:0,0,0|WCO:0,0,0|FS:0,0>\r\n",
+                    5,
+                )
+                .unwrap();
+            assert!(matches!(
+                session.state(),
+                SessionState::Error | SessionState::Uncertain
+            ));
+            assert!(session.latest_coordinates().is_none());
+            assert!(session.start(snapshot(b"M5\n"), 6).is_err());
+            assert!(session.next_write().unwrap().is_none());
+        }
     }
 
     #[test]

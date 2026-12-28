@@ -1361,22 +1361,9 @@ impl Studio {
         let refit = Self::history_workspace_requires_fit(&self.doc, restored);
         self.history.undo(&mut self.doc);
         self.fit |= refit;
-        self.prune_hidden_selection();
+        self.retain_visible_selection(Some(self.editing_location()));
         let _ = self.saved.set_active_page(self.doc.active_page);
         self.textures.clear();
-        let owner = self.editing_location();
-        self.selected = self.selected.filter(|id| {
-            self.doc
-                .objects
-                .iter()
-                .any(|o| o.id == *id && o.location == owner)
-        });
-        self.selection.retain(|id| {
-            self.doc
-                .objects
-                .iter()
-                .any(|o| o.id == *id && o.location == owner)
-        });
         if page_switched {
             self.report_history_page("workspace.notice.undo_page");
         }
@@ -1396,22 +1383,9 @@ impl Studio {
         let refit = Self::history_workspace_requires_fit(&self.doc, restored);
         self.history.redo(&mut self.doc);
         self.fit |= refit;
-        self.prune_hidden_selection();
+        self.retain_visible_selection(Some(self.editing_location()));
         let _ = self.saved.set_active_page(self.doc.active_page);
         self.textures.clear();
-        let owner = self.editing_location();
-        self.selected = self.selected.filter(|id| {
-            self.doc
-                .objects
-                .iter()
-                .any(|o| o.id == *id && o.location == owner)
-        });
-        self.selection.retain(|id| {
-            self.doc
-                .objects
-                .iter()
-                .any(|o| o.id == *id && o.location == owner)
-        });
         if page_switched {
             self.report_history_page("workspace.notice.redo_page");
         }
@@ -1527,7 +1501,13 @@ impl Studio {
             .any(|link| self.is_selected(link.output_id));
         let frees_holes = matches!(command, crate::commands::ArtworkCommand::SeparateContours)
             && crate::commands::separation_frees_holes(&self.doc, &self.selected_ids());
-        match crate::commands::propose(&self.doc, &self.selected_ids(), command) {
+        match crate::commands::propose_in_scope(
+            &self.doc,
+            &self.selected_ids(),
+            command,
+            self.current_group_scope(),
+            None,
+        ) {
             Ok(proposal) => {
                 let revision = self.revision;
                 self.adopt_artwork_proposal(proposal);
@@ -1920,6 +1900,8 @@ impl Studio {
                 return;
             }
             self.escape_workspace();
+            // The cancelled draft owns all keys already queued in this frame.
+            return;
         }
         // A newly opened draft owns the keys even before egui focuses its field.
         if self.text_editor.is_some() {
@@ -2088,6 +2070,12 @@ impl eframe::App for Studio {
         self.poll_project_io(ctx);
         self.poll_recent_projects(ctx);
         self.poll_recovery(ctx);
+        #[cfg(windows)]
+        if !self.has_notice_details() {
+            if let Some(relative_name) = crate::project_storage::take_backup_warning() {
+                self.fail_notice("storage.notice.backup_cleanup", relative_name);
+            }
+        }
         self.poll_updates(ctx);
         self.poll_export(ctx);
         self.poll_materials(ctx);

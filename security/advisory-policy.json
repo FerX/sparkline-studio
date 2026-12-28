@@ -248,5 +248,6 @@
     "RUSTSEC-2026-0581": "788d4e5efa3fd2eb8e48ee5a747e9016251bb96748971f070fa7d897a89f99d7",
     "RUSTSEC-2026-0582": "35a18b4ecc0f4f599b660461cdb197716482bf2db4faa8aca3af0a74860d664c"
   },
-  "xml_adapter_sha256": "533caf328fff7edab4ea627b1dbb4e74aa0bddce7a668ec8ddd8d18125e8ddf8"
+  "xml_adapter_sha256": "533caf328fff7edab4ea627b1dbb4e74aa0bddce7a668ec8ddd8d18125e8ddf8",
+  "zbus_backport_sha256": "a98f715b952b5c5c801f631d461373c6f8e8f1adc6c447847ddade65f8a4b402"
 }

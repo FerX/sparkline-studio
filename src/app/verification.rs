@@ -36,6 +36,11 @@ impl Drop for Failed {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(super) static REPORT_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl Studio {
     fn failure_current(&self, f: &Failed) -> bool {
         f.revision == self.revision
@@ -48,6 +53,8 @@ impl Studio {
             && self.daily.error.as_ref() == Some(&f.error)
     }
     pub(super) fn current_report(&self) -> Option<&Report> {
+        #[cfg(test)]
+        REPORT_READS.set(REPORT_READS.get() + 1);
         if let Some(f) = &self.verification.failed {
             return self.failure_current(f).then(|| f.report.get()).flatten();
         }

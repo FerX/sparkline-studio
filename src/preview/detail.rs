@@ -194,6 +194,12 @@ fn render_single_scan(
     cancel: &AtomicBool,
     pixmap: &mut Pixmap,
 ) -> Result<bool, String> {
+    // With travel hidden, the layered renderer already performs one pass.
+    // No earlier strokes need to be held back for travel to be painted first.
+    if !view.travel {
+        render_layered(plan, view, cancel, pixmap)?;
+        return Ok(true);
+    }
     let mut previous = plan.initial_position;
     let mut travel = PathBuilder::new();
     let mut travel_count = 0;
@@ -875,6 +881,43 @@ mod tests {
             !token.load(Ordering::Acquire),
             "internal failure must not masquerade as operator cancellation"
         );
+    }
+
+    #[test]
+    fn quality881_hidden_travel_draws_all_color_batches_in_one_pass() {
+        let cancel = AtomicBool::new(false);
+        let mut doc = Document::default();
+        doc.add("Rectangle", Geometry::Rectangle, [10., 10.], [20., 20.]);
+        let mut plan = crate::processing::prepare(&doc, &cancel, |_, _| {}).unwrap();
+        let mut view = View::bounded(
+            [0., plan.page[1] - 40., 40., plan.page[1]],
+            [64, 64],
+            1.5,
+            true,
+            false,
+            false,
+        )
+        .unwrap();
+        // Display-only fixture. Repeat the same packed movements on alternating
+        // visible layers until deferring the color batches would exceed the cap.
+        let copies = MAX_DEFERRED_BATCHES + 2;
+        let stride = plan.count;
+        plan.data = plan.data.repeat(copies);
+        plan.count *= copies;
+        view.layers.colors = vec![(1, [255, 0, 0]), (2, [0, 255, 0])];
+        view.layers.spans = Arc::new(
+            (0..copies)
+                .map(|n| (n * stride, (n + 1) * stride, 1 + (n % 2) as u64))
+                .collect(),
+        );
+        let before = plan.data.clone();
+        let mut actual = blank_pixmap(&view).unwrap();
+        assert!(render_single_scan(&plan, &view, &cancel, &mut actual).unwrap());
+        let mut expected = blank_pixmap(&view).unwrap();
+        render_layered(&plan, &view, &cancel, &mut expected).unwrap();
+        assert_eq!(actual.data(), expected.data());
+        assert_ne!(actual.data(), blank_pixmap(&view).unwrap().data());
+        assert_eq!(plan.data, before);
     }
 
     #[test]

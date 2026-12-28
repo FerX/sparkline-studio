@@ -58,6 +58,7 @@ fn observation() -> ControllerObservation {
         controller_state: ObservedControllerState::Idle,
         completed_at_ms: 0,
         cv50_g54_status: None,
+        double_crlf: false,
     }
 }
 struct Probe {

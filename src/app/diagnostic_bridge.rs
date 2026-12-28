@@ -698,11 +698,10 @@ impl Studio {
                 if wanted.len() != ids.len() {
                     return Err("Invalid diagnostic selection");
                 }
+                let wanted: std::collections::HashSet<_> = wanted.into_iter().collect();
                 self.selection = self
-                    .editable_objects()
-                    .filter(|object| {
-                        wanted.contains(&object.id) && self.doc.artwork_visible(object)
-                    })
+                    .select_all_objects()
+                    .filter(|object| wanted.contains(&object.id))
                     .map(|object| object.id)
                     .collect();
                 self.selected = self.selection.iter().next().copied();
@@ -1345,6 +1344,31 @@ mod tests {
                 });
             }
         }
+    }
+
+    #[test]
+    fn quality884_diagnostic_selection_respects_the_entered_group() {
+        let ctx = egui::Context::default();
+        let _ = ctx.run(Default::default(), |_| {});
+        let mut app = Studio::initialize(&ctx, false, None);
+        for x in [10., 30., 50.] {
+            app.doc.add(
+                "Leaf",
+                crate::document::Geometry::Rectangle,
+                [x, 10.],
+                [10., 10.],
+            );
+        }
+        let parent = app
+            .doc
+            .create_group(app.doc.active_page, "Group", &[1, 2])
+            .unwrap();
+        app.group_scope = Some(parent);
+        let before = app.doc.clone();
+        let request = serde_json::json!({"dialog":"settings","select":[1,2,3,2]});
+        app.open_diagnostic_dialog(&ctx, &request).unwrap();
+        assert_eq!(app.selected_ids(), vec![1, 2]);
+        assert_eq!(app.doc, before);
     }
 
     #[test]

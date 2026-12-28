@@ -41,23 +41,48 @@ def verify_backport(policy):
             raise ValueError("The geometry owner no longer uses the reviewed backport")
 
 
-def verify_xml_adapter(policy, root=ROOT):
-    """Keep the AT-SPI path patch and the audited registry parser inseparable."""
-    base = root / "vendor/zbus_xml"
+def verified_local_patch(root, name, expected):
+    """Match every source, its license, and the override for a reviewed crate."""
+    relative = f"vendor/{name}"
+    base = root / relative
+    label = "XML adapter" if name == "zbus_xml" else "D-Bus backport"
     proof_file = base / "patch-provenance.json"
-    if base.is_symlink() or any(p.is_symlink() for p in base.rglob("*")):
-        raise ValueError("Unexpected symlink in XML adapter")
-    if hashlib.sha256(proof_file.read_bytes()).hexdigest() != policy["xml_adapter_sha256"]:
-        raise ValueError("XML adapter provenance changed")
-    proof = json.loads(proof_file.read_bytes())
+    if (base.parent.is_symlink() or base.is_symlink()
+            or any(path.is_symlink() for path in base.rglob("*"))):
+        raise ValueError(f"Unexpected symlink in {label}")
+    raw = proof_file.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != expected:
+        raise ValueError(f"{label} provenance changed")
+    proof = json.loads(raw)
     actual = {p.relative_to(base).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
               for p in base.rglob("*") if p.is_file() and p != proof_file}
     if actual != proof["files"]:
-        raise ValueError("Unexpected XML adapter files or content")
+        raise ValueError(f"Unexpected {label} files or content")
     manifest = tomllib.loads((root / "Cargo.toml").read_text())
-    if manifest["patch"]["crates-io"].get("zbus_xml") != {"path": "vendor/zbus_xml"}:
-        raise ValueError("XML adapter path changed")
-    packages = tomllib.loads((root / "Cargo.lock").read_text())["package"]
+    if manifest["patch"]["crates-io"].get(name) != {"path": relative}:
+        raise ValueError(f"{label} path changed")
+    return proof, tomllib.loads((root / "Cargo.lock").read_text())["package"]
+
+
+def verify_dbus_backport(policy, root=ROOT, today=None):
+    """Cargo audit does not match local sources. Check both D-Bus branches here."""
+    proof, packages = verified_local_patch(root, "zbus", policy["zbus_backport_sha256"])
+    if date.fromisoformat(proof["review_by"]) < (today or date.today()):
+        raise ValueError("The D-Bus backport review expired")
+    libraries = [p for p in packages if p["name"] == "zbus"]
+    local = [p for p in libraries if p["version"] == proof["version"]]
+    registry = [p for p in libraries if p["version"] == proof["reference_version"]]
+    if (len(libraries) != 2 or len(local) != 1 or len(registry) != 1
+            or "source" in local[0] or "checksum" in local[0]
+            or registry[0].get("source") != CRATES_IO
+            or registry[0].get("checksum") != proof["reference_sha256"]):
+        raise ValueError("Unexpected local or upstream zbus dependency in Cargo.lock")
+    return proof
+
+
+def verify_xml_adapter(policy, root=ROOT):
+    """Keep the AT-SPI path patch and the audited registry parser inseparable."""
+    proof, packages = verified_local_patch(root, "zbus_xml", policy["xml_adapter_sha256"])
     adapters = [p for p in packages if p["name"] == "zbus_xml"]
     parsers = [p for p in packages if p["name"] == "quick-xml"]
     if (len(adapters) != 1 or adapters[0]["version"] != proof["version"]
@@ -178,6 +203,7 @@ def main():
     policy = json.loads((ROOT / "security/advisory-policy.json").read_text())
     verify_backport(policy)
     verify_xml_adapter(policy)
+    verify_dbus_backport(policy)
     import check_eframe_vendor
     import check_pdf_vendor
     check_eframe_vendor.check()

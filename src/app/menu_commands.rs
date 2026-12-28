@@ -143,6 +143,8 @@ impl Studio {
     }
 
     pub(super) fn menu_snapshot(&self, ctx: &egui::Context) -> Snapshot {
+        #[cfg(test)]
+        super::workspace_controls::MENU_SNAPSHOTS.with(|calls| calls.set(calls.get() + 1));
         self.menu_snapshot_for(ctx, &self.menu_key(ctx))
     }
 
@@ -586,11 +588,7 @@ impl Studio {
             Action::AdvancedDuplicate => return self.open_advanced_duplicate(ctx),
             Action::Delete => self.delete(),
             Action::SelectAll => {
-                self.selection = self
-                    .editable_objects()
-                    .filter(|object| self.doc.artwork_visible(object))
-                    .map(|object| object.id)
-                    .collect();
+                self.selection = self.select_all_objects().map(|object| object.id).collect();
                 self.selected = self.selection.iter().next().copied();
             }
             Action::Cut if !text => {

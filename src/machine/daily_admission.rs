@@ -124,11 +124,87 @@ impl CapturedStartAdmission {
         self.profile == *profile
             && self.connection_epoch == connection_epoch
             && coordinates.idle
-            && now_ms >= coordinates.observed_ms
+            && self.position_matches(coordinates, now_ms)
+    }
+
+    /// The runtime already verified the profile and connection on this session.
+    /// This also compares held positions without treating Hold as permission to write.
+    pub(super) fn position_matches(&self, coordinates: CoordinateObservation, now_ms: u64) -> bool {
+        now_ms >= coordinates.observed_ms
             && now_ms - coordinates.observed_ms <= MAX_COORDINATE_AGE_MS
             && coordinates.observed_ms >= self.coordinates.observed_ms
             && coordinates.wco_mm == self.coordinates.wco_mm
             && physical_coordinates_equal(self.coordinates, coordinates)
+    }
+}
+
+/// A reviewed start pins both the head and the coordinate origin. After the
+/// first actual move the head can change, but G54 must stay in the same frame.
+pub(super) struct ReviewedCoordinates {
+    admission: CapturedStartAdmission,
+    before_motion: Option<crate::grbl_syntax::motion::Modal>,
+    programmed_mm: [f64; 2],
+}
+
+impl ReviewedCoordinates {
+    pub(super) fn new(admission: CapturedStartAdmission) -> Self {
+        Self {
+            programmed_mm: admission.position_mm(),
+            admission,
+            before_motion: Some(Default::default()),
+        }
+    }
+
+    pub(super) fn may_write(&self, latest: Option<CoordinateObservation>, now_ms: u64) -> bool {
+        self.before_motion.is_none()
+            || latest.is_some_and(|position| {
+                position.idle && self.admission.position_matches(position, now_ms)
+            })
+    }
+
+    pub(super) fn matches_report(
+        &self,
+        position: CoordinateObservation,
+        held: bool,
+        now_ms: u64,
+    ) -> bool {
+        if self.before_motion.is_some() {
+            (position.idle || held) && self.admission.position_matches(position, now_ms)
+        } else {
+            position.wco_mm == self.admission.coordinates.wco_mm
+        }
+    }
+
+    pub(super) fn completed_line(&mut self, line: &[u8]) {
+        let Some(modal) = self.before_motion else {
+            return;
+        };
+        // Reuse the review interpreter, including units, partial axes and
+        // full circles. Comments, the fixed modal preamble and non-motion
+        // controller commands cannot release the start check.
+        let Ok(raw) = std::str::from_utf8(line) else {
+            return;
+        };
+        let Ok(Some(block)) = crate::grbl_syntax::lex_line(1, raw.trim_ascii_end()) else {
+            return;
+        };
+        let start = self.admission.position_mm();
+        let Ok(step) = modal.decode(&block, self.programmed_mm, self.admission.profile.s_max)
+        else {
+            return;
+        };
+        // Use the same physical precision as the admission check. For
+        // example, 3 inches and 76.2 mm differ in the last bit of an f64.
+        let moved = step.movement.is_some_and(|m| {
+            // Carry the exact endpoint across relative sub-micron deltas.
+            self.programmed_mm = m.end;
+            m.arc.is_some()
+                || quantize_frame_point(m.end)
+                    .ok()
+                    .zip(quantize_frame_point(start).ok())
+                    .is_some_and(|(to, from)| to != from)
+        });
+        self.before_motion = (!moved).then_some(step.modal);
     }
 }
 

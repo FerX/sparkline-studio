@@ -405,3 +405,118 @@ fn fluid842_popup_owns_backspace_and_escape_before_the_draft() {
         1
     );
 }
+
+#[test]
+fn select_all_884_shortcut_and_both_menus_respect_nested_scope_before_delete() {
+    use crate::native_menu::Intent;
+    for route in ["window", "system", "ctrl-a", "cmd-a"] {
+        let (ctx, mut app) = fixture();
+        let sibling = app
+            .doc
+            .add("Sibling", Geometry::Rectangle, [70., 10.], [10., 10.]);
+        let outside = app
+            .doc
+            .add("Outside", Geometry::Rectangle, [90., 10.], [10., 10.]);
+        let owner = app.editing_location();
+        let outer = app
+            .doc
+            .create_group(owner, "Outer", &[sibling, 2, 1])
+            .unwrap();
+        let inner = app
+            .doc
+            .create_subgroup(owner, "Inner", &[2, 1], Some(outer))
+            .unwrap();
+        let before = app.doc.clone();
+        let revision = app.revision;
+        let menu = app.menu_snapshot(&ctx);
+        let entry = item(&menu, Action::SelectAll);
+        assert!(entry.enabled);
+        let intent = Intent {
+            action: Action::SelectAll,
+            target: entry.target,
+            revision: entry.revision,
+        };
+        // A menu may have been projected before entering the current group.
+        app.group_scope = Some(inner);
+        match route {
+            "window" => assert!(app.dispatch_menu_intent(&ctx, intent)),
+            "system" => assert!(app.dispatch_system_menu_intent(&ctx, intent)),
+            _ => {
+                let modifiers = egui::Modifiers {
+                    ctrl: route == "ctrl-a",
+                    mac_cmd: route == "cmd-a",
+                    command: true,
+                    ..Default::default()
+                };
+                let input = egui::RawInput {
+                    modifiers,
+                    events: vec![egui::Event::Key {
+                        key: egui::Key::A,
+                        physical_key: None,
+                        pressed: true,
+                        repeat: false,
+                        modifiers,
+                    }],
+                    ..Default::default()
+                };
+                let _ = ctx.run(input, |ctx| app.shortcuts(ctx));
+            }
+        }
+        assert_eq!(app.selected_ids(), [1, 2], "{route}");
+        assert_eq!(app.selected, Some(1));
+        assert_eq!(app.doc, before);
+        assert_eq!(app.revision, revision);
+        assert!(app.history.undo.is_empty() && app.history.redo.is_empty());
+        assert!(app.dispatch_menu(&ctx, Action::Delete));
+        assert_eq!(
+            app.doc.objects.iter().map(|o| o.id).collect::<Vec<_>>(),
+            [sibling, outside]
+        );
+        assert_eq!(app.doc.groups.len(), 1);
+        assert_eq!(app.doc.groups[0].member_ids, [sibling]);
+        assert_eq!(app.history.undo.len(), 1);
+        assert!(app.dispatch_menu(&ctx, Action::Undo));
+        assert_eq!(app.doc, before);
+        app.group_scope = Some(outer);
+        assert!(app.dispatch_menu(&ctx, Action::SelectAll));
+        assert_eq!(app.selected_ids(), [1, 2, sibling]);
+        app.group_scope = None;
+        assert!(app.dispatch_menu(&ctx, Action::SelectAll));
+        assert_eq!(app.selected_ids(), [1, 2, sibling, outside]);
+    }
+}
+
+#[test]
+fn select_all_884_no_visible_members_blocks_artwork_but_preserves_text_and_owner() {
+    let (ctx, mut app) = fixture();
+    let outside = app
+        .doc
+        .add("Outside", Geometry::Rectangle, [90., 10.], [10., 10.]);
+    let owner = app.editing_location();
+    let group = app.doc.create_group(owner, "Pair", &[2, 1]).unwrap();
+    app.doc.objects[0].visible = false;
+    app.doc.objects[1].visible = false;
+    app.group_scope = Some(group);
+    let before = app.doc.clone();
+    assert!(app.document_actions(&ctx).artwork);
+    assert!(!item(&app.menu_snapshot(&ctx), Action::SelectAll).enabled);
+    assert!(!app.dispatch_menu(&ctx, Action::SelectAll));
+    assert!(app.selected_ids().is_empty());
+    let text_id = egui::Id::new("scoped-select-all-text");
+    egui::text_edit::TextEditState::default().store(&ctx, text_id);
+    ctx.memory_mut(|m| m.request_focus(text_id));
+    assert!(app.dispatch_menu(&ctx, Action::SelectAll));
+    assert!(ctx.input(|i| i.events.iter().any(
+        |e| matches!(e,egui::Event::Key{key:egui::Key::A,modifiers,..} if modifiers.command)
+    )));
+    assert!(app.selected_ids().is_empty());
+    assert_eq!(app.doc, before);
+    ctx.memory_mut(|m| m.surrender_focus(text_id));
+    app.doc.objects[1].visible = true;
+    app.doc.move_objects_to_unplaced(&[1, 2, outside]).unwrap();
+    app.activate_unplaced(app.doc.active_job).unwrap();
+    app.group_scope = Some(group);
+    assert!(app.dispatch_menu(&ctx, Action::SelectAll));
+    assert_eq!(app.selected_ids(), [2]);
+    assert!(app.history.undo.is_empty());
+}

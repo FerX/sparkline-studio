@@ -621,8 +621,33 @@ pub fn propose_with_fonts(
     fonts: FontLookup<'_>,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> Result<SvgProposal, String> {
+    propose_with_pixel_budget(
+        bytes,
+        document,
+        raster_policy,
+        file,
+        fonts,
+        cancel,
+        content::MAX_PIXELS,
+    )
+    .map(|(proposal, _)| proposal)
+}
+
+/// Charge embedded images and gradient rasters before allocating them.
+/// Return only this file's charge so the next file shares the same batch limit.
+pub(crate) fn propose_with_pixel_budget(
+    bytes: &[u8],
+    document: &Document,
+    raster_policy: RasterPolicy,
+    file: Option<&Path>,
+    fonts: FontLookup<'_>,
+    cancel: &std::sync::atomic::AtomicBool,
+    remaining_pixels: u64,
+) -> Result<(SvgProposal, u64), String> {
     document.validate()?;
-    let mut parsed = parse_import(bytes, raster_policy, file, fonts, cancel)?;
+    let previous = content::MAX_PIXELS.saturating_sub(remaining_pixels);
+    let mut charged = previous;
+    let mut parsed = parse_import(bytes, raster_policy, file, fonts, cancel, &mut charged)?;
     if parsed.paths.is_empty() {
         return Err("SVG contains no supported vector paths".into());
     }
@@ -637,7 +662,7 @@ pub fn propose_with_fonts(
         }
     }
     let page_size = document.page_size();
-    Ok(SvgProposal {
+    let proposal = SvgProposal {
         source_sha256: parsed.source_sha256,
         document_size_mm: parsed.document_size_mm,
         raster_image_count: parsed.raster_image_count,
@@ -651,7 +676,8 @@ pub fn propose_with_fonts(
         groups: parsed.groups,
         file_group: parsed.file_group,
         source_origin: [bounds.x0, bounds.y0],
-    })
+    };
+    Ok((proposal, charged - previous))
 }
 
 /// Prepare generated vector source using f64 units/geometry, never display conversion.
@@ -846,6 +872,7 @@ fn parse_import(
     file: Option<&Path>,
     fonts: FontLookup<'_>,
     cancel: &std::sync::atomic::AtomicBool,
+    charged: &mut u64,
 ) -> Result<ParsedImport, String> {
     if bytes.len() > MAX_SVG_BYTES {
         return Err("SVG exceeds the 4 MB import limit".into());
@@ -860,7 +887,7 @@ fn parse_import(
         fonts,
         cancel,
         substituted: Default::default(),
-        pixels: 0,
+        pixels: *charged,
         pictures_expected: rewritten.pictures,
         changes: SvgChanges {
             omitted_texts: rewritten.omitted_texts,
@@ -908,6 +935,7 @@ fn parse_import(
         &mut paths,
         &mut content,
     )?;
+    *charged = content.pixels;
     let (groups, file_group) = groups.finish_file(&mut paths);
     let mut changes = content.changes;
     changes.missing_fonts = content
@@ -915,11 +943,12 @@ fn parse_import(
         .into_iter()
         .map(|(family, texts)| MissingFont { family, texts })
         .collect();
-    // A picture the reader could not take counts as left out.
-    let raster_image_count = rewritten.omitted_images
-        + content
-            .pictures_expected
-            .saturating_sub(changes.imported_images);
+    // A generated gradient is a new image, never a recovered source picture.
+    let embedded = changes
+        .imported_images
+        .saturating_sub(changes.gradient_images);
+    let raster_image_count =
+        rewritten.omitted_images + content.pictures_expected.saturating_sub(embedded);
     Ok(ParsedImport {
         source_sha256: format!("{:x}", Sha256::digest(bytes)),
         document_size_mm,
@@ -942,6 +971,9 @@ fn walk(
     // The reviewed import keeps artwork whose effects it cannot keep, and counts it.
     let lenient = raster_policy != RasterPolicy::Reject;
     for node in group.children() {
+        if content.cancel.load(std::sync::atomic::Ordering::Acquire) {
+            return Err("Import cancelled".into());
+        }
         match node {
             usvg::Node::Group(group) => {
                 if lenient && group_effect(group) {
@@ -1470,6 +1502,49 @@ mod tests {
     use super::*;
 
     #[test]
+    fn quality884_cancel_after_svg_parse_stops_before_decoding_or_collecting_paths() {
+        let png = picture_data();
+        for (body, pixels) in [
+            (r#"<path d="M1 1L4 2L8 7Z"/>"#.to_string(), 0),
+            (
+                format!(r#"<image width="2" height="1" xlink:href="{png}"/>"#),
+                2,
+            ),
+        ] {
+            let svg = format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="10" height="10">{body}</svg>"#
+            );
+            let tree = usvg::Tree::from_data(svg.as_bytes(), &usvg::Options::default()).unwrap();
+            for stopped in [false, true] {
+                let cancel = std::sync::atomic::AtomicBool::new(stopped);
+                let mut content = Content {
+                    cancel: &cancel,
+                    pixels: 11,
+                    ..Content::strict()
+                };
+                let mut paths = Vec::new();
+                let result = walk(
+                    tree.root(),
+                    RasterPolicy::Complete,
+                    &Default::default(),
+                    &mut groups::GroupTree::default(),
+                    &mut paths,
+                    &mut content,
+                );
+                if stopped {
+                    assert_eq!(result, Err("Import cancelled".into()));
+                    assert!(paths.is_empty());
+                    assert_eq!(content.pixels, 11);
+                } else {
+                    result.unwrap();
+                    assert_eq!(paths.len(), 1);
+                    assert_eq!(content.pixels, 11 + pixels);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn neutral_editor_styles_import_and_real_effects_stay_refused() {
         let svg = |body: &str| {
             format!(
@@ -1607,6 +1682,40 @@ mod tests {
         .write_to(&mut bytes, image::ImageFormat::Png)
         .unwrap();
         format!("data:image/png;base64,{}", base64(&bytes.into_inner()))
+    }
+
+    #[test]
+    fn quality884_gradient_never_masks_an_omitted_embedded_picture() {
+        let data = picture_data();
+        // Just the PNG signature. The reader cannot recover the dimensions.
+        let broken =
+            r#"<image width="1" height="1" xlink:href="data:image/png;base64,iVBORw0KGgo="/>"#;
+        let picture = format!(r#"<image width="2" height="1" xlink:href="{data}"/>"#);
+        let gradient = r##"<rect x="3" y="3" width="1" height="1" fill="url(#g)"/>"##;
+        for (body, imported, shaded, omitted) in [
+            (broken.to_owned(), 0, 0, 1),
+            (format!("{picture}{gradient}"), 2, 1, 0),
+            (format!("{broken}{gradient}"), 1, 1, 1),
+            (format!("{gradient}{broken}{picture}"), 2, 1, 1),
+            (format!("{broken}{broken}{gradient}"), 1, 1, 2),
+        ] {
+            let svg = format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="10mm" height="10mm" viewBox="0 0 10 10">
+                <defs><linearGradient id="g"><stop offset="0" stop-color="#000000"/><stop offset="1" stop-color="#ffffff"/></linearGradient></defs>
+                <path d="M0 0H2V3Z"/>{body}</svg>"##
+            );
+            let proposal = propose(
+                svg.as_bytes(),
+                &Document::default(),
+                RasterPolicy::Complete,
+                None,
+            )
+            .unwrap();
+            let review = proposal.inspection();
+            assert_eq!(review.changes.imported_images, imported);
+            assert_eq!(review.changes.gradient_images, shaded);
+            assert_eq!(review.raster_image_count, omitted, "{body}");
+        }
     }
 
     #[test]
@@ -2195,6 +2304,7 @@ mod center_provenance_tests {
                     None,
                     &|_, _, _| None,
                     &Default::default(),
+                    &mut 0,
                 )
                 .err()
                 .unwrap()
@@ -2207,6 +2317,7 @@ mod center_provenance_tests {
                 None,
                 &|_, _, _| None,
                 &Default::default(),
+                &mut 0,
             )
             .unwrap();
             let actual: Vec<_> = parsed

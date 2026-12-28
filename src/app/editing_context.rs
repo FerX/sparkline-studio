@@ -2,7 +2,51 @@
 use super::*;
 use crate::document::{ArtworkLocation, JobId, Object};
 
+fn retain_selection<'a>(
+    primary: &mut Option<u64>,
+    selection: &mut BTreeSet<u64>,
+    objects: impl Iterator<Item = &'a Object> + Clone,
+    eligible: impl Fn(&Object) -> bool,
+) {
+    // Avoid allocating a set for small selections. With many IDs, repeated
+    // searches would scan the document once per ID.
+    if selection.len() <= 4 {
+        let keep = |id: &u64| objects.clone().any(|o| o.id == *id && eligible(o));
+        *primary = primary.filter(keep);
+        selection.retain(keep);
+        return;
+    }
+
+    let mut retained = BTreeSet::new();
+    let mut retained_primary = None;
+    for object in objects {
+        let id = object.id;
+        let member = selection.contains(&id);
+        let is_primary = *primary == Some(id);
+        if (member || is_primary) && eligible(object) {
+            if member {
+                retained.insert(id);
+            }
+            if is_primary {
+                retained_primary = Some(id);
+            }
+        }
+    }
+    *primary = retained_primary;
+    *selection = retained;
+}
+
 impl Studio {
+    pub(super) fn retain_visible_selection(&mut self, owner: Option<ArtworkLocation>) {
+        let doc = &self.doc;
+        retain_selection(
+            &mut self.selected,
+            &mut self.selection,
+            doc.objects.iter(),
+            |o| owner.is_none_or(|location| o.location == location) && doc.artwork_visible(o),
+        );
+    }
+
     pub(super) fn editing_location(&self) -> ArtworkLocation {
         self.editing_pool
             .filter(|job| *job == self.doc.active_job && self.doc.jobs.iter().any(|j| j.id == *job))
@@ -243,5 +287,152 @@ mod tests {
         app.open_image_editor(false);
         assert!(app.image_editor.is_none());
         app.doc.validate().unwrap();
+    }
+    #[test]
+    fn large_selection_scans_the_document_once() {
+        let (mut app, _, _) = pool_fixture();
+        for _ in 0..127 {
+            app.doc.add("Box", Geometry::Rectangle, [1., 1.], [2., 2.]);
+        }
+        let mut ids: BTreeSet<_> = app.doc.objects.iter().map(|o| o.id).collect();
+        let initial = ids.clone();
+        let mut primary = ids.last().copied();
+        let visits = std::cell::Cell::new(0);
+        retain_selection(
+            &mut primary,
+            &mut ids,
+            app.doc
+                .objects
+                .iter()
+                .rev()
+                .inspect(|_| visits.set(visits.get() + 1)),
+            |_| true,
+        );
+        assert_eq!(ids, initial);
+        assert_eq!(primary, initial.last().copied());
+        assert_eq!(visits.get(), app.doc.objects.len());
+    }
+
+    #[test]
+    fn selection_filters_preserve_the_primary_independently_on_both_paths() {
+        let (mut app, _, pool) = pool_fixture();
+        let ids: Vec<_> = (0..10)
+            .map(|_| app.doc.add("Box", Geometry::Rectangle, [1., 1.], [2., 2.]))
+            .collect();
+        app.doc
+            .objects
+            .iter_mut()
+            .find(|o| o.id == ids[0])
+            .unwrap()
+            .visible = false;
+        app.doc.objects.reverse();
+        for count in [0, 1, 4, 5, 9] {
+            for primary in [None, Some(ids[9]), Some(pool), Some(ids[0]), Some(u64::MAX)] {
+                app.selected = primary;
+                app.selection = ids[..count].iter().copied().collect();
+                app.retain_visible_selection(Some(app.editing_location()));
+                assert_eq!(app.selected, primary.filter(|id| *id == ids[9]));
+                assert_eq!(
+                    app.selection,
+                    ids[..count].iter().copied().skip(1).collect()
+                );
+            }
+        }
+        app.selection = ids.iter().copied().chain([pool, u64::MAX]).collect();
+        app.selected = Some(pool);
+        app.prune_hidden_selection();
+        assert_eq!(app.selected, Some(pool));
+        assert_eq!(
+            app.selection,
+            ids[1..].iter().copied().chain([pool]).collect()
+        );
+    }
+
+    #[test]
+    fn undo_redo_filter_large_selections_against_the_restored_document() {
+        let (mut app, _, pool) = pool_fixture();
+        let ids: Vec<_> = (0..12)
+            .map(|_| app.doc.add("Box", Geometry::Rectangle, [1., 1.], [2., 2.]))
+            .collect();
+        let original = app.doc.clone();
+        app.saved = original.clone();
+        app.doc
+            .objects
+            .iter_mut()
+            .find(|o| o.id == ids[1])
+            .unwrap()
+            .visible = false;
+        let new_id = app.doc.add("New", Geometry::Rectangle, [1., 1.], [2., 2.]);
+        app.commit_change(original.clone());
+        let modified = app.doc.clone();
+        app.selection = ids.iter().copied().chain([pool, new_id]).collect();
+        app.selected = Some(new_id);
+        app.undo_action();
+        assert_eq!(app.doc, original);
+        assert!(!app.dirty());
+        assert_eq!(app.selected, None);
+        assert_eq!(app.selection, ids.iter().copied().collect());
+        app.selected = Some(ids[1]);
+        app.redo_action();
+        assert_eq!(app.doc, modified);
+        assert!(app.dirty());
+        assert_eq!(app.selected, None);
+        assert_eq!(
+            app.selection,
+            ids.iter().copied().filter(|id| *id != ids[1]).collect()
+        );
+        assert_eq!(app.history.undo.len(), 1);
+        assert!(app.history.redo.is_empty());
+    }
+
+    #[test]
+    fn visibility_and_editing_owner_are_separate_for_extended_selections() {
+        let (mut app, _, pool) = pool_fixture();
+        let page = app.doc.active_page;
+        let second = app
+            .doc
+            .add_page(app.doc.active_job, "Other", [90., 90.], [450., 0.])
+            .unwrap();
+        let layer = app.doc.active_layer_id();
+        let ids: Vec<_> = (0..8)
+            .map(|_| app.doc.add("Box", Geometry::Rectangle, [1., 1.], [2., 2.]))
+            .collect();
+        app.doc
+            .objects
+            .iter_mut()
+            .find(|o| o.id == ids[0])
+            .unwrap()
+            .nesting_role = crate::document::ArtworkNestingRole::NoGo;
+        app.doc
+            .objects
+            .iter_mut()
+            .find(|o| o.id == ids[1])
+            .unwrap()
+            .location = ArtworkLocation::Page(second);
+        let all: BTreeSet<_> = ids.iter().copied().chain([pool]).collect();
+        app.selection = all.clone();
+        app.selected = Some(ids[1]);
+        app.prune_hidden_selection();
+        assert_eq!(app.selection, all);
+        assert_eq!(app.selected, Some(ids[1]));
+        app.retain_visible_selection(Some(ArtworkLocation::Page(page)));
+        assert_eq!(app.selected, None);
+        assert_eq!(
+            app.selection,
+            ids.iter().copied().filter(|id| *id != ids[1]).collect()
+        );
+        app.activate_unplaced(app.doc.active_job).unwrap();
+        app.selection = all.clone();
+        app.selected = Some(pool);
+        app.retain_visible_selection(Some(app.editing_location()));
+        assert_eq!(app.selected, Some(pool));
+        assert_eq!(app.selection, BTreeSet::from([pool]));
+        app.return_to_page_editing();
+        app.selection = all;
+        app.selected = Some(ids[0]);
+        app.doc.set_layer_visibility(layer, false).unwrap();
+        app.prune_hidden_selection();
+        assert_eq!(app.selected, Some(ids[0]));
+        assert_eq!(app.selection, BTreeSet::from([ids[0]]));
     }
 }

@@ -81,16 +81,20 @@ pub fn capture_in(
         return Err("Clipboard selection contains duplicate or missing artwork".into());
     }
 
-    if let Some(scope) = scope {
+    let parent_members = if let Some(scope) = scope {
         let parent = source
             .groups
             .iter()
             .find(|g| g.id == scope)
             .ok_or("Clipboard group scope is missing")?;
-        if ids.iter().any(|id| !parent.member_ids.contains(id)) {
+        let members: HashSet<_> = parent.member_ids.iter().copied().collect();
+        if ids.iter().any(|id| !members.contains(id)) {
             return Err("Clipboard selection is outside the current group".into());
         }
-    }
+        Some(members)
+    } else {
+        None
+    };
     // Settle group and link dependencies inside the selected subtree's parent.
     loop {
         cancelled(cancel)?;
@@ -117,9 +121,8 @@ pub fn capture_in(
         return Err("Artwork clipboard dependency closure is incomplete".into());
     }
 
-    if let Some(scope) = scope {
-        let parent = source.groups.iter().find(|g| g.id == scope).unwrap();
-        if closure.iter().any(|id| !parent.member_ids.contains(id)) {
+    if let Some(members) = parent_members {
+        if closure.iter().any(|id| !members.contains(id)) {
             return Err("Linked clipboard dependencies extend outside the current group".into());
         }
     }

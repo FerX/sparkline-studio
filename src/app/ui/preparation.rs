@@ -15,13 +15,14 @@ impl Studio {
         let header_space = if short { 32. } else { control_height + 19. };
         let complete_rows_height =
             header_space + visible_layer_rows as f32 * (control_height + 6.0);
+        let active = self.doc.active_layer_id();
         let recipe_height = control_height * 2.0
             + 18.0
             + if self
                 .doc
                 .layers
                 .iter()
-                .find(|layer| layer.id == self.doc.active_layer_id())
+                .find(|layer| layer.id == active)
                 .is_some_and(|layer| layer.program.stages().len() > 1)
             {
                 control_height
@@ -204,20 +205,18 @@ impl Studio {
             .active_job_layers()
             .map(|layer| layer_table::Row::new(ctx, layer, self.displayed_layer_recipe(layer)))
             .collect();
-        let issues = self.current_report().is_some_and(|r| !r.rows.is_empty());
+        let counts = self.findings_by_layer();
+        let issues = !counts.is_empty();
         if issues {
             for row in &mut layers {
-                row.findings = Some(self.layer_findings(row.id));
+                row.findings = Some(counts.get(&row.id).copied().unwrap_or_default());
             }
         }
         let mut inspect = None;
         let mut activate_layer = None;
         let mut edit_layer = None;
-        let active_index = self
-            .doc
-            .layers
-            .iter()
-            .position(|layer| layer.id == self.doc.active_layer_id());
+        let active = self.doc.active_layer_id();
+        let active_index = self.doc.layers.iter().position(|layer| layer.id == active);
         let previous = active_index.and_then(|index| {
             self.doc.layers[..index]
                 .iter()
@@ -232,7 +231,6 @@ impl Studio {
                 .find(|(_, layer)| layer.job_id == self.doc.active_job)
                 .map(|(index, _)| index)
         });
-        let active = self.doc.active_layer_id();
         let last_layer = previous.is_none() && next.is_none();
         let can_remove = !last_layer && self.document_operations_idle();
         let mut move_up = false;

@@ -629,7 +629,12 @@ impl Studio {
                 ui.horizontal(|ui| {
                     self.project_io.show_status(ui);
                     self.import_status_ui(ui);
+                    // Fit group buttons into a single 32-point status row. Longer
+                    // notices can still wrap and increase the panel height.
+                    let padding = ui.spacing().button_padding.y;
+                    ui.spacing_mut().button_padding.y = padding.min(5.);
                     self.group_navigation_ui(ui);
+                    ui.spacing_mut().button_padding.y = padding;
                     if self.independence_job.is_some() {
                         ui.spinner();
                         if ui

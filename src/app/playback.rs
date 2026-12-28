@@ -1529,7 +1529,8 @@ fn stage_png(
     let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
     encode(temp.as_file_mut())?;
     temp.as_file().sync_all().map_err(|e| e.to_string())?;
-    destination.publish_staged(temp.path(), cancel)
+    let temp = temp.into_temp_path();
+    destination.publish_staged(&temp, cancel)
 }
 impl Drop for Studio {
     fn drop(&mut self) {

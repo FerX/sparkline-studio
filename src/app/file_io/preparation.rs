@@ -273,21 +273,23 @@ fn prepare_import_with_budget(
     let bytes = read_artwork_bytes(path, cancel, max_encoded_bytes)?;
     stage.store(1, Ordering::Relaxed);
     let first_id = document.next_id;
-    let mut decoded_pixels = 0;
+    let decoded_pixels;
     let mut changes = svg_io::SvgChanges::default();
     let mut fonts = super::font_choice::FontChoice::default();
     let (notice, raster_count) = if svg {
         // Parse once. Omitted raster content requires explicit consent before the
         // prepared document can be published; no external raster is loaded.
         let installed = super::svg_fonts::Installed::new(cancel);
-        let proposal = svg_io::propose_with_fonts(
+        let (proposal, charged) = svg_io::propose_with_pixel_budget(
             &bytes,
             &document,
             svg_io::RasterPolicy::Complete,
             Some(path),
             &|family, weight, italic| installed.find(family, weight, italic),
             cancel,
+            max_pixels,
         )?;
+        decoded_pixels = charged;
         let inspection = proposal.inspection();
         changes = inspection.changes.clone();
         check_cancel(cancel)?;
@@ -454,6 +456,54 @@ mod orientation_tests {
             assert_eq!(Document::load(&saved).unwrap(), prepared.document);
         }
     }
+    #[test]
+    fn quality880_svg_charges_embedded_and_gradient_pixels_against_remaining_batch() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("batch.svg");
+        let run = |remaining| {
+            prepare_import_with_budget(
+                Document::default(),
+                &file,
+                true,
+                &AtomicBool::new(false),
+                &AtomicU8::new(0),
+                (MAX_ENCODED_BYTES, remaining),
+                &mut None,
+                Landing::Standard,
+            )
+        };
+        let raster = svg_io::base64(&jpeg(1).0);
+        let source = |body: &str| {
+            format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="10mm" height="10mm" viewBox="0 0 10 10">{body}</svg>"#
+            )
+        };
+        let image = format!(
+            r#"<image x="0" y="0" width="6" height="4" xlink:href="data:image/jpeg;base64,{raster}"/>"#
+        );
+        let gradient = r##"<defs><linearGradient id="g"><stop offset="0" stop-color="#000000"/><stop offset="1" stop-color="#ffffff"/></linearGradient></defs><rect x="7" y="7" width="1" height="1" fill="url(#g)"/>"##;
+        for (body, pixels) in [
+            (image.clone(), 6),
+            (gradient.to_owned(), 100),
+            (format!("{image}{gradient}"), 106),
+            (format!("{gradient}{image}"), 106),
+        ] {
+            std::fs::write(&file, source(&body)).unwrap();
+            let (proposal, _, consumed) = run(pixels).unwrap();
+            assert_eq!(consumed, pixels);
+            assert_eq!(
+                proposal.changes.imported_images,
+                if pixels == 106 { 2 } else { 1 }
+            );
+            let Err(refusal) = run(pixels - 1) else {
+                panic!("aggregate pixel limit was not enforced")
+            };
+            assert!(refusal.contains("pixel budget"), "{refusal}");
+        }
+        std::fs::write(&file, source(r#"<path d="M0 0H2V3Z"/>"#)).unwrap();
+        assert_eq!(run(0).unwrap().2, 0);
+    }
+
     #[test]
     fn oriented_batch_has_one_undo_and_cancel_or_budget_cannot_publish_pixels() {
         let dir = tempfile::tempdir().unwrap();

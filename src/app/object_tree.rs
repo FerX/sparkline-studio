@@ -33,7 +33,7 @@ impl Key {
 }
 #[derive(Clone, Copy)]
 enum Item {
-    Header(Branch, usize, usize, bool),
+    Header(Branch, usize, usize, bool, usize),
     Leaf(usize, usize),
 }
 #[derive(Default)]
@@ -42,6 +42,11 @@ struct List {
     count: usize,
     reveal: Option<usize>,
     opened: BTreeSet<Branch>,
+}
+
+#[cfg(test)]
+thread_local! {
+    static GROUP_MATCHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 fn build(doc: &Document, key: &Key, stop: &AtomicBool) -> Option<List> {
@@ -56,7 +61,7 @@ fn build(doc: &Document, key: &Key, stop: &AtomicBool) -> Option<List> {
         .enumerate()
         .filter(|(_, g)| g.location == crate::document::ArtworkLocation::Page(key.page))
     {
-        groups.insert(g.id, i);
+        groups.insert(g.id, (i, std::cell::OnceCell::new()));
         for &id in &g.member_ids {
             if stop.load(Ordering::Relaxed) {
                 return None;
@@ -95,8 +100,14 @@ fn build(doc: &Document, key: &Key, stop: &AtomicBool) -> Option<List> {
             if chain.len() > crate::document::MAX_GROUP_DEPTH + 1 {
                 return None;
             }
-            let g = &doc.groups[groups[&next]];
-            matched = matched || g.name.to_lowercase().contains(&key.query);
+            // Match group names lazily, once per outline build, even across layers.
+            let (index, hit) = &groups[&next];
+            matched = matched
+                || *hit.get_or_init(|| {
+                    #[cfg(test)]
+                    GROUP_MATCHES.set(GROUP_MATCHES.get() + 1);
+                    doc.groups[*index].name.to_lowercase().contains(&key.query)
+                });
             chain.push(Branch(layer, Some(next)));
             parent = Some(next);
         }
@@ -114,7 +125,7 @@ fn build(doc: &Document, key: &Key, stop: &AtomicBool) -> Option<List> {
                     children
                         .entry(chain[depth - 1])
                         .or_default()
-                        .push(Item::Header(branch, groups[&id], 0, false));
+                        .push(Item::Header(branch, groups[&id].0, 0, false, depth));
                 }
             }
         }
@@ -129,19 +140,19 @@ fn build(doc: &Document, key: &Key, stop: &AtomicBool) -> Option<List> {
         .enumerate()
         .rev()
         .filter(|(_, l)| l.job_id == key.job && counts.contains_key(&Branch(l.id, None)))
-        .map(|(i, l)| Item::Header(Branch(l.id, None), i, 0, false))
+        .map(|(i, l)| Item::Header(Branch(l.id, None), i, 0, false, 0))
         .collect::<Vec<_>>();
     while let Some(item) = stack.pop() {
         if stop.load(Ordering::Relaxed) {
             return None;
         }
         match item {
-            Item::Header(branch, i, ..) => {
+            Item::Header(branch, i, _, _, depth) => {
                 let open = !key.query.is_empty()
                     || !key.closed.contains(&branch)
                     || list.opened.contains(&branch);
                 list.rows
-                    .push(Item::Header(branch, i, counts[&branch], open));
+                    .push(Item::Header(branch, i, counts[&branch], open, depth));
                 if open {
                     stack.extend(
                         children
@@ -406,6 +417,7 @@ impl Studio {
                 scroll = scroll.vertical_scroll_offset(i.saturating_sub(1) as f32 * (h + 2.));
             }
             let filtered = !tree.query.trim().is_empty();
+            let counts = std::cell::OnceCell::new();
             scroll.show_rows(ui, h, tree.list.rows.len(), |ui, range| {
                 for index in range {
                     let width = ui.available_width() - 8.;
@@ -413,7 +425,16 @@ impl Studio {
                         .allocate_ui_with_layout(
                             Vec2::new(width, h),
                             egui::Layout::left_to_right(egui::Align::Center),
-                            |ui| self.tree_row(ui, tree.list.rows[index], h, filtered, show_air),
+                            |ui| {
+                                self.tree_row(
+                                    ui,
+                                    tree.list.rows[index],
+                                    h,
+                                    filtered,
+                                    show_air,
+                                    &counts,
+                                )
+                            },
                         )
                         .inner;
                     if selected.is_some() {
@@ -435,6 +456,7 @@ impl Studio {
         h: f32,
         filtered: bool,
         has_air: bool,
+        counts: &std::cell::OnceCell<HashMap<u64, usize>>,
     ) -> Option<Action> {
         let ctx = ui.ctx().clone();
         let mut action = None;
@@ -443,7 +465,7 @@ impl Studio {
         ui.spacing_mut().item_spacing.x = 4.;
         ui.spacing_mut().button_padding = Vec2::new(4., 2.);
         match item {
-            Item::Header(branch, i, n, open) => {
+            Item::Header(branch, i, n, open, depth) => {
                 let toggle = |ui: &mut egui::Ui| {
                     let r = ui.add_enabled(
                         !filtered,
@@ -468,11 +490,9 @@ impl Studio {
                     ));
                     r.on_hover_text(label).clicked()
                 };
-                if let Some(group) = branch.1 {
+                if branch.1.is_some() {
                     let g = &self.doc.groups[i];
-                    ui.add_space(
-                        13. * (1 + self.doc.group_depth(group).unwrap_or(0).min(5)) as f32,
-                    );
+                    ui.add_space(13. * (1 + depth.min(5)) as f32);
                     let clicked = toggle(ui);
                     let label = format!("{} · {n}", g.name);
                     if (tree_label(ui, &label, [ui.available_width(), h], true, false).clicked()
@@ -500,7 +520,11 @@ impl Studio {
                     action = Some(Action::Layer(l.id));
                 }
 
-                let issues = self.layer_findings(l.id);
+                let issues = counts
+                    .get_or_init(|| self.findings_by_layer())
+                    .get(&l.id)
+                    .copied()
+                    .unwrap_or_default();
                 let room = ui.available_width()
                     - 60.
                     - if has_air { 30. } else { 0. }

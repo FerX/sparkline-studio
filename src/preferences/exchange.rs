@@ -259,8 +259,9 @@ pub fn write_preset_file(
             .map_err(write)?;
     }
     file.as_file().sync_all().map_err(write)?;
+    let staged = file.into_temp_path();
     destination
-        .publish_staged(file.path(), &std::sync::atomic::AtomicBool::new(false))
+        .publish_staged(&staged, &std::sync::atomic::AtomicBool::new(false))
         .map_err(PresetFileError::Write)?;
     Ok(())
 }

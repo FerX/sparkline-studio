@@ -1,6 +1,11 @@
 //! Direct workspace access reuses the native menu snapshot and guarded intents.
 use super::*;
 
+#[cfg(test)]
+thread_local! {
+    pub(super) static MENU_SNAPSHOTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl Studio {
     fn dispatch_workspace_access(
         &mut self,
@@ -101,37 +106,9 @@ impl Studio {
         clip: Rect,
         frames: &[(u64, Rect)],
     ) -> Vec<Rect> {
-        let jobs: Vec<_> = self
-            .doc
-            .jobs
-            .iter()
-            .filter_map(|job| {
-                let pages: Vec<_> = self
-                    .doc
-                    .pages
-                    .iter()
-                    .filter(|p| p.job_id == job.id)
-                    .collect();
-                let first = pages.first()?;
-                let (_, first_rect) = frames.iter().find(|(id, _)| *id == first.id)?;
-                let right = pages
-                    .iter()
-                    .filter_map(|p| frames.iter().find(|(id, _)| *id == p.id))
-                    .map(|(_, r)| r.right())
-                    .fold(first_rect.right(), f32::max);
-                let (displayed, size) = self.doc.job_page_format(job.id)?;
-                Some((
-                    job.id,
-                    job.name.clone(),
-                    displayed.id,
-                    *first_rect,
-                    right,
-                    pages.len(),
-                    displayed.name.clone(),
-                    size,
-                ))
-            })
-            .collect();
+        let jobs = job_cards(&self.doc, frames);
+        // AddPage and NewJob both use the document admission gate. Read it
+        // live for each button. Popup contents and clicks still use the menu.
         let mut targets = Vec::new();
         let mut new_job_anchor: Option<Pos2> = None;
         for (job_id, name, page_id, page, right, count, page_name, size) in jobs {
@@ -167,10 +144,7 @@ impl Studio {
                         .max_rect(compact),
                 );
                 child.set_clip_rect(clip);
-                let enabled =
-                    self.menu_snapshot(ctx).actions().iter().any(|i| {
-                        i.action == Some(crate::native_menu::Action::AddPage) && i.enabled
-                    });
+                let enabled = self.page_navigation_allowed(ctx);
                 let gear = super::icons::canvas_button(
                     &mut child,
                     "settings",
@@ -244,10 +218,7 @@ impl Studio {
                         .max_rect(card),
                 );
                 child.set_clip_rect(clip);
-                let enabled =
-                    self.menu_snapshot(ctx).actions().iter().any(|i| {
-                        i.action == Some(crate::native_menu::Action::AddPage) && i.enabled
-                    });
+                let enabled = self.page_navigation_allowed(ctx);
                 child.painter().rect(
                     card,
                     5.,
@@ -383,10 +354,7 @@ impl Studio {
                         .max_rect(add),
                 );
                 child.set_clip_rect(clip);
-                let enabled =
-                    self.menu_snapshot(ctx).actions().iter().any(|i| {
-                        i.action == Some(crate::native_menu::Action::AddPage) && i.enabled
-                    });
+                let enabled = self.page_navigation_allowed(ctx);
                 if super::form_controls::describe_button(
                     child.add_enabled(enabled, egui::Button::new("+").min_size(add.size())),
                     super::localization::text(ctx, "workspace.add_page"),
@@ -409,11 +377,7 @@ impl Studio {
                         .max_rect(area),
                 );
                 child.set_clip_rect(clip);
-                let enabled = self
-                    .menu_snapshot(ctx)
-                    .actions()
-                    .iter()
-                    .any(|i| i.action == Some(crate::native_menu::Action::NewJob) && i.enabled);
+                let enabled = self.page_navigation_allowed(ctx);
                 if super::form_controls::describe_button(
                     child.add_enabled(enabled, egui::Button::new("+").min_size(area.size())),
                     super::localization::text(ctx, "workspace.new_job"),
@@ -429,6 +393,48 @@ impl Studio {
 }
 
 /// Text and card selection both stop before the leftmost action.
+// Keep job order and first-page anchoring independent of the displayed page.
+type JobCard = (u64, String, u64, Rect, f32, usize, String, [f64; 2]);
+
+fn job_cards(doc: &Document, frames: &[(u64, Rect)]) -> Vec<JobCard> {
+    use std::collections::HashMap;
+    let mut by_page = HashMap::with_capacity(frames.len());
+    for &(id, rect) in frames {
+        by_page.entry(id).or_insert(rect);
+    }
+    let mut by_job = HashMap::with_capacity(doc.jobs.len());
+    for page in &doc.pages {
+        let rect = by_page.get(&page.id).copied();
+        let (_, displayed, right, count) =
+            by_job
+                .entry(page.job_id)
+                .or_insert((rect, page, f32::NEG_INFINITY, 0));
+        if page.id == doc.active_page {
+            *displayed = page;
+        }
+        if let Some(rect) = rect {
+            *right = right.max(rect.right());
+        }
+        *count += 1;
+    }
+    doc.jobs
+        .iter()
+        .filter_map(|job| {
+            let &(first, displayed, right, count) = by_job.get(&job.id)?;
+            Some((
+                job.id,
+                job.name.clone(),
+                displayed.id,
+                first?,
+                right,
+                count,
+                displayed.name.clone(),
+                job.default_page_size_mm.unwrap_or(displayed.size),
+            ))
+        })
+        .collect()
+}
+
 fn job_card_layout(card: Rect, has_note: bool) -> (Rect, Rect, Option<Rect>) {
     let compact = card.height() < 76.;
     let size = if compact { 24. } else { 30. };
@@ -475,6 +481,89 @@ fn job_control_rects(first_page: Rect, right: f32, zoom: f32) -> (Rect, Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cards_879_preserve_job_order_active_format_and_first_frame_anchor() {
+        let mut doc = Document::default();
+        let first = doc.active_page;
+        let job = doc.active_job;
+        let second = doc.add_job("Second").unwrap();
+        let other = doc.active_page;
+        let added = doc.add_page(job, "Later", [20., 35.], [111., 0.]).unwrap();
+        doc.jobs[0].default_page_size_mm = Some([70., 80.]);
+        let origin = Rect::from_min_size(Pos2::ZERO, Vec2::new(101., 100.));
+        let next = origin.translate(Vec2::new(111., 0.));
+        let frames = [
+            (added, next),
+            (other, origin),
+            (first, origin),
+            (first, next),
+        ];
+        for active in [first, added, other] {
+            doc.set_active_page(active).unwrap();
+            let cards = job_cards(&doc, &frames);
+            assert_eq!(cards.len(), 2);
+            for (index, id) in [job, second].into_iter().enumerate() {
+                let (page, size) = doc.job_page_format(id).unwrap();
+                let card = &cards[index];
+                assert_eq!(
+                    (card.0, card.2, card.3, card.7),
+                    (id, page.id, origin, size)
+                );
+                assert_eq!(card.6, page.name);
+            }
+            assert_eq!((cards[0].4, cards[0].5), (next.right(), 2));
+            assert_eq!((cards[1].4, cards[1].5), (origin.right(), 1));
+        }
+        assert_eq!(job_cards(&doc, &frames[..2]).len(), 1);
+    }
+
+    #[test]
+    fn workspace_cards_879_match_menu_admission_without_rebuilding_it_on_paint() {
+        use crate::native_menu::Action;
+        let ctx = egui::Context::default();
+        let mut app = Studio::initialize(&ctx, false, None);
+        let id = app.doc.add("Part", Geometry::Rectangle, [2., 2.], [1., 1.]);
+        let original = app.doc.clone();
+        let page = Rect::from_min_size(Pos2::new(300., 100.), Vec2::new(230., 380.));
+        let frames = [(app.doc.active_page, page)];
+        for (zoom, selected) in [(1., None), (3., Some(id))] {
+            app.zoom = zoom;
+            app.select_single(selected);
+            for blocked in [false, true] {
+                app.about_open = blocked;
+                let _ = ctx.run(Default::default(), |ctx| {
+                    let allowed = app.page_navigation_allowed(ctx);
+                    assert_eq!(allowed, !blocked);
+                    MENU_SNAPSHOTS.set(0);
+                    let snapshot = app.menu_snapshot(ctx);
+                    assert_eq!(MENU_SNAPSHOTS.get(), 1);
+                    for action in [Action::NewJob, Action::AddPage] {
+                        let item = snapshot
+                            .actions()
+                            .into_iter()
+                            .find(|i| i.action == Some(action))
+                            .unwrap();
+                        assert_eq!(item.enabled, allowed);
+                        assert_eq!(item.revision, Some(app.revision));
+                    }
+                    MENU_SNAPSHOTS.set(0);
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        let targets = app.canvas_job_controls(ui, ctx, ui.clip_rect(), &frames);
+                        assert_eq!(targets.len(), 3);
+                    });
+                    assert_eq!(
+                        MENU_SNAPSHOTS.get(),
+                        0,
+                        "drawing a closed job card must not build the full menu"
+                    );
+                });
+                assert_eq!(app.doc, original);
+                assert_eq!(app.selected, selected);
+                assert!(app.history.undo.is_empty() && app.history.redo.is_empty());
+            }
+        }
+    }
 
     #[test]
     fn long_job_and_page_names_leave_note_action_clickable_771() {

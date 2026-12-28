@@ -154,12 +154,13 @@ fn save_catalog(
         ));
     }
     decode_material_libraries(&verified)?;
+    let staged = temporary.into_temp_path();
     if let Some(review) = destination {
         review
-            .publish_staged(temporary.path(), &std::sync::atomic::AtomicBool::new(false))
+            .publish_staged(&staged, &std::sync::atomic::AtomicBool::new(false))
             .map_err(MaterialError::Invalid)
     } else {
-        crate::project_storage::replace_file_atomically(temporary.path(), path)
+        crate::project_storage::replace_file_atomically(&staged, path)
             .map_err(MaterialError::Invalid)?;
         Ok(())
     }
@@ -345,6 +346,33 @@ mod tests {
             decode_material_libraries(&bytes),
             Err(MaterialError::Limit(_))
         ));
+    }
+
+    #[test]
+    fn quality884_replacement_and_reviewed_material_export_leave_only_the_new_catalog() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("materials.json");
+        let empty = MaterialLibraries::default();
+        let catalog = fixture();
+        assert_ne!(catalog, empty);
+        save_material_libraries_atomic(&path, &empty).unwrap();
+        save_material_libraries_atomic(&path, &catalog).unwrap();
+        assert_eq!(
+            fs::read(&path).unwrap(),
+            encode_material_libraries(&catalog).unwrap()
+        );
+        let review = crate::plan_export::DestinationReview::capture(path.clone(), true).unwrap();
+        export_material_libraries(&review, &empty).unwrap();
+        assert_eq!(
+            fs::read(&path).unwrap(),
+            encode_material_libraries(&empty).unwrap()
+        );
+        assert!(export_material_libraries(&review, &catalog).is_err());
+        assert_eq!(
+            fs::read(&path).unwrap(),
+            encode_material_libraries(&empty).unwrap()
+        );
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
     #[test]

@@ -40,6 +40,7 @@ pub(super) struct RecoveredDocument {
 pub(super) enum RecoveryEvent {
     Ready,
     CandidatesChanged,
+    DiscoveryWarning { message: String },
     SnapshotSaved { revision: u64 },
     CurrentRetired,
     CandidateDiscarded { origin: RecoveryOrigin },
@@ -210,6 +211,8 @@ impl RecoveryController {
     ) -> Self {
         let (sender, receiver) = mpsc::channel();
         let worker_root = root.clone();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let worker_cancel = Arc::clone(&cancel);
         #[cfg(test)]
         let worker_directory = test_directory.clone();
         let _ = thread::spawn(move || {
@@ -217,18 +220,17 @@ impl RecoveryController {
                 let store = RecoveryStore::new(worker_root, RecoveryLimits::default())?;
                 #[cfg(test)]
                 let store = store.with_test_directory(worker_directory);
-                let cancel = AtomicBool::new(false);
-                let (candidates, discovery_warning) = match store.discover_with_warnings(&cancel) {
-                    Ok((candidates, warnings)) => (
-                        candidates,
-                        (!warnings.is_empty()).then(|| warnings.join("\n")),
-                    ),
-                    Err(error) => (Vec::new(), Some(error.to_string())),
+                let (candidates, mut warnings) = match store.discover_with_warnings(&worker_cancel)
+                {
+                    Ok(found) => found,
+                    Err(RecoveryError::Cancelled) => return Err(RecoveryError::Cancelled),
+                    Err(error) => (Vec::new(), vec![error.to_string()]),
                 };
-                // Clean and empty abandoned sessions are never candidates and are
-                // reclaimed before max-session admission. Work is never pruned.
-                store.prune_unused_sessions()?;
-                let session = store.begin_session(timestamp_ms)?;
+                // Hold each lock only while needed. A cancelled initializer must
+                // never advance from discovery to pruning or admission.
+                store.prune_cancellable(&worker_cancel, Some(&mut warnings))?;
+                let session = store.begin_session_cancellable(timestamp_ms, &worker_cancel)?;
+                let discovery_warning = (!warnings.is_empty()).then(|| warnings.join("\n"));
                 Ok::<_, RecoveryError>((store, session, candidates, discovery_warning))
             })();
             let output = match result {
@@ -238,6 +240,7 @@ impl RecoveryController {
                     candidates,
                     discovery_warning,
                 },
+                Err(RecoveryError::Cancelled) => WorkerOutput::Cancelled,
                 Err(error) => WorkerOutput::Failed(error.to_string()),
             };
             let _ = sender.send(output);
@@ -247,7 +250,7 @@ impl RecoveryController {
             session: None,
             active: Some(ActiveJob {
                 kind: ActiveKind::Initialize,
-                cancel: Arc::new(AtomicBool::new(false)),
+                cancel,
                 receiver,
             }),
             queued: VecDeque::new(),
@@ -579,6 +582,9 @@ impl RecoveryController {
                 candidates,
                 discovery_warning,
             } => {
+                if self.failed || self.unclean_exit_reviewed {
+                    return;
+                }
                 self.store = Some(store);
                 self.session = Some(session);
                 self.candidates = candidates;
@@ -587,7 +593,7 @@ impl RecoveryController {
                     events.push(RecoveryEvent::CandidatesChanged);
                 }
                 if let Some(message) = discovery_warning {
-                    events.push(RecoveryEvent::Failed { message });
+                    events.push(RecoveryEvent::DiscoveryWarning { message });
                 }
             }
             WorkerOutput::Allocated {
@@ -788,6 +794,10 @@ impl RecoveryController {
             Intent::MarkClean { .. } => ActiveKind::MarkClean,
         };
         let _ = thread::spawn(move || {
+            if worker_cancel.load(Ordering::Relaxed) {
+                let _ = sender.send(WorkerOutput::Cancelled);
+                return;
+            }
             let output = match intent {
                 Intent::Allocate {
                     generation,
@@ -824,7 +834,7 @@ impl RecoveryController {
                     document_id,
                     timestamp_ms,
                 } => session
-                    .retire_document(&document_id, timestamp_ms)
+                    .retire_document_cancellable(&document_id, timestamp_ms, &worker_cancel)
                     .map(|()| WorkerOutput::Retired {
                         generation,
                         document_id,
@@ -833,7 +843,18 @@ impl RecoveryController {
                     origin,
                     timestamp_ms,
                 } => store
-                    .discard_document(&origin.session_id, &origin.document_id, timestamp_ms)
+                    .discard_document_cancellable(
+                        &origin.session_id,
+                        &origin.document_id,
+                        timestamp_ms,
+                        &worker_cancel,
+                    )
+                    .or_else(|e| match e {
+                        // Another instance may already have discarded this exact
+                        // candidate. The store verified its absence under lock.
+                        RecoveryError::NotFound => Ok(()),
+                        error => Err(error),
+                    })
                     .map(|()| WorkerOutput::CandidateDiscarded { origin }),
                 Intent::MarkClean { timestamp_ms } => session
                     .mark_clean_shutdown(timestamp_ms)
@@ -876,6 +897,10 @@ impl super::Studio {
                     if self.close_origin.is_some() {
                         self.finish_close_request(ctx);
                     }
+                }
+                RecoveryEvent::DiscoveryWarning { message } => {
+                    // A warning must not consume an otherwise healthy close request.
+                    self.fail_notice("recovery.notice.failed", message);
                 }
                 RecoveryEvent::Failed { message } => {
                     if self.close_origin.is_some() {
@@ -1297,11 +1322,244 @@ mod tests {
         assert!(damaged.snapshot_path.exists(), "retain damaged evidence");
     }
 
+    fn start_with_draft(root: &Path) -> PathBuf {
+        let store = RecoveryStore::new(root.to_owned(), RecoveryLimits::default()).unwrap();
+        let stale = store.begin_session(1).unwrap();
+        let id = stale.allocate_document(None, 2).unwrap();
+        stale
+            .write_snapshot(
+                &id,
+                &document("Keep this draft"),
+                3,
+                None,
+                4,
+                &AtomicBool::new(false),
+            )
+            .unwrap()
+            .snapshot_path
+    }
+
+    fn expire_shutdown(controller: &mut RecoveryController) {
+        controller.request_clean_shutdown(9);
+        controller.shutdown_started = Some(Instant::now() - Duration::from_secs(6));
+        let events = controller.poll();
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, RecoveryEvent::Failed { .. })));
+        assert!(!events.contains(&RecoveryEvent::Ready));
+        assert!(!controller.ready_to_close());
+    }
+
+    fn stops_while_locked(controller: &mut RecoveryController, lock: std::fs::File) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while controller.is_busy() && Instant::now() < deadline {
+            assert!(controller.poll().is_empty());
+            thread::sleep(Duration::from_millis(1));
+        }
+        let stopped = !controller.is_busy();
+        drop(lock);
+        wait_until(controller, |state| !state.is_busy());
+        stopped
+    }
+
+    #[test]
+    fn quality884_timeout_interrupts_the_real_initializer_without_a_late_session() {
+        let root = tempdir().unwrap();
+        let store = RecoveryStore::new(root.path().to_owned(), RecoveryLimits::default()).unwrap();
+        let unused = store.begin_session(1).unwrap();
+        let path = root.path().join(unused.id().as_str());
+        drop(unused);
+        let lock = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(root.path().join("store.lock"))
+            .unwrap();
+        lock.lock().unwrap();
+        let mut controller = RecoveryController::start(root.path().to_owned(), 2);
+        expire_shutdown(&mut controller);
+        let stopped = stops_while_locked(&mut controller, lock);
+        assert!(
+            stopped,
+            "initializer still needed another process to release its lock"
+        );
+        assert!(controller.session.is_none() && controller.failed && path.exists());
+        assert!(controller.retry_shutdown());
+        wait_until(&mut controller, |state| !state.is_busy());
+        assert!(controller.ready_to_close() && !path.exists());
+    }
+
+    #[test]
+    fn quality884_timeout_rejects_an_initialized_session_already_in_transit() {
+        let root = tempdir().unwrap();
+        let mut controller = RecoveryController::start(root.path().to_owned(), 1);
+        let active = controller.active.as_mut().unwrap();
+        let ready = active
+            .receiver
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap();
+        assert!(matches!(ready, WorkerOutput::Initialized { .. }));
+        let (tx, rx) = mpsc::channel();
+        active.receiver = rx;
+        tx.send(ready).unwrap();
+        expire_shutdown(&mut controller);
+        assert!(controller.failed && !controller.is_busy() && controller.session.is_none());
+        assert!(controller.retry_shutdown());
+        wait_until(&mut controller, |state| !state.is_busy());
+        assert!(controller.ready_to_close());
+    }
+
+    #[test]
+    fn quality884_shutdown_cancels_retirement_queued_behind_a_different_process() {
+        let (root, mut controller) = ready_controller();
+        snapshot_dirty(&mut controller, &document("Keep until retry"), 1);
+        let lock = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(root.path().join("store.lock"))
+            .unwrap();
+        lock.lock().unwrap();
+        controller.discard_current_after_review(8);
+        assert!(matches!(
+            controller.active.as_ref().map(|j| &j.kind),
+            Some(ActiveKind::Retire)
+        ));
+        expire_shutdown(&mut controller);
+        let stopped = stops_while_locked(&mut controller, lock);
+        assert!(stopped, "retirement ignored cancellation of the lock wait");
+        let store = controller.store.clone().unwrap();
+        drop(controller);
+        let drafts = store.discover(&AtomicBool::new(false)).unwrap();
+        assert_eq!(drafts.len(), 1);
+        assert_eq!(drafts[0].document.name, "Keep until retry");
+    }
+
+    #[test]
+    fn quality884_repeated_discard_from_two_instances_keeps_new_snapshots_enabled() {
+        for pruned in [false, true] {
+            let root = tempdir().unwrap();
+            let saved = start_with_draft(root.path());
+            let mut first = RecoveryController::start(root.path().to_owned(), 5);
+            wait_until(&mut first, |state| !state.is_busy());
+            let mut second = RecoveryController::start(root.path().to_owned(), 6);
+            wait_until(&mut second, |state| !state.is_busy());
+            assert_eq!(
+                first.candidates()[0].snapshot,
+                second.candidates()[0].snapshot
+            );
+            assert!(first.discard_candidate(0, 7));
+            wait_until(&mut first, |state| !state.is_busy());
+            assert!(!first.failed && !saved.exists());
+            if pruned {
+                assert_eq!(
+                    first
+                        .store
+                        .as_ref()
+                        .unwrap()
+                        .prune_unused_sessions()
+                        .unwrap(),
+                    1
+                );
+            }
+            assert!(second.discard_candidate(0, 8));
+            wait_until(&mut second, |state| !state.is_busy());
+            assert!(!second.failed, "{:?}", second.last_error);
+            assert!(second.candidates().is_empty());
+            snapshot_dirty(&mut second, &document("New draft"), 9);
+            assert!(!second.failed);
+            drop(second);
+            let fresh = first
+                .store
+                .as_ref()
+                .unwrap()
+                .discover(&AtomicBool::new(false))
+                .unwrap();
+            assert_eq!(fresh.len(), 1);
+            assert_eq!(fresh[0].document.name, "New draft");
+        }
+    }
+
+    #[test]
+    fn quality884_startup_quarantines_only_a_mismatched_identity_without_hiding_valid_work() {
+        let root = tempdir().unwrap();
+        let draft = start_with_draft(root.path());
+        let foreign = start_with_draft(root.path());
+        let folder = foreign.ancestors().nth(3).unwrap();
+        let file = folder.join("recovery.json");
+        let mut contents: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        contents["clean_shutdown"] = serde_json::json!(true);
+        contents["session_id"] = serde_json::json!("session-other");
+        let bytes = serde_json::to_vec(&contents).unwrap();
+        std::fs::write(&file, &bytes).unwrap();
+        let original = std::fs::read(&foreign).unwrap();
+        let mut controller = RecoveryController::start(root.path().to_owned(), 7);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut events = Vec::new();
+        while controller.is_busy() {
+            events.extend(controller.poll());
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(1));
+        }
+        assert!(events.iter().any(|e| matches!(e, RecoveryEvent::DiscoveryWarning { message } if message.contains("identity"))));
+        assert!(!events
+            .iter()
+            .any(|e| matches!(e, RecoveryEvent::Failed { .. })));
+        assert!(
+            controller.session.is_some() && !controller.failed,
+            "{:?}",
+            controller.last_error
+        );
+        assert_eq!(controller.candidates().len(), 1);
+        assert_eq!(controller.candidates()[0].snapshot.snapshot_path, draft);
+        snapshot_dirty(&mut controller, &document("New draft"), 8);
+        assert!(!controller.failed && controller.current.scheduled_revision == Some(8));
+        drop(controller);
+        let store = RecoveryStore::new(root.path().to_owned(), RecoveryLimits::default()).unwrap();
+        let (candidates, warnings) = store
+            .discover_with_warnings(&AtomicBool::new(false))
+            .unwrap();
+        assert_eq!(candidates.len(), 2);
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(std::fs::read(file).unwrap(), bytes);
+        assert_eq!(std::fs::read(foreign).unwrap(), original);
+    }
+
     fn ready_controller() -> (tempfile::TempDir, RecoveryController) {
         let root = tempdir().unwrap();
         let mut controller = RecoveryController::start(root.path().to_path_buf(), 1);
         wait_until(&mut controller, |controller| controller.session.is_some());
         (root, controller)
+    }
+
+    #[test]
+    fn quality884_restart_prunes_unused_sessions_without_hiding_recoverable_work() {
+        let root = tempdir().unwrap();
+        let store = RecoveryStore::new(root.path().to_owned(), RecoveryLimits::default()).unwrap();
+        let crashed = store.begin_session(1).unwrap();
+        let id = crashed.allocate_document(None, 2).unwrap();
+        let draft = document("Recoverable");
+        let cancel = AtomicBool::new(false);
+        let snapshot = crashed
+            .write_snapshot(&id, &draft, 1, None, 3, &cancel)
+            .unwrap();
+        let clean = store.begin_session(4).unwrap();
+        clean.mark_clean_shutdown(5).unwrap();
+        let empty = store.begin_session(6).unwrap();
+        let unused = [&clean, &empty].map(|session| root.path().join(session.id().as_str()));
+        drop((crashed, clean, empty));
+
+        let mut controller = RecoveryController::start(root.path().to_owned(), 7);
+        wait_until(&mut controller, |state| !state.is_busy());
+        assert!(!controller.failed, "{:?}", controller.last_error);
+        assert!(controller.session.is_some());
+        assert_eq!(controller.candidates().len(), 1);
+        assert_eq!(controller.candidates()[0].document, draft);
+        assert_eq!(controller.candidates()[0].snapshot, snapshot);
+        assert!(unused.iter().all(|path| !path.try_exists().unwrap()));
+        snapshot_dirty(&mut controller, &document("New draft"), 2);
+        assert!(!controller.failed, "{:?}", controller.last_error);
+        assert_eq!(controller.current.scheduled_revision, Some(2));
+        assert_eq!(store.discover(&cancel).unwrap()[0].snapshot, snapshot);
     }
 
     #[test]

@@ -13,7 +13,7 @@ enum WorkspaceAction {
     DividePage(PageId),
     DeletePage(PageId),
     ArrangeWorkspace,
-    MoveSelection(Vec<u64>),
+    MoveSelection { ids: Vec<u64>, unplaced: bool },
     DetachSelection(Vec<u64>),
 }
 
@@ -55,7 +55,10 @@ impl WorkspaceDialog {
     }
 
     fn move_selection(ids: Vec<u64>, doc: &Document) -> Self {
-        let target_page = if ids_are_unplaced(doc, &ids) {
+        // The source is captured with this revision-bound dialog. Repainting
+        // or choosing a destination never changes where the selection came from.
+        let unplaced = ids_are_unplaced(doc, &ids);
+        let target_page = if unplaced {
             doc.active_page
         } else {
             doc.pages
@@ -64,12 +67,12 @@ impl WorkspaceDialog {
                 .map_or(doc.active_page, |page| page.id)
         };
         Self {
-            action: WorkspaceAction::MoveSelection(ids.clone()),
+            action: WorkspaceAction::MoveSelection { ids, unplaced },
             division: None,
             name: String::new(),
             target_job: doc.active_job,
             target_page,
-            coordinates: if ids_are_unplaced(doc, &ids) {
+            coordinates: if unplaced {
                 MoveCoordinates::PreserveWorkspace
             } else {
                 MoveCoordinates::PreservePageLocal
@@ -588,7 +591,7 @@ impl Studio {
                         ));
                         ui.small(super::localization::text(ctx, "unplaced.processing_hint"));
                     }
-                    WorkspaceAction::MoveSelection(ids) => {
+                    WorkspaceAction::MoveSelection { ids, unplaced } => {
                         let destination = ui.label(super::localization::counted(
                             ctx,
                             "workspace.move_review",
@@ -609,8 +612,7 @@ impl Studio {
                         }
                         ui.separator();
                         ui.label(super::localization::text(ctx, "workspace.coordinates"));
-                        let unplaced = ids_are_unplaced(&self.doc, ids);
-                        ui.add_enabled_ui(!unplaced, |ui| {
+                        ui.add_enabled_ui(!*unplaced, |ui| {
                             ui.radio_value(
                                 &mut dialog.coordinates,
                                 MoveCoordinates::PreservePageLocal,
@@ -710,10 +712,10 @@ impl Studio {
         let coordinates = self.workspace_dialog.as_ref().unwrap().coordinates;
         let page_size = self.workspace_dialog.as_ref().unwrap().page_size;
         let notes = self.workspace_dialog.as_ref().unwrap().notes.clone();
-        let moving_selection = matches!(action, WorkspaceAction::MoveSelection(_));
+        let moving_selection = matches!(action, WorkspaceAction::MoveSelection { .. });
         let detaching = matches!(action, WorkspaceAction::DetachSelection(_));
         let transferred_ids = match &action {
-            WorkspaceAction::MoveSelection(ids) | WorkspaceAction::DetachSelection(ids) => {
+            WorkspaceAction::MoveSelection { ids, .. } | WorkspaceAction::DetachSelection(ids) => {
                 ids.clone()
             }
             _ => Vec::new(),
@@ -785,7 +787,7 @@ impl Studio {
                     Ok(())
                 })
             }
-            WorkspaceAction::MoveSelection(ids) => self.doc.move_objects_to_page(
+            WorkspaceAction::MoveSelection { ids, .. } => self.doc.move_objects_to_page(
                 &ids,
                 target_page,
                 coordinates,
@@ -873,7 +875,7 @@ fn workspace_title_key(action: &WorkspaceAction) -> &'static str {
         WorkspaceAction::DividePage(_) => "division.title",
         WorkspaceAction::DeletePage(_) => "workspace.title.delete_page",
         WorkspaceAction::ArrangeWorkspace => "workspace.title.arrange",
-        WorkspaceAction::MoveSelection(_) => "workspace.title.move_selection",
+        WorkspaceAction::MoveSelection { .. } => "workspace.title.move_selection",
         WorkspaceAction::DetachSelection(_) => "workspace.title.detach_selection",
     }
 }
@@ -996,19 +998,84 @@ fn page_selector(ui: &mut egui::Ui, doc: &Document, selected: &mut PageId, capti
     super::form_controls::finish_combo_choice(selector, caption, &label);
 }
 
+#[cfg(test)]
+thread_local! {
+    static UNPLACED_SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn ids_are_unplaced(doc: &Document, ids: &[u64]) -> bool {
-    doc.objects.iter().any(|o| {
-        ids.contains(&o.id)
-            && matches!(
+    #[cfg(test)]
+    UNPLACED_SCANS.set(UNPLACED_SCANS.get() + 1);
+    let mut pool = doc
+        .objects
+        .iter()
+        .filter(|o| {
+            matches!(
                 o.location,
                 crate::document::ArtworkLocation::Unplaced { .. }
             )
-    })
+        })
+        .peekable();
+    if ids.is_empty() || pool.peek().is_none() {
+        return false;
+    }
+    if ids.len() <= 4 {
+        return pool.any(|o| ids.contains(&o.id));
+    }
+    let selected: std::collections::HashSet<_> = ids.iter().copied().collect();
+    pool.any(|o| selected.contains(&o.id))
 }
 
 #[cfg(test)]
 mod reorder_tests {
     use super::*;
+
+    #[test]
+    fn move_page_879_resolves_source_once_and_keeps_stale_dialog_blocked() {
+        let ctx = egui::Context::default();
+        let mut app = Studio::initialize(&ctx, false, None);
+        let first = app.doc.active_page;
+        let second = app
+            .doc
+            .add_page(app.doc.active_job, "Other", [90., 90.], [450., 0.])
+            .unwrap();
+        let ids: Vec<_> = (0..256)
+            .map(|i| {
+                app.doc
+                    .add("Part", Geometry::Rectangle, [i as f64, 1.], [1., 1.])
+            })
+            .collect();
+        let pool = app
+            .doc
+            .add("Off page", Geometry::Rectangle, [10., 20.], [2., 2.]);
+        app.doc.move_objects_to_unplaced(&[pool]).unwrap();
+        let before = app.doc.clone();
+        let off_page = WorkspaceDialog::move_selection(vec![pool], &app.doc);
+        assert_eq!(off_page.target_page, first);
+        assert_eq!(off_page.coordinates, MoveCoordinates::PreserveWorkspace);
+        assert!(ids_are_unplaced(&app.doc, &[ids[0], pool]));
+        assert!(!ids_are_unplaced(&app.doc, &[]));
+        app.selected = ids.last().copied();
+        app.selection = ids.iter().copied().collect();
+        let selected = app.selected_ids();
+        UNPLACED_SCANS.set(0);
+        assert!(app.dispatch_workspace_menu(crate::native_menu::Action::MoveSelectionPage, None));
+        for _ in 0..3 {
+            let _ = ctx.run(Default::default(), |ctx| app.workspace_modal(ctx));
+            let dialog = app.workspace_dialog.as_ref().unwrap();
+            assert_eq!(dialog.target_page, second);
+            assert_eq!(dialog.coordinates, MoveCoordinates::PreservePageLocal);
+        }
+        app.revision += 1;
+        app.workspace_dialog.as_mut().unwrap().auto_apply = true;
+        let _ = ctx.run(Default::default(), |ctx| app.workspace_modal(ctx));
+        assert!(app.workspace_dialog.as_ref().unwrap().error.is_some());
+        assert_eq!(app.doc, before);
+        assert_eq!(app.selected_ids(), selected);
+        assert!(app.history.undo.is_empty() && app.history.redo.is_empty());
+        assert_eq!(UNPLACED_SCANS.get(), 1);
+    }
+
     #[test]
     fn page_reorder_dispatch_is_one_undoable_edit_and_failure_is_not_history() {
         let context = egui::Context::default();

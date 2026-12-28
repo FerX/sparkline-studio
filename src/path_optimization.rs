@@ -1861,6 +1861,35 @@ mod tests {
     }
 
     #[test]
+    fn quality883_comparison_limit_is_inclusive_and_never_returns_a_partial_order() {
+        let cancel = AtomicBool::new(false);
+        // Three independent atomic runs require 3 + 2 + 1 candidate comparisons.
+        let mut input = OptimizationInput {
+            start: [0, 0],
+            runs: vec![
+                atomic(1, AtomicClass::Compound, [5_000, 0], [6_000, 0]),
+                atomic(2, AtomicClass::Compound, [1_000, 0], [2_000, 0]),
+                atomic(3, AtomicClass::Compound, [3_000, 0], [4_000, 0]),
+            ],
+            settings: enabled(),
+            limits: OptimizationLimits {
+                max_comparisons: 6,
+                ..OptimizationLimits::default()
+            },
+        };
+        let complete = optimize(&input, &cancel).unwrap();
+        assert_eq!(complete.metrics.compared_candidates, 6);
+        assert_eq!(complete.ordered.len(), 3);
+        input.limits.max_comparisons = 5;
+        assert_eq!(
+            optimize(&input, &cancel).unwrap_err(),
+            "Path optimization comparison limit exceeded"
+        );
+        input.limits.max_comparisons = 6;
+        assert_eq!(optimize(&input, &cancel).unwrap(), complete);
+    }
+
+    #[test]
     fn cancel_and_budget_fail_closed() {
         let input = OptimizationInput {
             start: [0, 0],

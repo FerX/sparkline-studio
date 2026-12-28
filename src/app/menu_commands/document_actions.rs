@@ -239,6 +239,7 @@ pub(in crate::app) struct DocumentActions {
     pub editor_input: EditorInput,
     pub selection: bool,
     pub artwork: bool,
+    select_all: bool,
     text: bool,
     history: bool,
     undo: bool,
@@ -273,7 +274,7 @@ impl DocumentActions {
             Cut => self.cut,
             Copy => self.copy,
             Paste => self.paste,
-            Artwork => self.artwork,
+            Artwork => self.select_all,
             Selection => self.selection,
         };
         if enabled {
@@ -292,6 +293,24 @@ impl DocumentActions {
 }
 
 impl Studio {
+    // A group contains every leaf of its descendants. Index the active
+    // membership once per request instead of searching it for every object.
+    pub(in crate::app) fn select_all_objects(
+        &self,
+    ) -> impl Iterator<Item = &crate::document::Object> {
+        let members = self.current_group_scope().and_then(|id| {
+            self.doc.groups.iter().find(|g| g.id == id).map(|g| {
+                g.member_ids
+                    .iter()
+                    .copied()
+                    .collect::<std::collections::HashSet<_>>()
+            })
+        });
+        self.editable_objects().filter(move |o| {
+            members.as_ref().is_none_or(|ids| ids.contains(&o.id)) && self.doc.artwork_visible(o)
+        })
+    }
+
     pub(super) fn command_input(&self, ctx: &egui::Context) -> CommandInput {
         let focused = ctx.input(|input| input.focused && input.viewport().focused.unwrap_or(true));
         let text = focused
@@ -379,15 +398,20 @@ impl Studio {
             && !self.doc.groups.iter().any(|group| {
                 group.source.is_some() && group.member_ids.iter().any(|id| self.is_selected(*id))
             });
+        // Nesting keeps the page-wide artwork gate. Only Select All is scoped.
+        let artwork = editable
+            && self
+                .editable_objects()
+                .any(|object| self.doc.artwork_visible(object));
+        let select_all =
+            artwork && (self.group_scope.is_none() || self.select_all_objects().next().is_some());
         DocumentActions {
             running: self.machine_busy(),
             document,
             editor_input: self.editor_input_for(ctx, document),
             selection,
-            artwork: editable
-                && self
-                    .editable_objects()
-                    .any(|object| self.doc.artwork_visible(object)),
+            artwork,
+            select_all,
             text: input.text,
             history,
             undo: history && !self.history.undo.is_empty(),

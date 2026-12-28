@@ -307,3 +307,77 @@ fn table_never_rewrites_multistage_program_or_enables_reference_output() {
     assert_eq!(app.doc, before);
     assert!(app.history.undo.is_empty());
 }
+
+#[test]
+fn layer_panel_879_reads_one_current_report_and_counts_both_layers_without_duplicates() {
+    use crate::app::verification::REPORT_READS;
+    use crate::document::Geometry;
+    use crate::processing::verification::{Finding, Kind};
+    use std::sync::{atomic::AtomicBool, Arc};
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let mut app = Studio::initialize(&ctx, false, None);
+    let primary = app.doc.active_layer_id();
+    let secondary = app
+        .doc
+        .resolve_palette_layer(crate::palette::PaletteKey::Red)
+        .unwrap();
+    let a = app
+        .doc
+        .add("Same", Geometry::Rectangle, [10., 10.], [20., 20.]);
+    let b = app
+        .doc
+        .add("Same", Geometry::Rectangle, [10., 10.], [20., 20.]);
+    let c = app
+        .doc
+        .add("Other", Geometry::Rectangle, [10., 10.], [20., 20.]);
+    app.doc.assign_layer(&[c], secondary).unwrap();
+    app.select_single(None);
+    let before = app.doc.clone();
+    let mut proof =
+        crate::preview::calculate(app.doc.clone(), Arc::new(AtomicBool::new(false))).unwrap();
+    Arc::get_mut(&mut proof.plan).unwrap().verification.rows = vec![
+        Finding {
+            layer: primary,
+            object: a,
+            other: Some((primary, b)),
+            kind: Kind::Duplicate,
+        },
+        Finding {
+            layer: primary,
+            object: a,
+            other: Some((secondary, c)),
+            kind: Kind::Duplicate,
+        },
+    ];
+    app.install_daily_preview(&ctx, proof, app.revision, None)
+        .unwrap();
+    assert_eq!(app.layer_findings(primary), 2);
+    assert_eq!(app.layer_findings(secondary), 1);
+    let draw = |app: &mut Studio| {
+        let output = ctx.run(Default::default(), |ctx| {
+            REPORT_READS.set(0);
+            egui::CentralPanel::default().show(ctx, |ui| {
+                app.show_preparation_layers(ui, ctx, 300., false);
+            });
+        });
+        let reads = REPORT_READS.get();
+        let tree = output.platform_output.accesskit_update.unwrap();
+        let prefix = format!("{} · ", text(&ctx, "verify.details"));
+        let mut labels: Vec<_> = tree
+            .nodes
+            .iter()
+            .filter_map(|(_, node)| node.label()?.strip_prefix(&prefix).map(str::to_owned))
+            .collect();
+        labels.sort();
+        (reads, labels)
+    };
+    let (fresh, labels) = draw(&mut app);
+    assert_eq!(labels, ["1", "2"]);
+    app.revision += 1;
+    let (stale, labels) = draw(&mut app);
+    assert!(labels.is_empty());
+    assert_eq!((fresh, stale), (1, 1));
+    assert_eq!(app.doc, before);
+    assert!(app.history.undo.is_empty() && app.history.redo.is_empty());
+}

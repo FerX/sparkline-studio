@@ -353,6 +353,9 @@ impl Studio {
         self.doc = document;
         self.page_views.clear();
         self.page_focus = Default::default();
+        // Page, group and object IDs are local to the project. Drop the
+        // previous filter, outline and pending worker before reusing them.
+        self.tree = Default::default();
         self.geometry_reads.borrow_mut().clear();
         self.saved = self.doc.clone();
         self.path = source.as_ref().map(|source| source.path.clone());

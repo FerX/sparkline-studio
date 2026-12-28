@@ -102,6 +102,39 @@ class ReleaseVerificationTests(unittest.TestCase):
             with self.subTest(commit=commit), self.assertRaises(ValueError):
                 check.verify_receipt(dict(compilation_receipt=receipt), "cpu", inputs)
 
+    def test_linux_dbus_license_and_patch_receipt_survive_reindexing(self):
+        target = check.PORTABLE["Linux-x86_64"]
+        names = ["LICENSE", "patch-provenance.json"]
+        sources = ["vendor/zbus/" + name for name in names]
+        inputs = {path: hashlib.sha256(path.encode()).hexdigest() for path in
+                  ["LICENSE", *package_licenses.SOURCE_LOCKS, *check_asset_provenance.required_notices(), *sources]}
+        files = {path: inputs[name] for path, name in package_licenses.source_notices(inputs).items()}
+        local = [f"crates/zbus@4.4.0/{i:02d}-{name}" for i, name in enumerate(names)]
+        record = dict(name="zbus", version="4.4.0", scopes=["gui"], license="MIT",
+                      evidence="vendored-dbus-backport", files=local)
+
+        def verify(item=record, change=None, build_inputs=inputs):
+            other = "crates/sample@1.2.3/00-LICENSE"
+            packages = [dict(name="sample", version="1.2.3", scopes=["gui"], license="MIT", files=[other])]
+            actual = files | {other: "a" * 64}
+            if item:
+                packages.append(item)
+                actual.update({k: inputs[v] for k, v in zip(local, sources) if k in item["files"]})
+            actual.update(change or {})
+            text = package_licenses.notice_text(target, packages)
+            actual["THIRD-PARTY-NOTICES.txt"] = hashlib.sha256(text).hexdigest()
+            index = dict(schema=1, build="884", target=target, packages=packages, files=actual)
+            check.verify_notices(index, actual, build_inputs, target, 884)
+
+        verify()
+        verify(None, build_inputs={k: v for k, v in inputs.items() if k not in sources})
+        for item in [None, record | dict(evidence="project"), record | dict(files=local[:1])]:
+            with self.subTest(item=item), self.assertRaisesRegex(ValueError, "D-Bus"):
+                verify(item)
+        for file in local:
+            with self.subTest(file=file), self.assertRaisesRegex(ValueError, "D-Bus"):
+                verify(change={file: "f" * 64})
+
     def test_notice_hashes_are_bound_to_the_source_even_after_reindexing(self):
         target = check.PORTABLE["Linux-aarch64"]
         locks = ["Cargo.lock", "extensions/box-design/Cargo.lock", "extensions/nesting/Cargo.lock",

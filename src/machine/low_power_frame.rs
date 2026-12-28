@@ -377,6 +377,7 @@ mod tests {
                 controller_state: ObservedControllerState::Idle,
                 completed_at_ms: 10,
                 cv50_g54_status: None,
+                double_crlf: false,
             },
             g92_offset_mm: [0.0; 3],
             startup_blocks: [String::new(), String::new()],

@@ -2733,10 +2733,11 @@ fn run<T: MachineTransport>(
                             // timeout already partly, or wholly, spent.
                             let start_now = clock.elapsed().as_millis() as u64;
                             let actions = snapshot.automation.as_ref().map(|run| run.monitor());
-                            let result = session.start_cancellable(
+                            let result = session.start_reviewed(
                                 snapshot,
                                 start_now,
                                 &controls.cancel_start,
+                                admission,
                             );
                             if result.is_ok() {
                                 if actions.is_some() {
@@ -3760,9 +3761,19 @@ fn fresh_coordinate_session<T: MachineTransport>(
                     "Timed out reading a coherent machine position".into(),
                 ));
             }
-            session
-                .poll_transport(transport, environment.clock.elapsed().as_millis() as u64)
-                .map_err(PositionReadFailure::Unavailable)?;
+            // The final status byte can land exactly at the end of a read.
+            // Drain queued faults before transferring the position proof.
+            let now = environment.clock.elapsed().as_millis() as u64;
+            let drained = if session.console_evidence().len() > baseline {
+                session
+                    .poll_input(transport, now)
+                    .map_err(PositionReadFailure::Unavailable)?
+            } else {
+                session
+                    .poll_transport(transport, now)
+                    .map_err(PositionReadFailure::Unavailable)?;
+                false
+            };
             if purpose == PositionReadFor::StartAdmission {
                 // An `error:` record leaves the session Stopping with a feed
                 // hold queued, as a job in motion requires. Before a Start
@@ -3796,7 +3807,13 @@ fn fresh_coordinate_session<T: MachineTransport>(
                     }),
                 ));
             }
-            if session.response_boundary() && session.console_evidence().len() > baseline {
+            if drained && session.response_boundary() {
+                if session.ambiguous_position_tail() {
+                    return Err(PositionReadFailure::Unavailable(Cause::communication(
+                        "Unexpected separator after controller position; reconnect before continuing".into(),
+                        super::CommunicationIssue::UnrecognizedResponse,
+                    )));
+                }
                 break;
             }
             thread::sleep(Duration::from_millis(3));

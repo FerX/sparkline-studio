@@ -14,14 +14,28 @@ pub(super) struct Focus {
     bounds: kurbo::Rect,
     ends: Vec<kurbo::Point>,
 }
+fn affected_layers(item: &Finding) -> impl Iterator<Item = u64> + '_ {
+    std::iter::once(item.layer).chain(item.other.map(|(id, _)| id).filter(|id| *id != item.layer))
+}
 pub(super) fn affects(item: &Finding, layer: u64) -> bool {
-    item.layer == layer || item.other.is_some_and(|(id, _)| id == layer)
+    affected_layers(item).any(|id| id == layer)
 }
 fn ids(item: &Finding) -> impl Iterator<Item = u64> {
     std::iter::once(item.object).chain(item.other.map(|(_, id)| id))
 }
 
 impl Studio {
+    // The report depends on the revision, selection and machine state. Share
+    // this projection for one draw only. Inspect actions still revalidate.
+    pub(in crate::app) fn findings_by_layer(&self) -> std::collections::HashMap<u64, usize> {
+        let mut counts = std::collections::HashMap::new();
+        if let Some(report) = self.current_report() {
+            for id in report.rows.iter().flat_map(affected_layers) {
+                *counts.entry(id).or_default() += 1;
+            }
+        }
+        counts
+    }
     pub(in crate::app) fn layer_findings(&self, id: u64) -> usize {
         self.current_report()
             .map_or(0, |r| r.rows.iter().filter(|x| affects(x, id)).count())

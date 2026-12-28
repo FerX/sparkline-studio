@@ -185,18 +185,7 @@ impl Studio {
     }
 
     pub(super) fn prune_hidden_selection(&mut self) {
-        self.selected = self.selected.filter(|id| {
-            self.doc
-                .objects
-                .iter()
-                .any(|object| object.id == *id && self.doc.artwork_visible(object))
-        });
-        self.selection.retain(|id| {
-            self.doc
-                .objects
-                .iter()
-                .any(|object| object.id == *id && self.doc.artwork_visible(object))
-        });
+        self.retain_visible_selection(None);
     }
 
     #[cfg(test)]

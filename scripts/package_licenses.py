@@ -211,6 +211,7 @@ def assemble(destination, target):
 
     policy = json.loads((ROOT / "security/advisory-policy.json").read_text())
     check_dependencies.verify_backport(policy)
+    dbus_proof = check_dependencies.verify_dbus_backport(policy)
     xml_proof = check_dependencies.verify_xml_adapter(policy)
     import check_eframe_vendor
     import check_pdf_vendor
@@ -268,6 +269,12 @@ def assemble(destination, target):
                 if key == "i_tree@0.8.3":
                     origin = "vendored-security-backport"
                     files.append(ROOT / "vendor/i_tree/patch-provenance.json")
+                if key == f"zbus@{dbus_proof['version']}":
+                    origin = "vendored-dbus-backport"
+                    base = ROOT / "vendor/zbus"
+                    if own_license.resolve() != (base / "LICENSE").resolve():
+                        raise ValueError("Unexpected D-Bus license origin")
+                    files = [own_license, base / "patch-provenance.json"]
                 if key == f"zbus_xml@{xml_proof['version']}":
                     origin = "vendored-xml-adapter"
                     base = ROOT / "vendor/zbus_xml"
@@ -295,6 +302,8 @@ def assemble(destination, target):
                     record["clarification"] = proof["clarification"]
             if origin == "vendored-glow-patch":
                 record["upstream_revision"] = eframe_proof["revision"]
+            if origin == "vendored-dbus-backport":
+                record["upstream_revision"] = dbus_proof["revision"]
             if origin == "vendored-xml-adapter":
                 record["upstream_revision"] = xml_proof["revision"]
             for index, source in enumerate(files):

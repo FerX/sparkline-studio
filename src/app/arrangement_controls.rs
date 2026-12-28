@@ -2,6 +2,13 @@
 use super::*;
 use crate::commands::{Alignment, ArtworkCommand, Axis};
 
+#[cfg(test)]
+thread_local! {
+    static REFERENCE_MINIMA: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static REFERENCE_KEYS: std::cell::RefCell<Vec<(u64, String)>> = const { std::cell::RefCell::new(Vec::new()) };
+    static PANEL_COUNTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn alignment_choices() -> [(&'static str, ArtworkCommand); 7] {
     [
         (
@@ -79,6 +86,7 @@ pub(super) struct ArrangementOptions {
     reference: ReferenceMode,
     key: Option<u64>,
     owner: Option<crate::document::ArtworkLocation>,
+    scope: Option<crate::document::GroupId>,
     as_block: bool,
     gap: [f64; 2],
     /// Exact spacing queues everything together instead of row by row.
@@ -88,6 +96,7 @@ pub(super) struct ArrangementJob {
     revision: u64,
     ids: Vec<u64>,
     owner: crate::document::ArtworkLocation,
+    scope: Option<crate::document::GroupId>,
     panel_open: bool,
     pub(super) positioning_context: Option<(crate::machine::MachineProfile, Option<u64>)>,
     pub(super) nesting_recovery: Option<Box<super::nesting_editor::NestingEditor>>,
@@ -119,16 +128,18 @@ impl Studio {
         let document = self.doc.clone();
         let cancel = Arc::new(AtomicBool::new(false));
         let worker_cancel = Arc::clone(&cancel);
+        let scope = self.current_group_scope();
         let worker_ids = ids.clone();
         let (tx, rx) = mpsc::sync_channel(1);
         if let Err(error) = std::thread::Builder::new()
             .name("arrangement".into())
             .spawn(move || {
-                let _ = tx.send(crate::commands::propose_cancellable(
+                let _ = tx.send(crate::commands::propose_in_scope(
                     &document,
                     &worker_ids,
                     command,
-                    &worker_cancel,
+                    scope,
+                    Some(&worker_cancel),
                 ));
             })
         {
@@ -139,6 +150,7 @@ impl Studio {
             revision: self.revision,
             ids,
             owner: self.editing_location(),
+            scope: self.current_group_scope(),
             panel_open: self.arrangement_panel_open,
             positioning_context: None,
             nesting_recovery: None,
@@ -194,6 +206,7 @@ impl Studio {
             revision,
             ids: self.selected_ids(),
             owner: self.editing_location(),
+            scope: self.current_group_scope(),
             panel_open: self.arrangement_panel_open,
             positioning_context: None,
             nesting_recovery: None,
@@ -210,6 +223,7 @@ impl Studio {
         let current = job.revision == self.revision
             && job.ids == self.selected_ids()
             && job.owner == self.editing_location()
+            && job.scope == self.current_group_scope()
             && job.panel_open == self.arrangement_panel_open
             && self.selection_transform_available()
             && job
@@ -276,6 +290,52 @@ impl Studio {
 }
 
 impl Studio {
+    fn arrangement_key_candidates(
+        &self,
+        owner: crate::document::ArtworkLocation,
+    ) -> Vec<(u64, String)> {
+        use std::collections::{HashMap, HashSet};
+        let scope = self.current_group_scope();
+        let members = scope.and_then(|id| {
+            self.doc
+                .groups
+                .iter()
+                .find(|g| g.id == id)
+                .map(|g| g.member_ids.iter().copied().collect::<HashSet<_>>())
+        });
+        // Only direct children are units. The first object in document order
+        // places a group in the list, but its smallest member ID is the key.
+        let mut units = HashMap::new();
+        for group in self
+            .doc
+            .groups
+            .iter()
+            .filter(|g| g.location == owner && g.parent_id == scope)
+        {
+            for &id in &group.member_ids {
+                units.insert(id, group);
+            }
+        }
+        let mut seen = HashSet::new();
+        self.doc
+            .objects
+            .iter()
+            .filter(|o| {
+                o.location == owner && members.as_ref().is_none_or(|ids| ids.contains(&o.id))
+            })
+            .filter_map(|o| {
+                let Some(group) = units.get(&o.id) else {
+                    return Some((o.id, o.name.clone()));
+                };
+                if !seen.insert(group.id) {
+                    return None;
+                }
+                #[cfg(test)]
+                REFERENCE_MINIMA.set(REFERENCE_MINIMA.get() + 1);
+                Some((*group.member_ids.iter().min()?, group.name.clone()))
+            })
+            .collect()
+    }
     /// Compact inspector; action labels live in tooltips and accessibility.
     pub(super) fn arrangement_panel_ui(&mut self, ui: &mut egui::Ui) {
         use super::localization::text;
@@ -283,7 +343,10 @@ impl Studio {
         let ctx = ui.ctx().clone();
         ui.spacing_mut().item_spacing.y = 4.;
         let owner = self.editing_location();
-        if self.arrangement_options.owner != Some(owner) {
+        let scope = self.current_group_scope();
+        if self.arrangement_options.owner != Some(owner) || self.arrangement_options.scope != scope
+        {
+            self.arrangement_options.scope = scope;
             self.arrangement_options.owner = Some(owner);
             self.arrangement_options.key = None;
         }
@@ -317,19 +380,16 @@ impl Studio {
                     });
             });
             if self.arrangement_options.reference == ReferenceMode::Object {
-                let mut seen = BTreeSet::new();
-                let candidates: Vec<_> = self
-                    .doc
-                    .objects
-                    .iter()
-                    .filter(|o| o.location == owner && self.object_in_group_scope(o.id))
-                    .filter_map(|o| {
-                        let group = self.doc.group_unit_in(o.id, self.current_group_scope());
-                        let id = group.map_or(o.id, |g| *g.member_ids.iter().min().unwrap());
-                        seen.insert(id)
-                            .then(|| (id, group.map_or_else(|| o.name.clone(), |g| g.name.clone())))
-                    })
-                    .collect();
+                let candidates = self.arrangement_key_candidates(owner);
+                if self
+                    .arrangement_options
+                    .key
+                    .is_some_and(|key| !candidates.iter().any(|(id, _)| *id == key))
+                {
+                    self.arrangement_options.key = None;
+                }
+                #[cfg(test)]
+                REFERENCE_KEYS.with(|keys| keys.borrow_mut().clone_from(&candidates));
                 let current = candidates
                     .iter()
                     .find(|(id, _)| Some(*id) == self.arrangement_options.key);
@@ -387,7 +447,10 @@ impl Studio {
                 })
                 .map(ArrangementReference::Object),
         };
+        // Only the count is shared. Starting a worker must still disable later buttons.
+        let units = self.panel_arrangement_units();
         let mut align_reason = self.panel_arrangement_reason(
+            units,
             if matches!(reference, Some(ArrangementReference::Selection)) {
                 2
             } else {
@@ -466,7 +529,7 @@ impl Studio {
                     index,
                     key,
                     ArtworkCommand::Distribute { axis },
-                    self.panel_arrangement_reason(3),
+                    self.panel_arrangement_reason(units, 3),
                 );
             }
         });
@@ -485,7 +548,7 @@ impl Studio {
                         gap_mm: None,
                         single_line: true,
                     },
-                    self.panel_arrangement_reason(3),
+                    self.panel_arrangement_reason(units, 3),
                 );
             }
         });
@@ -537,7 +600,7 @@ impl Studio {
                         gap_mm: Some(self.arrangement_options.gap[slot]),
                         single_line: self.arrangement_options.single_line,
                     },
-                    self.panel_arrangement_reason(2),
+                    self.panel_arrangement_reason(units, 2),
                 );
             });
         }
@@ -565,7 +628,7 @@ impl Studio {
                     index,
                     key,
                     ArtworkCommand::MatchSize { axis },
-                    self.panel_arrangement_reason(2),
+                    self.panel_arrangement_reason(units, 2),
                 );
             }
         });
@@ -580,27 +643,43 @@ impl Studio {
             });
         }
     }
-    fn panel_arrangement_reason(&self, minimum: usize) -> Option<&'static str> {
+    fn panel_arrangement_units(&self) -> Result<usize, &'static str> {
         if self.arrangement_job.is_some() {
-            return Some("arrange.working");
+            return Err("arrange.working");
         }
         if !self.selection_transform_available() {
-            return Some("arrange.finish_editor");
+            return Err("arrange.finish_editor");
         }
-        let ids = self.selected_ids();
+        let mut ids = self.selected_ids();
         if ids.is_empty() {
-            return Some("arrange.need_one");
+            return Err("arrange.need_one");
         }
+        // selected_ids puts the primary first. Sort only this temporary count input.
+        ids.sort_unstable();
+        let owner = self.editing_location();
         if self
             .doc
             .objects
             .iter()
-            .any(|o| ids.contains(&o.id) && o.location != self.editing_location())
+            .any(|o| o.location != owner && ids.binary_search(&o.id).is_ok())
         {
-            return Some("arrange.same_owner");
+            return Err("arrange.same_owner");
         }
-        match crate::commands::arrangement_unit_count(&self.doc, &ids) {
-            Err(_) => Some("arrange.complete_groups"),
+        #[cfg(test)]
+        PANEL_COUNTS.set(PANEL_COUNTS.get() + 1);
+        crate::commands::arrangement_unit_count_in(&self.doc, &ids, self.current_group_scope())
+            .map_err(|_| "arrange.complete_groups")
+    }
+    fn panel_arrangement_reason(
+        &self,
+        units: Result<usize, &'static str>,
+        minimum: usize,
+    ) -> Option<&'static str> {
+        if self.arrangement_job.is_some() {
+            return Some("arrange.working");
+        }
+        match units {
+            Err(reason) => Some(reason),
             Ok(count) if count < minimum => Some(if minimum == 3 {
                 "arrange.need_three"
             } else {
@@ -657,7 +736,11 @@ impl Studio {
         let Some(selection) = self.numeric_selection() else {
             return Some(required);
         };
-        match crate::commands::arrangement_unit_count(&self.doc, &selection.ids) {
+        match crate::commands::arrangement_unit_count_in(
+            &self.doc,
+            &selection.ids,
+            self.current_group_scope(),
+        ) {
             Err(_) => Some("arrange.complete_groups"),
             Ok(count) if count < minimum => Some(required),
             Ok(_) => None,
@@ -671,9 +754,12 @@ impl Studio {
             return false;
         };
         if ungroup {
+            let scope = self.current_group_scope();
             self.doc.groups.iter().any(|g| {
-                (self.current_group_scope().is_none() || g.parent_id == self.current_group_scope())
-                    && g.member_ids.iter().all(|id| selection.ids.contains(id))
+                (scope.is_none() || g.parent_id == scope)
+                    && g.member_ids
+                        .iter()
+                        .all(|id| selection.ids.binary_search(id).is_ok())
             })
         } else {
             self.doc
@@ -716,16 +802,22 @@ impl Studio {
         })
     }
     fn selected_group_unit(&self) -> Option<crate::document::GroupId> {
-        let ids = self.selected_ids();
+        if self.doc.groups.is_empty() {
+            return None;
+        }
+        let mut ids = self.selected_ids();
+        ids.sort_unstable();
+        let scope = self.current_group_scope();
+        let owner = self.editing_location();
         self.doc
             .groups
             .iter()
             .find(|g| {
                 g.source.is_none()
-                    && g.parent_id == self.current_group_scope()
-                    && g.location == self.editing_location()
+                    && g.parent_id == scope
+                    && g.location == owner
                     && g.member_ids.len() == ids.len()
-                    && g.member_ids.iter().all(|id| ids.contains(id))
+                    && g.member_ids.iter().all(|id| ids.binary_search(id).is_ok())
             })
             .map(|g| g.id)
     }
@@ -1128,6 +1220,107 @@ mod tests {
         app.selection.insert(b);
         (app, ctx)
     }
+    fn scoped_fixture() -> (Studio, egui::Context, u64) {
+        let (mut app, ctx) = fixture();
+        let owner = app.editing_location();
+        // Keep the first two objects from the fixture outside the active group.
+        for (name, x) in [("A1", 20.), ("A2", 40.), ("Anchor", 100.), ("Left", 5.)] {
+            app.doc.add(name, Geometry::Rectangle, [x, 10.], [10., 10.]);
+        }
+        let parent = app
+            .doc
+            .create_group(owner, "Parent", &[3, 4, 5, 6])
+            .unwrap();
+        app.doc
+            .create_subgroup(owner, "Pair", &[3, 4], Some(parent))
+            .unwrap();
+        app.group_scope = Some(parent);
+        app.select_single(Some(3));
+        app.selection.insert(4);
+        (app, ctx, 5)
+    }
+
+    fn align_left_to(id: u64, as_block: bool) -> ArtworkCommand {
+        ArtworkCommand::AlignTo {
+            axis: Some(Axis::Horizontal),
+            alignment: Alignment::Start,
+            reference: crate::commands::ArrangementReference::Object(id),
+            as_block,
+        }
+    }
+
+    #[test]
+    fn quality884_key_uses_the_visible_unit_instead_of_its_parent() {
+        for block in [true, false] {
+            let (mut app, ctx, key) = scoped_fixture();
+            let before = app.doc.clone();
+            assert!(reference_keys(&mut app, &ctx)
+                .0
+                .iter()
+                .any(|(id, _)| *id == key));
+            app.apply_artwork(align_left_to(key, block));
+            settle_arrangement(&mut app, &ctx);
+            assert_eq!(app.history.undo.len(), 1, "{}", app.notice);
+            for (i, x) in [(2, 100.), (3, 120.)] {
+                assert!(
+                    (app.doc.objects[i].bounds().x0 - x).abs() < 1e-9,
+                    "{:?}",
+                    app.doc.objects[i].bounds()
+                );
+            }
+            assert_eq!(&app.doc.objects[4..], &before.objects[4..]);
+            assert_eq!(app.doc.groups, before.groups);
+            app.undo_action();
+            assert_eq!(app.doc, before);
+        }
+    }
+
+    #[test]
+    fn quality884_key_and_worker_cannot_cross_the_entered_group() {
+        let (mut app, ctx, key) = scoped_fixture();
+        let before = app.doc.clone();
+        let scope = app.group_scope.take();
+        reference_keys(&mut app, &ctx);
+        app.arrangement_options.key = Some(1);
+        app.group_scope = scope;
+        reference_keys(&mut app, &ctx);
+        assert!(app.arrangement_options.key.is_none());
+        app.apply_artwork(align_left_to(1, false));
+        settle_arrangement(&mut app, &ctx);
+        assert_eq!(app.doc, before);
+        assert!(app.history.undo.is_empty());
+        app.apply_artwork(align_left_to(key, false));
+        assert!(app.arrangement_job.is_some());
+        app.group_scope = None;
+        settle_arrangement(&mut app, &ctx);
+        assert_eq!(app.doc, before);
+        assert!(app.history.undo.is_empty());
+    }
+
+    #[test]
+    fn quality884_inside_a_group_only_direct_children_are_arrangement_units() {
+        let (mut app, ctx, _) = scoped_fixture();
+        app.selection.extend([5, 6]);
+        assert_eq!(app.panel_arrangement_units(), Ok(3));
+        assert_eq!(app.arrangement_reason(3), None);
+        app.apply_artwork(ArtworkCommand::Align {
+            axis: Axis::Horizontal,
+            alignment: Alignment::Start,
+        });
+        settle_arrangement(&mut app, &ctx);
+        assert_eq!(app.history.undo.len(), 1, "{}", app.notice);
+        for (i, x) in [(2, 5.), (3, 25.), (4, 5.), (5, 5.)] {
+            assert!((app.doc.objects[i].bounds().x0 - x).abs() < 1e-9);
+        }
+        app.undo_action();
+        app.select_single(Some(3));
+        app.selection.insert(5);
+        assert!(app.panel_arrangement_units().is_err());
+        app.apply_artwork(align_left_to(6, false));
+        settle_arrangement(&mut app, &ctx);
+        assert!(app.history.undo.is_empty());
+    }
+
     fn settle_arrangement(app: &mut Studio, ctx: &egui::Context) {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
         while app.arrangement_job.is_some() {
@@ -1173,6 +1366,7 @@ mod tests {
                 revision: app.revision,
                 ids,
                 owner: app.editing_location(),
+                scope: app.current_group_scope(),
                 panel_open: false,
                 positioning_context: None,
                 nesting_recovery: None,
@@ -1206,6 +1400,7 @@ mod tests {
                 revision: app.revision,
                 ids: app.selected_ids(),
                 owner: app.editing_location(),
+                scope: app.current_group_scope(),
                 panel_open: app.arrangement_panel_open,
                 positioning_context: None,
                 nesting_recovery: Some(Box::new(super::super::nesting_editor::NestingEditor::new(
@@ -1400,6 +1595,156 @@ mod tests {
         app.selected = None;
         assert_eq!(app.arrangement_reason(2), Some("arrange.need_two"));
     }
+    #[test]
+    fn panel_876_counts_units_once_per_pass_and_refreshes() {
+        let (mut app, ctx) = fixture();
+        let third = app.doc.add("C", Geometry::Rectangle, [22., 2.], [1., 1.]);
+        app.selection.insert(third);
+        let draw = |app: &mut Studio, expected: usize| {
+            let _ = ctx.run(Default::default(), |ctx| {
+                PANEL_COUNTS.set(0);
+                egui::CentralPanel::default().show(ctx, |ui| app.arrangement_panel_ui(ui));
+                assert_eq!(PANEL_COUNTS.get(), expected);
+            });
+        };
+        draw(&mut app, 1);
+        app.selection.clear();
+        app.selected = None;
+        draw(&mut app, 0);
+        app.select_single(Some(third));
+        draw(&mut app, 1);
+    }
+
+    fn reference_keys(app: &mut Studio, ctx: &egui::Context) -> (Vec<(u64, String)>, usize) {
+        app.arrangement_options.reference = ReferenceMode::Object;
+        let _ = ctx.run(Default::default(), |ctx| {
+            REFERENCE_MINIMA.set(0);
+            REFERENCE_KEYS.with(|keys| keys.borrow_mut().clear());
+            egui::CentralPanel::default().show(ctx, |ui| app.arrangement_panel_ui(ui));
+        });
+        (
+            REFERENCE_KEYS.with(|keys| keys.take()),
+            REFERENCE_MINIMA.get(),
+        )
+    }
+
+    #[test]
+    fn reference_keys_keep_order_and_compute_one_minimum_per_direct_group_877() {
+        let (mut app, ctx) = fixture();
+        let a = app.doc.objects[0].id;
+        let b = app.doc.objects[1].id;
+        let c = app.doc.add("C", Geometry::Rectangle, [12., 3.], [1., 1.]);
+        let d = app.doc.add("D", Geometry::Rectangle, [15., 3.], [1., 1.]);
+        let e = app.doc.add("B", Geometry::Rectangle, [18., 3.], [1., 1.]);
+        app.doc.objects[4].visible = false;
+        app.doc.objects.swap(0, 3);
+        let owner = app.editing_location();
+        let outer = app.doc.create_group(owner, "Outer", &[d, c, a]).unwrap();
+        let inner = app
+            .doc
+            .create_subgroup(owner, "Inner", &[d, c], Some(outer))
+            .unwrap();
+        let page = app.doc.active_page;
+        let other = app
+            .doc
+            .add_page(app.doc.active_job, "Other", [90., 90.], [450., 0.])
+            .unwrap();
+        app.doc.active_page = other;
+        let f = app.doc.add("F", Geometry::Rectangle, [1., 1.], [2., 2.]);
+        let g = app.doc.add("G", Geometry::Rectangle, [5., 1.], [2., 2.]);
+        let foreign = app.doc.create_group(other, "Foreign", &[g, f]).unwrap();
+        app.doc.active_page = page;
+        let before = app.doc.clone();
+        let selection = app.selected_ids();
+        app.arrangement_options.owner = Some(owner);
+        app.arrangement_options.key = Some(a);
+        let (root, nr) = reference_keys(&mut app, &ctx);
+        assert_eq!(
+            root,
+            vec![(a, "Outer".into()), (b, "B".into()), (e, "B".into())]
+        );
+        assert_eq!(app.arrangement_options.key, Some(a));
+        app.group_scope = Some(outer);
+        let (in_outer, no) = reference_keys(&mut app, &ctx);
+        assert_eq!(in_outer, vec![(c, "Inner".into()), (a, "A".into())]);
+        app.group_scope = Some(inner);
+        let (in_inner, ni) = reference_keys(&mut app, &ctx);
+        assert_eq!(in_inner, vec![(d, "D".into()), (c, "C".into())]);
+        app.group_scope = Some(foreign);
+        let (stale, ns) = reference_keys(&mut app, &ctx);
+        assert_eq!(stale, root);
+        assert_eq!(app.doc, before);
+        assert_eq!(app.selected_ids(), selection);
+        assert!(app.history.undo.is_empty() && app.history.redo.is_empty());
+        assert_eq!((nr, no, ni, ns), (1, 1, 0, 1));
+    }
+
+    #[test]
+    fn reference_keys_do_not_rescan_a_large_group_per_member_877() {
+        let (mut app, ctx) = fixture();
+        for x in 0..254 {
+            app.doc
+                .add("C", Geometry::Rectangle, [x as f64, 2.], [1., 1.]);
+        }
+        let ids: Vec<_> = app.doc.objects.iter().rev().map(|o| o.id).collect();
+        let owner = app.editing_location();
+        let group = app.doc.create_group(owner, "Many", &ids).unwrap();
+        let (keys, scans) = reference_keys(&mut app, &ctx);
+        assert_eq!(keys, vec![(*ids.last().unwrap(), "Many".into())]);
+        assert_eq!(scans, 1);
+        app.group_scope = Some(group);
+        let (members, scans) = reference_keys(&mut app, &ctx);
+        assert_eq!(members.len(), ids.len());
+        assert!(members
+            .iter()
+            .map(|choice| choice.0)
+            .eq(ids.iter().rev().copied()));
+        assert_eq!(scans, 0);
+    }
+
+    #[test]
+    fn groups_876_unsorted_primary_nested_scope_and_incomplete_selection() {
+        let (mut app, _) = fixture();
+        for x in 0..30 {
+            app.doc
+                .add("C", Geometry::Rectangle, [x as f64, 2.], [1., 1.]);
+        }
+        let owner = app.editing_location();
+        let ids: Vec<_> = app.doc.objects.iter().rev().map(|o| o.id).collect();
+        let outer = app.doc.create_group(owner, "Outer", &ids).unwrap();
+        let inner = app
+            .doc
+            .create_subgroup(owner, "Inner", &ids[4..], Some(outer))
+            .unwrap();
+        app.selection = ids.iter().copied().collect();
+        app.selected = Some(ids[0]);
+        assert_eq!(app.selected_group_unit(), Some(outer));
+        assert!(app.grouping_available(true));
+        assert_eq!(app.doc.group_parent_for_selection(&ids), None);
+        app.group_scope = Some(outer);
+        app.selection = ids[4..].iter().copied().collect();
+        app.selected = Some(ids[4]);
+        assert_eq!(app.selected_group_unit(), Some(inner));
+        assert!(app.grouping_available(true));
+        assert_eq!(app.doc.group_parent_for_selection(&ids[4..]), Some(outer));
+        assert_eq!(app.doc.group_parent_for_selection(&ids[5..]), Some(inner));
+        assert_eq!(
+            app.doc.group_parent_for_selection(&[ids[7]; 8]),
+            Some(inner)
+        );
+        assert_eq!(
+            app.doc.group_parent_for_selection(&[ids[7], u64::MAX]),
+            None
+        );
+        app.selection.remove(&ids[7]);
+        assert_eq!(app.selected_group_unit(), None);
+        assert!(!app.grouping_available(true));
+        assert_eq!(app.arrangement_reason(2), Some("arrange.complete_groups"));
+        app.selection.insert(ids[7]);
+        assert_eq!(app.arrangement_reason(2), Some("arrange.need_two"));
+        assert_eq!(app.selected_ids()[0], ids[4]);
+    }
+
     #[test]
     fn complete_group_alignment_is_one_undo_and_never_collapses_members() {
         let (mut app, _) = fixture();
