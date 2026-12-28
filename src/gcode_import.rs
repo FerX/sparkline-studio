@@ -104,6 +104,8 @@ pub enum ReviewPrimitive {
 
 #[derive(Clone, Debug)]
 pub struct ReviewedGcode {
+    /// Native G54 coordinates, independent of the reflected display geometry.
+    start_mm: Option<[f64; 2]>,
     pub source_sha256: String,
     pub program_sha256: String,
     pub profile_fingerprint: String,
@@ -123,6 +125,10 @@ pub struct ReviewedGcode {
 }
 
 impl ReviewedGcode {
+    pub(crate) fn start_mm(&self) -> Option<[f64; 2]> {
+        self.start_mm
+    }
+
     /// Interpret and validate in native coordinates first. Only the displayed
     /// primitives and their bounds belong in the application's coordinate frame.
     fn orient_preview(
@@ -206,6 +212,16 @@ pub fn review_bytes(
     data: &[u8],
     profile: &ImportProfile,
     cancel: &AtomicBool,
+    progress: impl FnMut(usize, usize),
+) -> Result<ReviewedGcode, String> {
+    review_bytes_from(data, profile, None, cancel, progress)
+}
+
+pub(crate) fn review_bytes_from(
+    data: &[u8],
+    profile: &ImportProfile,
+    start_mm: Option<[f64; 2]>,
+    cancel: &AtomicBool,
     mut progress: impl FnMut(usize, usize),
 ) -> Result<ReviewedGcode, String> {
     profile.validate()?;
@@ -214,6 +230,13 @@ pub fn review_bytes(
         progress(done / 2, total);
     })?;
     let mut state = Interpreter::new(profile);
+    if let Some([x, y]) = start_mm {
+        // Preserve the requirement for explicit absolute positioning before
+        // arcs, relative moves or power. Only the physical start changes.
+        state.position = [x, y];
+        state.motion_bounds = [x, y, x, y];
+        state.admit_point([x, y])?;
+    }
     for (index, block) in blocks.iter().enumerate() {
         if index.is_multiple_of(1_024) {
             if cancel.load(Ordering::Relaxed) {
@@ -228,6 +251,7 @@ pub fn review_bytes(
     }
     progress(data.len(), data.len());
     let mut review = state.finish(blocks, source_sha256, profile)?;
+    review.start_mm = start_mm;
     review.orient_preview(profile, cancel)?;
     Ok(review)
 }
@@ -469,6 +493,7 @@ impl<'a> Interpreter<'a> {
         let mut feeds = self.feeds;
         feeds.sort_by(f64::total_cmp);
         Ok(ReviewedGcode {
+            start_mm: None,
             source_sha256,
             program_sha256,
             profile_fingerprint: profile.fingerprint()?,
@@ -811,6 +836,48 @@ mod tests {
     }
     fn review(source: &[u8]) -> Result<ReviewedGcode, String> {
         review_bytes(source, &profile(), &AtomicBool::new(false), |_, _| {})
+    }
+
+    #[test]
+    fn quality873_review_measures_from_the_head_even_for_an_omitted_axis() {
+        let cancel = AtomicBool::new(false);
+        for origin in crate::machine::OriginCorner::ALL {
+            let mut device = profile();
+            device.workspace_mm = [15., 15.];
+            device.declared_bounds = false;
+            device.origin = origin;
+            let from =
+                |data: &[u8]| review_bytes_from(data, &device, Some([10., 7.]), &cancel, |_, _| {});
+            assert!(from(b"G1X-9F240S0\n").unwrap_err().contains("nominal"));
+            let review = from(b"G1X24F240S0\n").unwrap();
+            assert_eq!(review.start_mm(), Some([10., 7.]));
+            let ReviewPrimitive::Line {
+                from: first,
+                to,
+                rapid: false,
+                ..
+            } = review.primitives[0]
+            else {
+                panic!()
+            };
+            assert_eq!(first, origin.map_point([10., 7.], device.workspace_mm));
+            assert_eq!(to, origin.map_point([24., 7.], device.workspace_mm));
+            assert_eq!(review.motion_bounds, review.geometry_bounds);
+            assert_eq!(review.motion_bounds[2] - review.motion_bounds[0], 14.);
+            assert!(from(b"M4S20\nG1X12F240\nM5\n")
+                .unwrap_err()
+                .contains(UNKNOWN_START));
+            assert!(from(b"G91G1X1F240\n").unwrap_err().contains(UNKNOWN_START));
+        }
+        let source = b"G0X0Y0\nG1X1F240\n";
+        let from = |x| review_bytes_from(source, &profile(), Some([x, 7.]), &cancel, |_, _| {});
+        assert!(from(101.).is_err());
+        assert!(from(f64::NAN).is_err());
+        let reviewed = from(90.).unwrap();
+        assert_eq!(reviewed.motion_bounds, [0., 0., 90., 7.]);
+        assert_eq!(reviewed.geometry_bounds, [0., 0., 1., 0.]);
+        assert_eq!(reviewed.moves, 2);
+        assert_eq!(reviewed.bytes, review(source).unwrap().bytes);
     }
 
     #[test]

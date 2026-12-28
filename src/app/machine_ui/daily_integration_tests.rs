@@ -1266,9 +1266,11 @@ fn quality871_reviewed_external_program_finishes_at_virtual_readback() {
     assert!(machine.is_simulator());
     let declared = machine.coordinate_mode == CoordinateMode::DeclaredBounds;
     let device = profile.external_import_profile(declared);
-    let review = gcode_import::review_bytes(
+    let capture = app.capture_daily_position().unwrap();
+    let review = gcode_import::review_bytes_from(
         b"G0X25.4Y25.4\nG20G91\nG1X1F10\nY1\nG21G2X10I5F600\n",
         &device,
+        Some(capture.admission.position_mm()),
         &cancel,
         |_, _| {},
     )
@@ -1280,7 +1282,7 @@ fn quality871_reviewed_external_program_finishes_at_virtual_readback() {
     let program = processing::admit_external_program(&review, &profile, declared, &cancel).unwrap();
     assert!(Arc::ptr_eq(&review.bytes, &program.bytes));
     let before = app.doc.clone();
-    app.run_bound_program(program).unwrap();
+    app.run_bound_program(program, capture).unwrap();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
     loop {
         app.poll_machine(&ctx);
@@ -1304,4 +1306,40 @@ fn quality871_reviewed_external_program_finishes_at_virtual_readback() {
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
     assert_eq!(app.doc, before);
+}
+
+#[test]
+fn quality873_external_review_cannot_transfer_to_a_new_connection_or_start() {
+    let (mut app, ctx, _, _) = fixture();
+    app.connect_simulator(&ctx).unwrap();
+    wait_idle(&mut app, &ctx);
+    let cancel = AtomicBool::new(false);
+    let capture = app.capture_daily_position().unwrap();
+    let machine = app.machine_ui.active().unwrap().clone();
+    assert!(machine.is_simulator());
+    let declared = machine.coordinate_mode == CoordinateMode::DeclaredBounds;
+    let profile = app.build_daily_context().unwrap().profile.unwrap();
+    let program = |start| {
+        let review = crate::gcode_import::review_bytes_from(
+            b"G0X10Y10\nG1X11F240\n",
+            &profile.external_import_profile(declared),
+            Some(start),
+            &cancel,
+            |_, _| {},
+        )
+        .unwrap();
+        crate::processing::admit_external_program(&review, &profile, declared, &cancel).unwrap()
+    };
+    let mut wrong = capture.admission.position_mm();
+    wrong[0] += 1.;
+    assert!(app
+        .run_bound_program(program(wrong), capture.clone())
+        .is_err());
+    let valid = program(capture.admission.position_mm());
+    drop(app.machine_ui.runtime.take());
+    app.machine_ui.runtime = Some(crate::machine::RuntimeHandle::connect_virtual(machine).unwrap());
+    wait_idle(&mut app, &ctx);
+    assert!(!app.external_capture_current(&capture));
+    assert!(app.run_bound_program(valid, capture).is_err());
+    assert!(app.machine_ui.start_job.is_none());
 }

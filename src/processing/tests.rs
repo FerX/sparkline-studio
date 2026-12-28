@@ -1540,9 +1540,10 @@ fn external_review_admission_retains_the_exact_reviewed_byte_allocation() {
         workspace_mm: [400.0, 400.0],
     };
     let import_profile = profile.external_import_profile(true);
-    let review = crate::gcode_import::review_bytes(
+    let review = crate::gcode_import::review_bytes_from(
         b"G0X10Y10\nM4S200\nG1X20F400\nM5\n",
         &import_profile,
+        Some([0., 0.]),
         &AtomicBool::new(false),
         |_, _| {},
     )
@@ -3297,4 +3298,24 @@ fn fluid842_automatic_scan_plans_a_thousand_disjoint_rectangles() {
         .count();
     assert_eq!(marks, 20000);
     assert_eq!(doc, before);
+}
+
+#[test]
+fn quality873_offline_review_cannot_authorize_an_assumed_first_feed() {
+    let profile = MachineExportProfile {
+        air: Default::default(),
+        origin: crate::machine::OriginCorner::LowerLeft,
+        policy: crate::processing::coordinate_policy::CoordinatePolicy::ManualPositioning,
+        s_max: 1000,
+        workspace_mm: [15., 15.],
+    };
+    let cancel = AtomicBool::new(false);
+    let review = crate::gcode_import::review_bytes(
+        b"G1 X-9 Y0 F100\n",
+        &profile.external_import_profile(false),
+        &cancel,
+        |_, _| {},
+    )
+    .unwrap();
+    assert!(admit_external_program(&review, &profile, false, &cancel).is_err());
 }

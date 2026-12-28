@@ -293,6 +293,7 @@ pub struct GrblSession {
     control_transition_ms: Option<u64>,
     resume_phase: Option<ResumePhase>,
     any_job_byte_written: bool,
+    drain_before_retry: bool,
     fault_reset_taken: bool,
     ordinary_reset_required: bool,
     fault: Option<Cause>,
@@ -365,6 +366,7 @@ impl GrblSession {
             control_transition_ms: None,
             resume_phase: None,
             any_job_byte_written: false,
+            drain_before_retry: false,
             fault_reset_taken: false,
             ordinary_reset_required: false,
             fault: None,
@@ -1046,9 +1048,14 @@ impl GrblSession {
     }
 
     pub fn next_write(&mut self) -> Result<Option<PendingWrite>, String> {
-        // Never feed motion or resume across a fragmented extension. Leave
-        // emergency controls available while the rest of the line arrives.
-        if super::toocaa::pending(&self.receive_buffer)
+        // A restart may precede the very first successful write. While its
+        // banner (or an extension) is fragmented, allow only emergency controls.
+        let fragment = self.receive_buffer.as_slice();
+        let possible_restart = !fragment.is_empty()
+            && [b"Grbl ".as_slice(), b"GrblHAL "]
+                .iter()
+                .any(|prefix| prefix.starts_with(fragment) || fragment.starts_with(prefix));
+        if (self.drain_before_retry || possible_restart || super::toocaa::pending(fragment))
             && !matches!(self.realtime.front(), Some(b'!' | 0x18 | 0x85))
         {
             return Ok(None);
@@ -1383,9 +1390,18 @@ impl GrblSession {
                 break;
             }
             match transport.write_with_cause(&pending.bytes) {
-                Ok(0) => break,
                 Ok(count) => {
+                    // A boot record can start with CR/LF alone (grblHAL). Drain
+                    // queued input before retrying a short first write.
+                    let drain = pending.kind == WriteKind::Ordinary
+                        && !self.any_job_byte_written
+                        && count < pending.bytes.len();
+                    if count == 0 {
+                        self.drain_before_retry |= drain;
+                        break;
+                    }
                     self.advance_write(pending.kind, count, now_ms)?;
+                    self.drain_before_retry |= drain;
                     if count < pending.bytes.len() || pending.kind != WriteKind::Ordinary {
                         break;
                     }
@@ -1399,6 +1415,7 @@ impl GrblSession {
         let mut received = [0u8; 4_096];
         match transport.read_with_cause(&mut received) {
             Ok(TransportPoll::NoData | TransportPoll::Read(0)) => {
+                self.drain_before_retry = false;
                 if let Some(WorkOffsetBarrier::Drain(since)) = self.work_offset_barrier {
                     if self.response_boundary() && self.status_outstanding_since.is_none() {
                         self.work_offset_barrier =
@@ -1782,7 +1799,11 @@ impl GrblSession {
                 self.last_progress_ms = now_ms;
                 return Ok(());
             }
-            if self.any_job_byte_written {
+            if matches!(
+                self.state,
+                SessionState::Running | SessionState::HoldRequested | SessionState::Holding
+            ) || (self.any_job_byte_written && self.state == SessionState::Stopping)
+            {
                 self.fault = Some(Cause::communication(
                     "Controller reset during execution; outcome is uncertain".into(),
                     super::CommunicationIssue::ControllerRestarted,
@@ -1871,11 +1892,18 @@ impl GrblSession {
                     }
                 }
             }
+            // Keep parsing alarms and invalid reports, but a status after a
+            // terminal fault cannot restore the invalidated reference.
+            let accept_position = !self.awaiting_position_wco
+                && !matches!(
+                    self.state,
+                    SessionState::Uncertain | SessionState::Alarm | SessionState::Error
+                );
             let previous_coordinates = self.coordinates.latest();
-            let coherent_coordinates = (!self.awaiting_position_wco)
+            let coherent_coordinates = accept_position
                 .then(|| self.coordinates.observe(record, now_ms))
                 .flatten();
-            let standalone_position = (!self.awaiting_position_wco)
+            let standalone_position = accept_position
                 .then(|| standalone_work_position(record))
                 .flatten();
             if (previous_coordinates.is_some() && self.coordinates.latest().is_none())
@@ -2257,6 +2285,7 @@ impl GrblSession {
 
     fn discard_ordinary(&mut self) {
         self.finish_actions(Event::Error);
+        self.drain_before_retry = false;
         self.work_offset_barrier = None;
         self.resume_phase = None;
         self.realtime.retain(|byte| *byte != b'~');

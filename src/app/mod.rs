@@ -1896,7 +1896,7 @@ impl Studio {
             }
             return;
         }
-        if self.cad_shortcuts(ctx) {
+        if self.text_editor.is_none() && self.cad_shortcuts(ctx) {
             return;
         }
         if self.conic.is_some()
@@ -1920,6 +1920,10 @@ impl Studio {
                 return;
             }
             self.escape_workspace();
+        }
+        // A newly opened draft owns the keys even before egui focuses its field.
+        if self.text_editor.is_some() {
+            return;
         }
         // egui's broad keyboard predicate includes focused buttons and tabs.
         // Preserve text/numeric editing shortcuts without blocking document commands.

@@ -2855,6 +2855,7 @@ fn processing_snapshot_cancel_and_origin_click_keep_existing_authorities_467() {
         profile_fingerprint: String::new(),
         connection_epoch: app.machine_action_epoch(),
         daily: None,
+        external: None,
         live: None,
         line_map: mpsc::channel().1,
     });

@@ -33,6 +33,7 @@ struct PreviewCache {
 }
 
 pub(super) struct GcodeEditor {
+    capture: Option<super::daily_processing::Capture>,
     pub(super) path: PathBuf,
     pub(super) profile: ImportProfile,
     job: Option<ReviewJob>,
@@ -42,7 +43,11 @@ pub(super) struct GcodeEditor {
 }
 
 impl GcodeEditor {
-    pub(super) fn open(path: PathBuf, profile: ImportProfile) -> Result<Self, String> {
+    pub(super) fn open(
+        path: PathBuf,
+        profile: ImportProfile,
+        capture: Option<super::daily_processing::Capture>,
+    ) -> Result<Self, String> {
         profile.validate()?;
         let metadata = std::fs::metadata(&path)
             .map_err(|error| format!("Could not inspect G-code file: {error}"))?;
@@ -55,6 +60,7 @@ impl GcodeEditor {
         let cancel = Arc::new(AtomicBool::new(false));
         let progress = Arc::new(AtomicU64::new(0));
         let (sender, receiver) = mpsc::channel();
+        let start = capture.as_ref().map(|c| c.admission.position_mm());
         let thread_path = path.clone();
         let thread_profile = profile.clone();
         let thread_cancel = Arc::clone(&cancel);
@@ -63,6 +69,7 @@ impl GcodeEditor {
             let result = read_and_review(
                 &thread_path,
                 &thread_profile,
+                start,
                 &thread_cancel,
                 &thread_progress,
             )
@@ -72,6 +79,7 @@ impl GcodeEditor {
         Ok(Self {
             path,
             profile,
+            capture,
             job: Some(ReviewJob {
                 receiver,
                 cancel,
@@ -233,18 +241,24 @@ impl Drop for GcodeEditor {
 
 impl super::Studio {
     pub(super) fn open_gcode_editor(&mut self) {
+        let label = self.notice_text("file_filter.gcode");
+        self.pick_gcode_for_review(|| {
+            rfd::FileDialog::new()
+                .add_filter(label, &["gcode", "gc", "nc", "cnc", "tap"])
+                .pick_file()
+        });
+    }
+
+    fn pick_gcode_for_review(&mut self, pick: impl FnOnce() -> Option<PathBuf>) {
         if self.machine_busy() {
             self.notice = self.notice_text("gcode_review.stop_before_open");
             return;
         }
         let machine = self.active_machine_profile();
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter(
-                self.notice_text("file_filter.gcode"),
-                &["gcode", "gc", "nc", "cnc", "tap"],
-            )
-            .pick_file()
-        else {
+        // A native picker suspends UI polling. Capture before it opens and
+        // require a fresh matching observation again before enabling Run.
+        let capture = self.capture_daily_position().ok();
+        let Some(path) = pick() else {
             return;
         };
         let export_profile = crate::processing::MachineExportProfile {
@@ -269,7 +283,7 @@ impl super::Studio {
             export_profile.external_import_profile(machine.as_ref().is_none_or(|profile| {
                 matches!(profile.coordinate_mode, CoordinateMode::DeclaredBounds)
             }));
-        self.adopt_gcode_editor_result(GcodeEditor::open(path, profile));
+        self.adopt_gcode_editor_result(GcodeEditor::open(path, profile, capture));
     }
 
     fn adopt_gcode_editor_result(&mut self, result: Result<GcodeEditor, String>) -> bool {
@@ -291,7 +305,12 @@ impl super::Studio {
         let Some(mut editor) = self.gcode_editor.take() else {
             return;
         };
-        match editor.show(ctx, self.machine_execution_ready()) {
+        let can_run = self.machine_execution_ready()
+            && editor
+                .capture
+                .as_ref()
+                .is_some_and(|c| self.external_capture_current(c));
+        match editor.show(ctx, can_run) {
             GcodeEditorAction::None => self.gcode_editor = Some(editor),
             GcodeEditorAction::Cancel => {}
             GcodeEditorAction::Run(review) => {
@@ -314,7 +333,8 @@ impl super::Studio {
                         declared_bounds,
                         &AtomicBool::new(false),
                     )?;
-                    self.run_bound_program(bound)
+                    let capture = editor.capture.clone().ok_or("Missing G54 start position")?;
+                    self.run_bound_program(bound, capture)
                 })();
                 if let Err(error) = result {
                     editor.set_error(error);
@@ -328,6 +348,7 @@ impl super::Studio {
 fn read_and_review(
     path: &Path,
     profile: &ImportProfile,
+    start: Option<[f64; 2]>,
     cancel: &AtomicBool,
     progress: &AtomicU64,
 ) -> Result<ReviewedGcode, String> {
@@ -361,7 +382,7 @@ fn read_and_review(
         data.extend_from_slice(&chunk[..count]);
         progress.store(data.len() as u64 / 2, Ordering::Relaxed);
     }
-    gcode_import::review_bytes(&data, profile, cancel, |done, total| {
+    gcode_import::review_bytes_from(&data, profile, start, cancel, |done, total| {
         let parse = done
             .saturating_mul(capacity)
             .checked_div(total)
@@ -375,6 +396,15 @@ fn review_summary(ui: &mut egui::Ui, review: &ReviewedGcode, profile: &ImportPro
     egui::ScrollArea::vertical().show(ui, |ui| {
         ui.strong(tr(&ctx, "gcode_review.generated"));
         ui.label(review.insertions_summary);
+        if let Some([x, y]) = review.start_mm() {
+            summary_row(
+                ui,
+                &tr(&ctx, "gcode_review.start"),
+                format!("X{x:.3} Y{y:.3} mm"),
+            );
+        } else {
+            ui.label(tr(&ctx, "gcode_review.offline_origin"));
+        }
         ui.separator();
         summary_row(
             ui,
@@ -657,6 +687,7 @@ mod tests {
             let mut editor = GcodeEditor {
                 path: PathBuf::from("fixture.gcode"),
                 profile: profile(),
+                capture: None,
                 job: None,
                 review: Some(review.clone()),
                 error: None,
@@ -775,14 +806,57 @@ mod tests {
         std::fs::write(&path, source).unwrap();
         let progress = AtomicU64::new(0);
         let reviewed =
-            read_and_review(&path, &profile(), &AtomicBool::new(false), &progress).unwrap();
+            read_and_review(&path, &profile(), None, &AtomicBool::new(false), &progress).unwrap();
         assert_eq!(progress.load(Ordering::Relaxed), source.len() as u64);
         assert_eq!(reviewed.source_sha256.len(), 64);
         assert_eq!(
-            read_and_review(&path, &profile(), &AtomicBool::new(true), &progress).unwrap_err(),
+            read_and_review(&path, &profile(), None, &AtomicBool::new(true), &progress)
+                .unwrap_err(),
             "Cancelled"
         );
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn quality873_slow_picker_retains_review_but_run_needs_a_fresh_matching_observation() {
+        use std::time::{Duration, Instant};
+        let ctx = egui::Context::default();
+        let mut app = super::super::Studio::initialize(&ctx, false, None);
+        app.connect_simulator(&ctx).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(8);
+        while app.capture_daily_position().is_err() {
+            assert!(Instant::now() < deadline);
+            app.poll_machine(&ctx);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let path = std::env::temp_dir().join(format!(
+            "sparkline-picker-{}-{}.nc",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::write(&path, b"G0X10Y10\nG1X11F240\n").unwrap();
+        app.pick_gcode_for_review(|| {
+            std::thread::sleep(Duration::from_millis(2100));
+            Some(path.clone())
+        });
+        let mut editor = app.gcode_editor.take().unwrap();
+        let capture = editor.capture.clone().expect("verified before picker");
+        assert!(!app.external_capture_current(&capture));
+        let deadline = Instant::now() + Duration::from_secs(6);
+        while editor.job.is_some() || !app.external_capture_current(&capture) {
+            assert!(Instant::now() < deadline);
+            editor.poll();
+            app.poll_machine(&ctx);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(
+            editor.review.as_ref().unwrap().start_mm(),
+            Some(capture.admission.position_mm())
+        );
     }
 
     #[test]
@@ -881,6 +955,7 @@ mod tests {
             let mut editor = GcodeEditor {
                 path: PathBuf::from("synthetic.gcode"),
                 profile: profile(),
+                capture: None,
                 job: None,
                 review: None,
                 error: Some(detail.into()),

@@ -16,7 +16,7 @@ pub(super) struct Capture {
     profile: MachineProfile,
     coordinates: CoordinateObservation,
     epoch: u64,
-    admission: CapturedStartAdmission,
+    pub(super) admission: CapturedStartAdmission,
 }
 #[derive(Clone)]
 pub(super) struct Context {
@@ -173,7 +173,7 @@ impl Studio {
         self.preview_revision = Some(revision);
         Ok(())
     }
-    fn capture_daily_position(&self) -> Result<Capture, String> {
+    pub(super) fn capture_daily_position(&self) -> Result<Capture, String> {
         let (profile, coordinates, epoch) = self.daily_coordinate_context()?;
         let admission = CapturedStartAdmission::capture(&profile, &coordinates, epoch)?;
         Ok(Capture {
@@ -204,6 +204,9 @@ impl Studio {
         } else {
             PreparationScope::ActivePage
         }
+    }
+    pub(super) fn external_capture_current(&self, capture: &Capture) -> bool {
+        self.capture_basis_current(capture).is_ok() && self.capture_current(capture).is_ok()
     }
     fn capture_current(&self, capture: &Capture) -> Result<(), String> {
         let (profile, coordinates, epoch) = self.daily_coordinate_context()?;

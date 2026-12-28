@@ -196,18 +196,29 @@ pub struct BoundProgram {
     pub bytes: std::sync::Arc<Vec<u8>>,
 }
 
+pub(crate) struct ExternalProgram {
+    pub source_plan_id: String,
+    pub profile_fingerprint: String,
+    pub program_sha256: String,
+    pub bytes: Arc<Vec<u8>>,
+    pub start_mm: [f64; 2],
+}
+
 /// Admit the exact byte allocation displayed by external G-code review. This is
 /// deliberately separate from `Plan::export_for_machine`: imported modal and arc
 /// semantics must never pass through SparkLine's generated-plan serializer.
-pub fn admit_external_program(
+pub(crate) fn admit_external_program(
     review: &crate::gcode_import::ReviewedGcode,
     profile: &MachineExportProfile,
     declared_bounds: bool,
     cancel: &AtomicBool,
-) -> Result<BoundProgram, String> {
+) -> Result<ExternalProgram, String> {
     let profile_fingerprint = profile.fingerprint()?;
     review.validate_integrity(&profile.external_import_profile(declared_bounds), cancel)?;
-    Ok(BoundProgram {
+    Ok(ExternalProgram {
+        start_mm: review
+            .start_mm()
+            .ok_or("Reopen the file with a verified G54 position before running")?,
         source_plan_id: review.program_sha256.clone(),
         profile_fingerprint,
         program_sha256: review.program_sha256.clone(),

@@ -20,6 +20,7 @@ const DOUBLE_PRESS: (f64, f32) = (0.4, 6.);
 #[derive(Default)]
 pub(super) struct Typing {
     session: u64,
+    initial_focus: bool,
     /// Character indices: the fixed end, then the end that moves.
     pub(super) selection: (usize, usize),
     pending: Option<(usize, usize)>,
@@ -36,6 +37,7 @@ impl Typing {
     pub(super) fn new(characters: usize) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         Self {
+            initial_focus: true,
             session: NEXT.fetch_add(1, Ordering::Relaxed),
             selection: (characters, characters),
             pending: Some((characters, characters)),
@@ -291,8 +293,14 @@ impl Studio {
             }
         }
         let id = editor.input_id();
-        // The field takes the keyboard whenever no other control holds it.
-        if ctx.memory(|memory| memory.focused().is_none() && !memory.any_popup_open()) {
+        // On entry the toolbar button can still own focus. Never steal
+        // typing from another text field or an open popup.
+        let initial = std::mem::take(&mut editor.typing.initial_focus);
+        let (focused, popup) = ctx.memory(|m| (m.focused(), m.any_popup_open()));
+        if !popup
+            && focused
+                .is_none_or(|other| initial && egui::TextEdit::load_state(ctx, other).is_none())
+        {
             ctx.memory_mut(|memory| memory.request_focus(id));
         }
         if let Some((from, to)) = editor.typing.pending.take() {
@@ -307,37 +315,42 @@ impl Studio {
         let at = caret.map_or_else(|| rect.center(), |segment| screen(segment[0]));
         let label = localization::text(ctx, "text_editor.content");
         let mut content = editor.content.clone();
-        let output = egui::Area::new(id.with("area"))
-            .order(egui::Order::Background)
-            .fixed_pos(at)
-            .interactable(false)
-            .constrain(false)
-            .show(ctx, |ui| {
-                let visuals = ui.visuals_mut();
-                visuals.selection.bg_fill = Color32::TRANSPARENT;
-                visuals.selection.stroke = Stroke::NONE;
-                visuals.text_cursor.stroke = Stroke::NONE;
-                // Lines break only where the operator breaks them.
-                let mut layouter = |ui: &egui::Ui, text: &str, _: f32| {
-                    let job = LayoutJob::simple(
-                        text.to_owned(),
-                        egui::FontId::proportional(1.),
-                        Color32::TRANSPARENT,
-                        f32::INFINITY,
-                    );
-                    ui.fonts(|fonts| fonts.layout_job(job))
-                };
-                egui::TextEdit::multiline(&mut content)
-                    .id(id)
-                    .frame(false)
-                    .margin(egui::Margin::ZERO)
-                    .desired_width(1.)
-                    .desired_rows(1)
-                    .char_limit(4096)
-                    .layouter(&mut layouter)
-                    .show(ui)
-            })
-            .inner;
+        // A new Area disables its children during the first sizing pass.
+        // This transparent keyboard target needs no measured layout.
+        let output = {
+            let layer = egui::LayerId::new(egui::Order::Background, id.with("area"));
+            let mut field = egui::Ui::new(
+                ctx.clone(),
+                layer.id,
+                egui::UiBuilder::new()
+                    .layer_id(layer)
+                    .max_rect(Rect::from_min_size(at, egui::vec2(1., 1.))),
+            );
+            let ui = &mut field;
+            let visuals = ui.visuals_mut();
+            visuals.selection.bg_fill = Color32::TRANSPARENT;
+            visuals.selection.stroke = Stroke::NONE;
+            visuals.text_cursor.stroke = Stroke::NONE;
+            // Lines break only where the operator breaks them.
+            let mut layouter = |ui: &egui::Ui, text: &str, _: f32| {
+                let job = LayoutJob::simple(
+                    text.to_owned(),
+                    egui::FontId::proportional(1.),
+                    Color32::TRANSPARENT,
+                    f32::INFINITY,
+                );
+                ui.fonts(|fonts| fonts.layout_job(job))
+            };
+            egui::TextEdit::multiline(&mut content)
+                .id(id)
+                .frame(false)
+                .margin(egui::Margin::ZERO)
+                .desired_width(1.)
+                .desired_rows(1)
+                .char_limit(4096)
+                .layouter(&mut layouter)
+                .show(ui)
+        };
         ctx.accesskit_node_builder(output.response.id, |node| node.set_label(label));
         // Input methods open their window beside the drawn caret.
         if let Some([top, bottom]) = caret {

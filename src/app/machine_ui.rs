@@ -109,6 +109,7 @@ struct StartJob {
     profile_id: String,
     profile_fingerprint: String,
     daily: Option<super::daily_processing::Context>,
+    external: Option<super::daily_processing::Capture>,
     /// Reviewed result this job was bound from, kept for the Live view.
     live: Option<crate::preview::ResultData>,
     line_map: mpsc::Receiver<Option<crate::machine::LineMap>>,
@@ -978,6 +979,10 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
                     || !profile_matches
                     || job.connection_epoch != self.machine_action_epoch()
                     || !daily_current
+                    || job
+                        .external
+                        .as_ref()
+                        .is_some_and(|c| !self.external_capture_current(c))
                     || !job_confirmation_current
                 {
                     self.machine_ui.status =
@@ -1000,9 +1005,13 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
                                     runtime.status().state,
                                     RuntimeState::Ready | RuntimeState::Complete
                                 ) {
-                                    let result = if let Some(admission) =
-                                        job.daily.as_ref().and_then(|context| context.admission())
-                                    {
+                                    let result = if let Some(admission) = job
+                                        .daily
+                                        .as_ref()
+                                        .and_then(|context| context.admission())
+                                        .or_else(|| {
+                                            job.external.as_ref().map(|c| c.admission.clone())
+                                        }) {
                                         runtime.start_captured(snapshot, admission)
                                     } else {
                                         runtime.start(snapshot)
@@ -4298,6 +4307,7 @@ policy: match &profile.coordinate_mode { crate::machine::CoordinateMode::Declare
             profile_id,
             profile_fingerprint,
             daily,
+            external: None,
             live,
             line_map,
         });
@@ -4426,8 +4436,14 @@ impl Studio {
     }
     pub(super) fn run_bound_program(
         &mut self,
-        bound: crate::processing::BoundProgram,
+        bound: crate::processing::ExternalProgram,
+        capture: super::daily_processing::Capture,
     ) -> Result<(), String> {
+        if bound.start_mm != capture.admission.position_mm()
+            || !self.external_capture_current(&capture)
+        {
+            return Err("The G54 start changed after review. Reopen the file.".into());
+        }
         if !self.machine_execution_ready() {
             return Err("Connect a ready controller before running the reviewed program".into());
         }
@@ -4466,6 +4482,7 @@ impl Studio {
             profile_id,
             profile_fingerprint,
             daily: None,
+            external: Some(capture),
             live: None,
             line_map: mpsc::channel().1,
         });

@@ -416,3 +416,176 @@ fn text_following_a_fault_is_still_read_before_the_port_is_released() {
     }
     assert!(String::from_utf8_lossy(&read.lock().unwrap()).contains("late controller detail"));
 }
+
+#[test]
+fn quality873_restart_invalidates_before_first_byte_and_across_every_split() {
+    for dialect in ControllerDialect::ALL {
+        let reply = banner(dialect).as_bytes();
+        for split in (1..=reply.len()).rev() {
+            let mut session = GrblSession::new(profile(dialect), 5000).unwrap();
+            let program = ExecutionSnapshot::from_bytes(Arc::new(b"G1 X1 S0\n".to_vec())).unwrap();
+            session.start(program.clone(), 0).unwrap();
+            // The transport accepted nothing. Simply retrying is valid until a banner arrives.
+            let first = session.next_write().unwrap().unwrap();
+            assert_eq!(session.next_write().unwrap().unwrap().bytes, first.bytes);
+            session.receive(&reply[..split], 1).unwrap();
+            assert!(
+                session.next_write().unwrap().is_none(),
+                "{dialect:?} {split}"
+            );
+            session.receive(&reply[split..], 2).unwrap();
+            assert_eq!(session.state(), SessionState::Uncertain);
+            assert!(session.latest_coordinates().is_none());
+            assert!(session.next_write().unwrap().is_none());
+            session
+                .receive(b"<Idle|WPos:3,3,0|WCO:2,1,0|FS:0,0>\r\n", 3)
+                .unwrap();
+            assert!(session.latest_coordinates().is_none());
+            assert!(session.start(program, 4).is_err());
+        }
+    }
+}
+
+/// Swap the simulator after admission, at the transport boundary. Only
+/// the first write stalls. Any accidental retry would reach the new peer.
+struct RestartAtWrite {
+    peer: super::simulator::VirtualController,
+    replacement: Option<super::simulator::VirtualController>,
+    accepted: usize,
+    hit: bool,
+    after: Arc<Mutex<Vec<u8>>>,
+}
+
+impl MachineTransport for RestartAtWrite {
+    fn write(&mut self, data: &[u8]) -> Result<usize, String> {
+        if !self.hit && data == b"M5\n" {
+            self.hit = true;
+            if let Some(peer) = self.replacement.take() {
+                self.peer = peer;
+            }
+            return Ok(self.accepted);
+        }
+        let count = self.peer.write(data)?;
+        if self.hit {
+            self.after.lock().unwrap().extend_from_slice(&data[..count]);
+        }
+        Ok(count)
+    }
+    fn read(&mut self, out: &mut [u8]) -> Result<TransportPoll, String> {
+        self.peer.read(out)
+    }
+}
+
+#[test]
+fn quality873_worker_never_retries_on_a_restarted_device() {
+    use super::simulator::VirtualController;
+    let mut device = profile(ControllerDialect::Grbl11h);
+    device.serial_port = "virtual://grbl".into();
+    for captured in [false, true] {
+        for (replacement, accepted) in [
+            (None, 0),
+            (Some([0., 0.]), 0),
+            (Some([2., 1.]), 0),
+            (Some([2., 1.]), 1),
+        ] {
+            let mut peer = VirtualController::for_connection(1000);
+            peer.work_position = [5., 4.];
+            let after = Arc::new(Mutex::new(Vec::new()));
+            let transport = RestartAtWrite {
+                peer,
+                accepted,
+                hit: false,
+                after: after.clone(),
+                replacement: replacement.map(|offset| {
+                    let mut next = VirtualController::for_connection(1000);
+                    next.work_offset = offset;
+                    next.work_position = [5. - offset[0], 4. - offset[1]];
+                    next
+                }),
+            };
+            let mut runtime = RuntimeHandle::connect(device.clone(), transport).unwrap();
+            let ready = wait(&mut runtime, |s| {
+                s.state == RuntimeState::Ready && s.coordinates.is_some()
+            });
+            let admission = CapturedStartAdmission::capture(
+                &device,
+                &ready.coordinates.unwrap(),
+                ready.observation.unwrap().connection_epoch,
+            )
+            .unwrap();
+            assert_eq!(admission.position_mm(), [5., 4.]);
+            let bytes=Arc::new(b"M5\nS0\nG21 G17 G90 G94 G54 G40 G49 G92.1\nG0\nG0 X1 Y2\nG1 X2 F240 S0\nM5\nS0\nG21 G17 G90 G94 G54 G40 G49\n".to_vec());
+            let snapshot = ExecutionSnapshot::from_bytes(bytes.clone()).unwrap();
+            if captured {
+                runtime.start_captured(snapshot, admission).unwrap()
+            } else {
+                runtime.start(snapshot).unwrap()
+            }
+            let end = wait(&mut runtime, |s| {
+                matches!(
+                    s.state,
+                    RuntimeState::Complete
+                        | RuntimeState::Uncertain
+                        | RuntimeState::Error
+                        | RuntimeState::Disconnected
+                        | RuntimeState::Alarm
+                )
+            });
+            let sent = after.lock().unwrap().clone();
+            if replacement.is_some() {
+                assert_eq!(end.state, RuntimeState::Uncertain, "{}", end.message);
+                assert!(
+                    sent.iter().all(|byte| matches!(byte, b'?' | b'!' | 0x18)),
+                    "{sent:?}"
+                );
+                assert!(end.coordinates.is_none());
+            } else {
+                assert_eq!(end.state, RuntimeState::Complete, "{}", end.message);
+                assert_eq!(
+                    sent.into_iter().filter(|b| *b != b'?').collect::<Vec<_>>(),
+                    *bytes
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn quality873_short_write_drains_blank_lines_before_fragmented_boot() {
+    struct Boot {
+        data: std::collections::VecDeque<u8>,
+        writes: usize,
+    }
+    impl MachineTransport for Boot {
+        fn write(&mut self, _: &[u8]) -> Result<usize, String> {
+            self.writes += 1;
+            Ok(0)
+        }
+        fn read(&mut self, b: &mut [u8]) -> Result<TransportPoll, String> {
+            if let Some(byte) = self.data.pop_front() {
+                b[0] = byte;
+                Ok(TransportPoll::Read(1))
+            } else {
+                Ok(TransportPoll::NoData)
+            }
+        }
+    }
+    for dialect in ControllerDialect::ALL {
+        let mut session = GrblSession::new(profile(dialect), 5000).unwrap();
+        let mut boot = Boot {
+            data: format!("\r\n{}", banner(dialect)).bytes().collect(),
+            writes: 0,
+        };
+        session
+            .start(
+                ExecutionSnapshot::from_bytes(Arc::new(b"G1 X1 S0\n".to_vec())).unwrap(),
+                0,
+            )
+            .unwrap();
+        for now in 1..=boot.data.len() as u64 + 1 {
+            session.poll_transport(&mut boot, now).unwrap();
+        }
+        assert_eq!(boot.writes, 1);
+        assert_eq!(session.state(), SessionState::Uncertain);
+    }
+}

@@ -2018,6 +2018,73 @@ mod tests {
     }
 
     #[test]
+    fn quality873_text_owns_first_key_and_backspace_before_focus() {
+        for (key, letter) in [
+            (egui::Key::R, "r"),
+            (egui::Key::B, "b"),
+            (egui::Key::X, "x"),
+        ] {
+            let ctx = egui::Context::default();
+            let mut app = Studio::initialize(&ctx, false, None);
+            app.open_text_editor_at(false, [25., 25.]);
+            let editor = app.text_editor.as_mut().unwrap();
+            editor.content = "Nome".into();
+            set_ready_preview(editor);
+            app.apply_text_editor();
+            let selected = app.selected.unwrap();
+            let before = app.doc.clone();
+            app.open_text_editor(true);
+            let editor = app.text_editor.as_mut().unwrap();
+            editor.content = "Secondo".into();
+            set_ready_preview(editor);
+            app.apply_text_editor();
+            let edited = app.doc.clone();
+            assert_ne!(before, edited);
+            app.undo_action();
+            app.select_hit(Some(selected), false);
+            assert_eq!(app.history.redo.len(), 1);
+            let event = |key| egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            };
+            let frame = |app: &mut Studio, events| {
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1366., 768.),
+                    )),
+                    events,
+                    ..Default::default()
+                };
+                let _ = ctx.run(input, |ctx| {
+                    app.shortcuts(ctx);
+                    app.workspace(ctx);
+                });
+            };
+            frame(&mut app, vec![]);
+            app.open_text_editor(true);
+            frame(&mut app, vec![event(key), egui::Event::Text(letter.into())]);
+            assert_eq!(
+                app.text_editor.as_ref().map(|e| e.content.clone()),
+                Some(format!("Nome{letter}"))
+            );
+            frame(&mut app, vec![event(egui::Key::Backspace)]);
+            assert_eq!(app.text_editor.as_ref().unwrap().content, "Nome");
+            assert_eq!(app.doc, before);
+            assert_eq!(app.selected, Some(selected));
+            assert_eq!(app.history.undo.len(), 1);
+            assert_eq!(app.history.redo.len(), 1);
+            frame(&mut app, vec![event(egui::Key::Escape)]);
+            assert!(app.text_editor.is_none());
+            app.redo_action();
+            assert_eq!(app.doc, edited);
+        }
+    }
+
+    #[test]
     fn apply_reopen_edit_and_undo_preserve_embedded_source_in_one_transaction() {
         let context = egui::Context::default();
         let mut studio = Studio::initialize(&context, false, None);
