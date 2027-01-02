@@ -5,7 +5,7 @@
 
 [English](README.md) · Italiano
 
-**v0.5.1 · Build 884** · Applicazione CAD per taglio e incisione laser su macOS, Windows e Linux.
+**v0.5.2 · Build 885** · Applicazione CAD per taglio e incisione laser su macOS, Windows e Linux.
 
 Disegna o importa un progetto, genera scatole, disponi i pezzi sul foglio con il
 nesting e controlla l’anteprima. Le connessioni AI sono facoltative e il disegno
@@ -27,7 +27,7 @@ Sotto Curve trovi **Incastri e giunzioni** e **Costruzioni CAD**. Premi **G**
 seguito da **F** per il pettine o **P** per una parallela. F3 attiva e disattiva
 gli agganci. Per le quote scegli **Misura → Oggetto**.
 
-[Note di rilascio](https://github.com/FerX/sparkline-studio/releases/tag/v0.5.1) · [Sorgenti della build](https://github.com/FerX/sparkline-studio/tree/v0.5.1)
+[Note di rilascio](https://github.com/FerX/sparkline-studio/releases/tag/v0.5.2) · [Sorgenti della build](https://github.com/FerX/sparkline-studio/tree/v0.5.2)
 
 ![Disegno di una targa con orologio, testo e forme su un foglio di compensato](https://sparkline.studio/static/img/screens/it/light/main.jpg)
 

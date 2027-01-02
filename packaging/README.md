@@ -45,6 +45,8 @@ inside containers.
   add the matching runtime and verify it against [runtime.json](runtime.json).
   Stop if the digest differs. Run `linux-pack.sh` with `aarch64` or `x86_64`.
 
+  Include AppRun, bundle-xkb.sh and xkb.sha256 in /work. Use curl with CA certificates or set XKB_CACHE to the directory of pinned Jammy .deb files. On each architecture run sh test-appimage.sh /path/to/file.AppImage in an isolated offline Jammy container with --init, Xvfb, xauth, x11-utils and Mesa, without libxkbcommon-x11-0.
+
 ## Update archives
 
 Run `scripts/prepare_update.py prepare` on the extracted directory or macOS app

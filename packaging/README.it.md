@@ -45,6 +45,8 @@ dipendenze nel contenitore e richiedono rete. Non lanciarle sulla macchina host.
   Esegui linux-pack.sh con aarch64 o x86_64. Se la versione disponibile
   del runtime non coincide, interrompi la procedura.
 
+  Includi AppRun, bundle-xkb.sh e xkb.sha256 in /work. Usa curl con certificati CA oppure indica in XKB_CACHE la cartella dei .deb Jammy verificati. Su ogni architettura esegui sh test-appimage.sh /percorso/file.AppImage in un contenitore Jammy isolato senza rete con --init, Xvfb, xauth, x11-utils e Mesa, senza libxkbcommon-x11-0.
+
 ## Firma Windows facoltativa
 
 Per i sorgenti successivi alla 792 il nome del pacchetto deriva da

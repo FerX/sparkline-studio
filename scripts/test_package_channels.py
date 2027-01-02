@@ -9,6 +9,11 @@ PACKAGING = Path(__file__).resolve().parents[1] / "packaging"
 
 
 class PackageChannels(unittest.TestCase):
+    def test_debian_requires_dynamic_x11_keyboard_library(self):
+        script = (PACKAGING / "linux-pack.sh").read_text()
+        deps = next(line for line in script.splitlines() if line.startswith("Depends: "))
+        self.assertIn("libxkbcommon-x11-0", deps.removeprefix("Depends: ").split(", "))
+
     def setUp(self):
         tree = tempfile.TemporaryDirectory()
         self.addCleanup(tree.cleanup)

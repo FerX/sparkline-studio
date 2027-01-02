@@ -30,7 +30,7 @@ Architecture: $arch
 Maintainer: SparkLine Studio <noreply@github.com>
 Section: graphics
 Priority: optional
-Depends: libc6 (>= 2.36), libgcc-s1, libstdc++6, libdbus-1-3, libudev1, libx11-6, libxkbcommon0, libgl1, libwayland-client0, libfontconfig1
+Depends: libc6 (>= 2.36), libgcc-s1, libstdc++6, libdbus-1-3, libudev1, libx11-6, libxkbcommon0, libxkbcommon-x11-0, libgl1, libwayland-client0, libfontconfig1
 Homepage: https://github.com/FerX/sparkline-studio
 Description: SparkLine Studio desktop design and job preparation
 END
@@ -53,7 +53,7 @@ mkdir AppDir
 cp -a "$dir/." AppDir/
 cp deb/usr/share/applications/*.desktop deb/usr/share/icons/hicolor/*/apps/*.png AppDir/
 touch AppDir/appimage.flag
-ln -s sparkline-studio AppDir/AppRun
+sh /work/bundle-xkb.sh "$arch" AppDir
 ln -s sparkline-studio.png AppDir/.DirIcon
 runtime=/work/runtime-$cpu
 python3 - "$runtime" <<'PYTHON'
